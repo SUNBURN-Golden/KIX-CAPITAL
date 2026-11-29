@@ -116,6 +116,8 @@ def _normalize(subject, data):
         return _status(row, WORKSPACE, 'IMMUTABLE_FIXTURE')
     if not nonnegative(row['outstanding_krw']):
         return _status(row, MISSING, 'EXPOSURE_MISSING')
+    if row['outstanding_krw'] == 0:
+        return _status(row, ZERO)
     claim, terms = subject.get('claim'), subject.get('margin')
     if (not row['gate'] or not nonnegative(row['draw_day']) or not terms
             or not terms.get('payees') or type(claim) is not dict
@@ -128,12 +130,6 @@ def _normalize(subject, data):
     mapped = [line for line in claim['obligations'] if type(line) is dict and line.get('payee') in payees]
     if not mapped:
         return _status(row, MISSING, 'MAPPED_LINES_EMPTY')
-    if row['outstanding_krw'] == 0:
-        # Structural absence is not collateral zero. Once the mapped claim and
-        # its authoritative eligible face are known, strict breach is impossible
-        # for zero debt, regardless of positive-exposure support restrictions.
-        row['domain_max_krw'] = eligible
-        return _status(row, ZERO)
     if not nonnegative(rate) or rate > BPS_SCALE:
         return _status(row, UNSUPPORTED, 'RATE_SHAPE_UNSUPPORTED')
     lines = {}
@@ -239,13 +235,20 @@ def _witness(selected, rows, subjects, complete):
         out = []
         for row in rows:
             measured = None
+            subject = subjects[row['advance_id']]
             if row['status'] in (FIRST, ALREADY):
-                measured = _evaluate(subjects[row['advance_id']], row, values)
+                measured = _evaluate(subject, row, values)
             elif row['status'] == ZERO:
-                shifted = copy.deepcopy(subjects[row['advance_id']])
-                shifted['claim']['refund_face'] += sum(values.get((row['claim_id'], payee), 0)
-                                                      for payee in set(shifted['margin']['payees']))
-                measured = margin.measure(shifted)
+                claim, terms = subject.get('claim'), subject.get('margin')
+                if (type(claim) is dict and claim.get('claim_id') == row['claim_id']
+                        and subject.get('mapping_valid') is not False and row['gate']
+                        and nonnegative(row['draw_day']) and type(terms) is dict and terms.get('payees')
+                        and nonnegative(terms.get('advance_rate_bps'))
+                        and nonnegative(claim.get('refund_face')) and type(claim.get('obligations')) is list
+                        and any(type(line) is dict and line.get('payee') in terms['payees']
+                                for line in claim['obligations'])):
+                    delta = sum(values.get((row['claim_id'], payee), 0) for payee in set(terms['payees']))
+                    measured = margin.measure({**subject, 'claim': {**claim, 'refund_face': claim['refund_face'] + delta}})
             out.append({'advance_id': row['advance_id'], 'status': row['status'],
                         'reason': row['reason'], 'evaluation': measured})
         return out

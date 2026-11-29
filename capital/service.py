@@ -2530,6 +2530,7 @@ class CapitalService:
         cases = {r['advance_id']: r for r in state['cases']}
         mutable = type(self.fixtures) is margin.ScenarioReplaySource
         subjects = []
+        draw_receipts_complete = True
         for index, draw in enumerate(state['journal']):
             if draw['op'] != 'draw':
                 continue
@@ -2542,10 +2543,11 @@ class CapitalService:
             stored = record.get('receipt') if type(record) is dict else None
             stored = stored if type(stored) is dict else {}
             try:
-                gate = stored['result']['credit']['settlement_gate'] if stored.get('outcome') == 'ACCEPTED' else None
+                gate = stored['result']['credit']['settlement_gate']
             except (KeyError, TypeError):
+                draw_receipts_complete = False
                 gate = None
-            gate = gate if type(gate) is str and gate.strip() else None
+            gate = gate if stored.get('outcome') == 'ACCEPTED' and type(gate) is str and gate.strip() else None
             day = overlay.draw_day_for(entries, index) if folded is not None else None
             terms = self.terms.margin_terms(case, claim, gate=gate, draw_day=day,
                                             refund_after_draw=mutable) if gate and day is not None else None
@@ -2561,6 +2563,7 @@ class CapitalService:
         data = {'subjects': subjects, 'registry': registry, 'policy': policy,
                 'workspace': margin.SOURCE_DISPOSABLE if mutable else margin.SOURCE_FIXTURE,
                 'capture': {'canonical_state': state, 'mappings': copy.deepcopy(self.case_fixtures),
+                            'draw_receipts_complete': draw_receipts_complete,
                             'overlay_entries': entries, 'terms_items': self.terms.items,
                             'terms_items_json': json.dumps(self.terms.items, separators=(',', ':')),
                             'terms_provenance': self.terms.note,
@@ -2588,22 +2591,27 @@ class CapitalService:
             terms.items = json.loads(capture['terms_items_json'])
             terms.version, terms.top, terms.reason = (capture['terms_version'], capture['terms_top'], capture['terms_reason'])
             subjects = data['subjects']
-            usable = (capture['sim_day'] is not None and capture['overlay_bounds'] is not None
-                      and terms._ready(*_OVERLAY_TERMS) and risk.usable(terms)
-                      and all(type(s['claim']) is dict and s['mapping_valid'] and s['gate']
-                              and s['claim'].get('claim_id') == s['case'].get('claim_id')
-                              and s['margin'] is not None and bool(s['margin']['payees'])
-                              and margin.eligible_face(s['claim'], s['margin']['payees']) is not None
-                              and refund_frontier.nonnegative(s['principal']) for s in subjects))
-            if usable:
-                projected = SimulationProjection().project(
-                    capture['canonical_state']['journal'],
-                    [capture['fixtures'][k] for k in capture['projection_ids']])
-                outstanding = sum(r['outstanding'] for r in projected['read_model']['advances'])
-                body = risk.build(subjects, subjects, terms=terms, sim_day=capture['sim_day'],
-                                  projection_outstanding_krw=outstanding)
-            else:
-                body = risk.not_bound(terms.version, capture['sim_day'], reason='FRONTIER_LEGACY_INPUTS_INCOMPLETE')
+            sim_day = capture['sim_day']
+            body = risk.not_bound(terms.version, sim_day)
+            terms_ready = (capture['overlay_bounds'] is not None and terms.top in ('BOUND', 'PARTIAL')
+                           and type(terms.version) is str and terms._ready(*_OVERLAY_TERMS) and risk.usable(terms))
+            if terms_ready and sim_day is not None:
+                body = risk.not_bound(terms.version, sim_day, reason='FRONTIER_LEGACY_INPUTS_INCOMPLETE')
+                if capture['draw_receipts_complete'] and all(
+                        type(s['claim']) is dict and refund_frontier.nonnegative(s['principal']) for s in subjects):
+                    try:
+                        projected = SimulationProjection().project(
+                            capture['canonical_state']['journal'],
+                            [capture['fixtures'][k] for k in capture['projection_ids']])
+                    except ProjectionError:
+                        # A damaged projection does not erase per-case frontier diagnostics.
+                        pass
+                    else:
+                        outstanding = sum(r['outstanding'] for r in projected['read_model']['advances'])
+                        # Match _margin_subjects: risk counts open draws without margin inputs as unassessed.
+                        margin_subjects = [s for s in subjects if s['margin'] is not None]
+                        body = risk.build(subjects, margin_subjects, terms=terms, sim_day=sim_day,
+                                          projection_outstanding_krw=outstanding)
             body['refund_frontier'] = refund_frontier.build(frozen)
             return self._terms_envelope(body)
 

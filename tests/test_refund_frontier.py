@@ -16,7 +16,8 @@ from capital.store import FileWorkspace
 from scripts.refund_frontier_vectors import subject, inputs, build_artifact, FILE
 from tests.facade_schema import load_contract, validate, SchemaError
 from tests.test_margin import disposable, drawn_then_refunded
-from tests.test_overlay import draw_book, tick
+from tests.test_overlay import draw_book, run, tick
+from tests.test_setoff import note_block
 from tests import test_risk_whatif as server_harness
 
 
@@ -145,10 +146,6 @@ class DiagnosticsTests(unittest.TestCase):
             self.status(row, f.MISSING)
         row = subject(); row['case']['phase'] = 'DEFAULTED'; row['margin'] = None
         self.status(row, f.TERMINAL)
-        for change in (lambda r:r.update(margin=None), lambda r:r.update(gate=None),
-                       lambda r:r['margin'].update(payees=[]), lambda r:r['claim'].update(obligations=[]),
-                       lambda r:r['claim'].update(refund_face=None)):
-            row = subject(exposure=0); change(row); self.status(row, f.MISSING)
         row = subject(); row['claim']['refund_face'] = 1
         self.status(row, f.MISSING)
         row['claim']['obligations'][0].update(refund_open_krw=0, refund_attribution_source='TEST')
@@ -172,6 +169,26 @@ class DiagnosticsTests(unittest.TestCase):
             self.status(subject(), f.FIRST, lambda d:d['registry']['lookups'].update(c=[entry]))
 
     def test_zero_exposure_precedes_positive_exposure_support_guards(self):
+        for change in (lambda r: r.update(claim=None), lambda r: r.update(mapping_valid=False),
+                       lambda r: r.update(margin=None), lambda r: r.update(gate=None),
+                       lambda r: r.update(draw_day=None), lambda r: r['margin'].update(payees=[]),
+                       lambda r: r['claim'].update(obligations=[]), lambda r: r['claim'].update(refund_face=None)):
+            positive = subject('a')
+            unresolved = subject('b')
+            change(unresolved)
+            self.status(unresolved, f.MISSING)
+            unresolved['principal'] = 0
+            result = build([positive, unresolved])
+            zero = result['cases'][1]
+            self.assertEqual(zero['status'], f.ZERO)
+            self.assertIsNone(zero['frontier_krw'])
+            self.assertIsNone(zero['domain_max_krw'])
+            beneficiary = result['beneficiaries'][0]
+            self.assertTrue(beneficiary['evaluation_complete'])
+            self.assertEqual(beneficiary['frontier_krw'], 3)
+            for point in ('frontier', 'predecessor'):
+                zero_evaluation = beneficiary['witness'][f'advance_evaluations_at_{point}'][1]
+                self.assertIsNone(zero_evaluation['evaluation'])
         row = subject(exposure=0)
         self.status(row, f.ZERO, lambda d:d.update(registry={}))
         row['claim']['refund_face'] = 2
@@ -244,14 +261,55 @@ class ServiceTests(unittest.TestCase):
         other_source, other = disposable(); draw_book(other, amount=50000)
         self.assertEqual(other.risk_refund_frontier(other.instance_id)['refund_frontier'], result)
 
+    def test_deferred_margin_keeps_ordinary_risk_and_fixed_shock_coverage(self):
+        _, service = disposable()
+        draw_book(service, amount=50000)
+        block = note_block()
+        entry = block['entries']['additional_margin']
+        entry.update(status='DEFERRED', value=None, target='SYNTHETIC_TEST')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'terms.md'
+            path.write_text('```capital-decision-v1\n' + json.dumps(block) + '\n```\n', encoding='utf-8')
+            service.terms = DecisionNoteTermsPolicy(path)
+        self.assertEqual(service.terms.status()['items']['additional_margin'], 'UNDETERMINED')
+        ordinary = service.risk()
+        self.assertEqual(ordinary['status'], 'BOUND')
+        self.assertEqual(ordinary['stress']['coverage'], {'drawn_open_advances': 1, 'assessed': 0, 'unassessed': 1})
+        opted_in = service.risk_refund_frontier(service.instance_id)
+        validate(opted_in, {'$ref': '#/definitions/risk_state'}, load_contract())
+        frontier = opted_in.pop('refund_frontier')
+        self.assertEqual(opted_in, ordinary)
+        self.assertEqual(frontier['coverage']['unavailable_ids'], ['sim-a'])
+        self.assertEqual(frontier['cases'][0]['reason'], 'CLAIM_MAPPING_OR_TERMS_MISSING')
+        self.assertIsNone(frontier['cases'][0]['frontier_krw'])
+
     def test_attribution_missing_and_receipt_missing_remain_visible(self):
         _, service = drawn_then_refunded()
-        result = service.risk_refund_frontier(service.instance_id)['refund_frontier']
+        body = service.risk_refund_frontier(service.instance_id)
+        result = body.pop('refund_frontier')
         self.assertEqual(result['cases'][0]['reason'], 'REFUND_LINE_ATTRIBUTION_MISSING')
+        self.assertEqual(body, service.risk())
         service.receipts.clear()
         body = service.risk_refund_frontier(service.instance_id)
         self.assertEqual(body['status'], 'NOT_BOUND'); self.assertIsNone(body['risk_digest'])
         self.assertEqual(len(body['refund_frontier']['cases']), 1)
+
+    def test_repaid_draw_with_missing_gate_is_excluded_from_beneficiary_minimum(self):
+        _, service = disposable()
+        draw_book(service, amount=50000)
+        receipt = run(service, 'repay', 'sim-a', 'a-repay', amount=50000, sequence=1)
+        self.assertEqual(receipt['outcome'], 'ACCEPTED')
+        draw_book(service, advance='sim-b', amount=50000, prefix='b')
+        service.receipts.pop('a-draw')
+
+        result = service.risk_refund_frontier(service.instance_id)['refund_frontier']
+        repaid, unpaid = result['cases']
+        self.assertEqual((repaid['outstanding_krw'], repaid['outcome']), (0, 'NO_BREACH_IN_DOMAIN'))
+        self.assertIsNone(repaid['frontier_krw'])
+        self.assertEqual(unpaid['outcome'], 'FIRST_BREACH')
+        beneficiary, = result['beneficiaries']
+        self.assertTrue(beneficiary['evaluation_complete'])
+        self.assertEqual(beneficiary['frontier_krw'], unpaid['frontier_krw'])
 
     def test_immutable_and_missing_terms_have_blocks_and_no_frontier(self):
         service = CapitalService(); draw_book(service)
@@ -260,6 +318,8 @@ class ServiceTests(unittest.TestCase):
         body = service.risk_refund_frontier(service.instance_id)
         self.assertIn('refund_frontier', body); self.assertIsNone(body['risk_digest'])
         validate(body, {'$ref':'#/definitions/risk_state'}, load_contract())
+        body.pop('refund_frontier')
+        self.assertEqual(body, service.risk())
 
     def test_receipt_transport_identity_is_not_financial_provenance(self):
         _, service = disposable(); draw_book(service, amount=50000)
@@ -315,8 +375,12 @@ class ServiceTests(unittest.TestCase):
                 service.fixtures.rows['sim-committed']['claim']['refund_face'] = None
             body = service.risk_refund_frontier(service.instance_id)
             self.assertEqual(body['refund_frontier']['cases'][0]['status'], f.MISSING)
-            self.assertEqual(body['status'], 'NOT_BOUND')
             validate(body, {'$ref':'#/definitions/risk_state'}, load_contract())
+            if defect == 'gate':
+                body.pop('refund_frontier')
+                self.assertEqual(body, service.risk())
+            else:
+                self.assertEqual(body['status'], 'NOT_BOUND')
 
     def test_capture_lock_and_workspace_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:

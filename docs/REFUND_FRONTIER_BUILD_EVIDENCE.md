@@ -90,7 +90,7 @@ Plan deviations and support limits:
   embedded policy shape. Numerical evaluation uses the captured full lookup rows.
 - A failed overlay fold leaves the legacy NOT_BOUND sim_day null; its contract now
   permits that truthful absence rather than substituting zero.
-- Final review corrected zero-exposure precedence over slice/attribution restrictions that apply only to positive exposure. Missing structural mappings and malformed eligible-face inputs still remain unavailable.
+- Round 2 applies the decision's exposure check before claim, gate, margin-term and registry checks. A known zero exposure leaves the beneficiary minimum unchanged and carries a null frontier. Positive exposures with missing inputs remain unavailable.
 - No consequential product decision or scope expansion was needed. Pack generation
   produced no tracked changes; only the finance artifact needed a contract update.
 
