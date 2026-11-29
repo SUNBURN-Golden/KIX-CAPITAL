@@ -24,11 +24,12 @@ with FileWorkspace.open(sys.argv[1]) as storage:
         tick(service, 'seed-clock', 0, day)
 `, workspace, String(day)], {cwd: root, encoding: 'utf8'});
   expect(seeded.status, seeded.stderr).toBe(0);
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), '--workspace', workspace], {cwd: root, stdio: ['ignore', log, log]});
-  fs.closeSync(log);
   const base = `http://127.0.0.1:${port}`;
-  try {
+  let child;
+  async function start() {
+    const log = fs.openSync(path.join(directory, 'server.log'), 'a');
+    child = spawn('python3', ['-m', 'capital.server', '--port', String(port), '--workspace', workspace], {cwd: root, stdio: ['ignore', log, log]});
+    fs.closeSync(log);
     let ready = false;
     for (let attempt = 0; attempt < 150; attempt++) {
       try { const response = await fetch(`${base}/api/state`); ready = response.ok; } catch {}
@@ -36,11 +37,17 @@ with FileWorkspace.open(sys.argv[1]) as storage:
       await new Promise(resolve => setTimeout(resolve, 40));
     }
     expect(ready, fs.readFileSync(path.join(directory, 'server.log'), 'utf8')).toBe(true);
-    return await run(base);
-  } finally {
-    if (child.exitCode === null && child.signalCode === null) {
+  }
+  async function stop() {
+    if (child && child.exitCode === null && child.signalCode === null) {
       await new Promise(resolve => { child.once('exit', resolve); child.kill('SIGKILL'); });
     }
+  }
+  try {
+    await start();
+    return await run(base, async () => { await stop(); await start(); });
+  } finally {
+    await stop();
     fs.rmSync(directory, {recursive: true, force: true});
   }
 }
@@ -182,6 +189,91 @@ for (const delivered of [false, true]) test(`lost repayment response, delivered=
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey)).toEqual(original);
     }
     expect(seen.posts).toHaveLength(1);
+  });
+});
+
+for (const delivered of [true, false]) test(`file workspace restart after lost repayment response, delivered=${delivered}`, async ({page, request}) => {
+  await withServer(8965, async (base, restart) => {
+    const seen = watch(page);
+    await open(page, base);
+    await preview(page, 5000, 'sim:restart');
+    let committed;
+    await page.route('**/api/overlay/commands', async route => {
+      if (delivered) {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        committed = await response.json();
+      }
+      await route.abort('failed');
+    });
+    await page.locator('#desk-payment-post').click();
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    await expect(page.locator('#recover')).toBeEnabled();
+    const original = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey);
+    expect(original).toEqual(seen.posts[0]);
+    const before = await json(request, base, '/api/state');
+    await restart();
+    const after = await json(request, base, '/api/state');
+    expect(after.instance_id).not.toBe(original.instance_id);
+    expect(after.workspace).toEqual(before.workspace);
+    expect(after.state_digest).toBe(before.state_digest);
+
+    await page.locator('#recover').click();
+    await expect(page.locator('#notice')).toContainText('브라우저를 새로고침');
+    await page.reload();
+    await expect(page.locator('#recover')).toBeEnabled();
+    await expect(page.locator('#recovery-copy')).toContainText('서버가 재시작되었습니다');
+    await expect(page.locator('#new-session')).toBeHidden();
+    await expect(page.locator('#desk-payment-post')).toBeDisabled();
+    await expect(page.locator('#offer-form button')).toBeDisabled();
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey)).toEqual(original);
+
+    const lookupResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('operation_id') === original.operation_id);
+    await page.locator('#recover').click();
+    const lookup = await (await lookupResponse).json();
+    expect(lookup.instance_id).toBe(after.instance_id);
+    if (delivered) {
+      expect(lookup.operation).toMatchObject({operation_id: committed.operation_id, allocation: committed.allocation, f04: committed.f04});
+      await expect(page.locator('#recovery')).toBeHidden();
+      await receiptMatches(page, lookup.operation);
+      await expect(page.locator('#desk-payment-records tr')).toHaveCount(1);
+      expect(await page.evaluate(key => localStorage.getItem(key), pendingKey)).toBeNull();
+    } else {
+      expect(lookup.operation).toEqual({outcome: 'UNKNOWN', operation_id: original.operation_id, retry_authorized: false});
+      await expect(page.locator('#notice')).toContainText('UNKNOWN');
+      await expect(page.locator('#recovery')).toBeVisible();
+      await expect(page.locator('#desk-payment-post')).toBeDisabled();
+      await expect(page.locator('#offer-form button')).toBeDisabled();
+      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey)).toEqual(original);
+    }
+    expect(seen.posts).toEqual([original]);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
+test('a state refresh failure after lookup preserves the recovered repayment receipt', async ({page}) => {
+  await withServer(8966, async base => {
+    const seen = watch(page);
+    await open(page, base);
+    await preview(page, 5000, 'sim:refresh-failure');
+    await page.route('**/api/overlay/commands', async route => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort('failed');
+    });
+    await page.locator('#desk-payment-post').click();
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    await expect(page.locator('#recover')).toBeEnabled();
+    await page.route('**/api/state', route => route.abort('failed'));
+    await page.locator('#recover').click();
+    await expect(page.locator('#notice')).toContainText('원 요청 결과를 확인했으나 현재 상태를 조회하지 못했습니다.');
+    await expect(page.locator('#notice')).not.toContainText('UNKNOWN');
+    await expect(page.locator('#recovery')).toBeHidden();
+    await expect(page.locator('#desk-payment-receipt')).toContainText('sim:refresh-failure');
+    await expect(page.locator('#desk-payment-preview')).toBeDisabled();
+    await expect(page.locator('#desk-payment-post')).toBeDisabled();
+    expect(await page.evaluate(key => localStorage.getItem(key), pendingKey)).toBeNull();
+    expect(seen.posts).toHaveLength(1);
+    expect(seen.errors).toEqual([]);
   });
 });
 
