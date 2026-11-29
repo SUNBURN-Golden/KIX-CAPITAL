@@ -183,6 +183,9 @@ class FileWorkspaceTests(unittest.TestCase):
             with self.assertRaises(ApiError) as caught:
                 command(service, 'offer', 'sim-b', 'offer-b', fixture_id='sim-committed', amount=100)
             self.assertEqual((caught.exception.code, caught.exception.status), ('WORKSPACE_UNREADABLE', 503))
+            with self.assertRaises(ApiError) as caught:
+                service.risk_refund_frontier(service.instance_id)
+            self.assertEqual((caught.exception.code, caught.exception.status), ('WORKSPACE_UNREADABLE', 503))
             self.assertEqual(path.read_bytes(), before)
             self.assertNotIn('.tmp', ''.join(names(self.dir)))
             for port in self.open_ports:
@@ -324,6 +327,14 @@ class HttpWorkspaceTests(unittest.TestCase):
                                           'advance_id': 'sim-new', 'args': {'fixture_id': 'sim-committed', 'amount': 50}})
         self.assertEqual(status, 503)
         self.assertEqual(json.loads(raw)['error'], 'WORKSPACE_UNREADABLE')
+        headers = {'X-Capital-Token': state['local_token']}
+        status, raw = self.request(server, 'GET',
+                                   f"/api/risk?refund_frontier=1&instance_id={state['instance_id']}",
+                                   headers=headers)
+        self.assertEqual((status, json.loads(raw)), (503, {'error': 'WORKSPACE_UNREADABLE'}))
+        status, raw = self.request(server, 'GET', '/api/risk', headers=headers)
+        self.assertEqual(status, 200)
+        self.assertNotIn('refund_frontier', json.loads(raw))
         self.assertEqual(path.read_bytes(), damaged)
         self.assertEqual(self.request(server, 'GET', '/api/evidence')[0], 200)
 
