@@ -94,12 +94,13 @@ async function main(){
   // Actual refresh orchestration, with controlled async boundaries and no sockets.
   const posted=[];let role='organizer',open=true;let waiting=[];
   Object.assign(scope,{
-    state:input.state,busy:true,sessionToken:'current-token',deskEpoch:0,
+    state:input.state,busy:true,sessionToken:'current-token',deskEpoch:0,diagUnavailable:null,
     currentRole:()=>role,deskOpen:()=>open,fence:()=>{},
     validateState:()=>{},request:()=>new Promise((resolve,reject)=>waiting.push({resolve,reject})),
     loadProjection:async()=>({}),loadDiagnostics:async()=>({}),loadTerms:async()=>({}),
     loadPolicy:async()=>({}),loadPortfolio:async()=>({}),loadRisk:async()=>({}),
     loadDesk:async()=>({cashflow:input.snapshot}),
+    invalidateDeskDiag:reason=>{scope.diagUnavailable=reason;},
     invalidateSlices:()=>{},sliceReadError:error=>error.message,sliceChoices:()=>{},loadSlices:async()=>{},
     paintEvidence:()=>{},renderProjection:()=>{},renderReconciliation:()=>{},renderStatement:()=>{},renderTerms:()=>{},
     renderPortfolio:()=>{},renderRisk:()=>{},renderPolicy:()=>{},resolveSelection:()=>{},render:()=>posted.push(scope.state.instance_id),
@@ -121,6 +122,7 @@ async function main(){
   waiting=[];scope.busy=true;
   const failed=vm.runInContext('refresh()',scope),active=vm.runInContext('refresh()',scope);
   waiting[0].reject(Error('old network failure'));assert.equal(await failed,false);
+  assert.equal(scope.diagUnavailable,null);
   assert.equal(vm.runInContext('refreshInFlight',scope),true);assert.equal(scope.busy,true);
   waiting[1].resolve(response);await active;assert.equal(scope.busy,false);
   // An old UI refresh completing after a new command starts must not unlock it.
@@ -139,6 +141,23 @@ async function main(){
   open=false;vm.runInContext('invalidateRefresh()',scope);
   waiting[0].reject(Error('desk exit failure'));assert.equal(await exitOld,false);
   assert.equal(posted.length,3);await flush();
+  open=true;waiting=[];
+  const activeFailure=vm.runInContext('refresh()',scope);
+  waiting[0].reject(Error('active network failure'));
+  await assert.rejects(activeFailure,/active network failure/);
+  assert.ok(scope.diagUnavailable);
+  // A delayed health read from an obsolete refresh cannot start a metrics read.
+  vm.runInContext(app.slice(app.indexOf('function healthOk('),app.indexOf('const CASH_BUCKETS=')),scope);
+  let diagnosticsCurrent=true;
+  scope.diagnosticsCurrent=()=>diagnosticsCurrent;
+  scope.next={...input.state,auth:{role:'organizer',permissions:{'health:read':{allowed:true},'metrics:read':{allowed:true}}}};
+  waiting=[];
+  const obsoleteDiagnostics=vm.runInContext('loadDeskDiagnostics(next,diagnosticsCurrent)',scope);
+  assert.equal(waiting.length,1);
+  diagnosticsCurrent=false;
+  waiting[0].resolve({mode:'LOCAL_OBSERVABILITY',status:'ok',uptime_seconds:0,workspace_status:'ACTIVE'});
+  assert.equal(await obsoleteDiagnostics,null);
+  assert.equal(waiting.length,1);
   // A delayed session response cannot replace the token for a newer session.
   vm.runInContext(app.slice(app.indexOf('async function bindSession('),app.indexOf('function projectionValid(')),scope);
   waiting=[];scope.sessionToken='active-session-token';
