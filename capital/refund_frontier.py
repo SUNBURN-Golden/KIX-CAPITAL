@@ -35,6 +35,7 @@ AMBIGUOUS = 'NOT_COMPUTED_AMBIGUOUS_LINE_OWNERSHIP'
 SLICE = 'NOT_COMPUTED_SLICE_ENCUMBRANCE'
 INCOMPLETE = 'NOT_COMPUTED_INCOMPLETE_SCOPE'
 WORKSPACE = 'NOT_COMPUTED_WORKSPACE_SCOPE'
+_ASSESSED = (FIRST, ALREADY, ZERO)
 OUTCOMES = {FIRST: 'FIRST_BREACH', ALREADY: 'ALREADY_BREACHED', ZERO: 'NO_BREACH_IN_DOMAIN',
             TERMINAL: 'EXCLUDED', MISSING: 'UNAVAILABLE', UNSUPPORTED: 'UNSUPPORTED',
             AMBIGUOUS: 'UNSUPPORTED', SLICE: 'UNSUPPORTED', INCOMPLETE: 'UNAVAILABLE',
@@ -218,7 +219,11 @@ def _evaluate(subject, row, allocation):
     return measured
 
 
-def _witness(selected, rows, subjects, complete):
+def _complete(rows):
+    return all(row['status'] in (*_ASSESSED, TERMINAL) for row in rows)
+
+
+def _witness(selected, rows, subjects, *, beneficiary_scope=False):
     allocation = _allocation(selected, selected['frontier_krw'])
     previous = dict(allocation) if selected['frontier_krw'] else None
     if previous is not None:
@@ -226,6 +231,14 @@ def _witness(selected, rows, subjects, complete):
             if previous[key]:
                 previous[key] -= 1
                 break
+    shocked = {key for key, value in allocation.items() if value}
+    affected = {row['advance_id'] for row in rows if any(
+        (row['claim_id'], payee) in shocked
+        for payee in (subjects[row['advance_id']].get('margin') or {}).get('payees', []))}
+    if beneficiary_scope:
+        rows = [row for row in rows if row['beneficiary_role'] == selected['beneficiary_role']
+                or row['advance_id'] in affected]
+
     def encoded(values):
         return None if values is None else [{'claim_id': k[0], 'payee_label': k[1], 'refund_krw': v}
                                             for k, v in values.items()]
@@ -252,15 +265,11 @@ def _witness(selected, rows, subjects, complete):
             out.append({'advance_id': row['advance_id'], 'status': row['status'],
                         'reason': row['reason'], 'evaluation': measured})
         return out
-    shocked = {key for key, value in allocation.items() if value}
-    affected = [row['advance_id'] for row in rows if any(
-        (row['claim_id'], payee) in shocked
-        for payee in (subjects[row['advance_id']].get('margin') or {}).get('payees', []))]
     return {'frontier_krw': selected['frontier_krw'], 'selected_advance_id': selected['advance_id'],
-            'affected_advance_ids': affected,
+            'affected_advance_ids': sorted(affected, key=utf8),
             'allocation': encoded(allocation), 'predecessor_allocation': encoded(previous),
             'advance_evaluations_at_frontier': evaluations(allocation),
-            'advance_evaluations_at_predecessor': evaluations(previous), 'evaluation_complete': complete}
+            'advance_evaluations_at_predecessor': evaluations(previous), 'evaluation_complete': _complete(rows)}
 
 
 def build(frozen):
@@ -297,16 +306,13 @@ def build(frozen):
                 _status(row, UNSUPPORTED, 'CONFLICTING_PHYSICAL_LINE')
             elif any(len(owners.get(k, set())) > 1 for k in keys):
                 _status(row, AMBIGUOUS, 'CROSS_BENEFICIARY_LINE_OVERLAP')
-    assessed = (FIRST, ALREADY, ZERO)
-    def complete(group):
-        return all(r['status'] in (*assessed, TERMINAL) for r in group)
     def summary(group):
         numeric = [r for r in group if r['frontier_krw'] is not None]
         selected = min(numeric, key=lambda r: (r['frontier_krw'], utf8(r['advance_id']))) if numeric else None
-        done = complete(group)
+        done = _complete(group)
         if selected and (done or selected['frontier_krw'] == 0):
             status, value = selected['status'], selected['frontier_krw']
-            witness = _witness(selected, group, subjects, done)
+            witness = _witness(selected, rows, subjects, beneficiary_scope=True)
         else:
             status = INCOMPLETE if not done else (TERMINAL if group and all(r['status'] == TERMINAL for r in group) else ZERO)
             value, witness = None, None
@@ -318,17 +324,16 @@ def build(frozen):
         beneficiaries.append({'beneficiary_role': beneficiary, 'advance_ids': [r['advance_id'] for r in group], **summary(group)})
     for row in rows:
         if row['frontier_krw'] is not None:
-            linked = [r for r in rows if r['beneficiary_role'] == row['beneficiary_role']]
-            row['witness'] = _witness(row, linked, subjects, complete(linked))
+            row['witness'] = _witness(row, rows, subjects, beneficiary_scope=True)
     numeric = [r for r in rows if r['frontier_krw'] is not None]
     chosen = min(numeric, key=lambda r: (r['frontier_krw'], utf8(r['advance_id']))) if numeric else None
-    witness = _witness(chosen, rows, subjects, complete(rows)) if chosen else None
+    witness = _witness(chosen, rows, subjects) if chosen else None
     affected = witness['affected_advance_ids'] if witness else []
     body = {**FLAGS, 'status': 'PROVISIONAL_PRODUCT_DECISION', 'provisional': True,
             'cases': rows, 'beneficiaries': beneficiaries,
             'portfolio': {'scope': 'ASSESSED_CASES_ONLY', 'frontier_krw': chosen['frontier_krw'] if chosen else None,
-                          'evaluation_complete': complete(rows), 'witness': witness},
-            'coverage': {'assessed_ids': [r['advance_id'] for r in rows if r['status'] in assessed],
+                          'evaluation_complete': _complete(rows), 'witness': witness},
+            'coverage': {'assessed_ids': [r['advance_id'] for r in rows if r['status'] in _ASSESSED],
                          'excluded_ids': [r['advance_id'] for r in rows if r['outcome'] == 'EXCLUDED'],
                          'unavailable_ids': [r['advance_id'] for r in rows if r['outcome'] == 'UNAVAILABLE'],
                          'unsupported_ids': [r['advance_id'] for r in rows if r['outcome'] == 'UNSUPPORTED'],

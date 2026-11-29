@@ -1764,7 +1764,10 @@
         "READ_ONLY_INVARIANT",
         "NOT_BOUND",
         "INVALID_ARGUMENTS",
-        "SESSION_CHANGED"
+        "SESSION_CHANGED",
+        "WORKSPACE_UNREADABLE",
+        "WORKSPACE_LOCKED",
+        "WORKSPACE_WRITE_FAILED"
       ],
       "permission": "projection:read",
       "query": [

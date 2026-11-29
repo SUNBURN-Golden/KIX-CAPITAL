@@ -2582,6 +2582,8 @@ class CapitalService:
         with self.lock:
             if not instance_id or instance_id != self.instance_id:
                 raise ApiError('SESSION_CHANGED', 409)
+            if self.workspace_status != 'ACTIVE':
+                raise ApiError(self.workspace_status, 503)
             frozen = self._refund_frontier_inputs()
             data = frozen.detached()
             capture = data['capture']

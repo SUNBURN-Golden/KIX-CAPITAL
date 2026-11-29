@@ -200,7 +200,22 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(witness['advance_evaluations_at_frontier'][1]['evaluation']['base_krw'], 3)
         self.assertEqual(result['cases'][1]['outcome'], 'NO_BREACH_IN_DOMAIN')
         b['case']['beneficiary_role'] = 'different-zero-holder'
-        self.assertEqual(build([a,b])['cases'][0]['status'], f.FIRST)
+        c = subject('c', beneficiary='disjoint-zero-holder', exposure=0)
+        c['margin']['payees'] = ['payee-1']
+        result = build([a, b, c])
+        first = result['cases'][0]
+        self.assertEqual(first['status'], f.FIRST)
+        beneficiary = next(row for row in result['beneficiaries'] if row['beneficiary_role'] == 'B')
+        portfolio = result['portfolio']['witness']
+        for witness in (first['witness'], beneficiary['witness']):
+            self.assertEqual(witness['affected_advance_ids'], ['a', 'b'])
+            self.assertTrue(witness['evaluation_complete'])
+            for point, expected_base in (('frontier', 3), ('predecessor', 4)):
+                field = f'advance_evaluations_at_{point}'
+                self.assertEqual([row['advance_id'] for row in witness[field]], ['a', 'b'])
+                self.assertEqual(witness[field], portfolio[field][:2])
+                self.assertEqual(witness[field][1]['evaluation']['base_krw'], expected_base)
+                self.assertFalse(witness[field][1]['evaluation']['breach'])
 
     def test_overlap_conflict_disjoint_beneficiaries_and_incomplete_minimum(self):
         a, b = subject('a'), subject('b', beneficiary='C')
@@ -416,6 +431,8 @@ class RouteTests(server_harness.LiveServerTests):
             status, body = self.call('/api/risk?refund_frontier=1'+suffix,self.tokens[role])
             self.assertEqual(status,200); self.assertIn('refund_frontier', body)
             validate(body, self.route('/api/risk')['response'], self.contract)
+            self.assertEqual(body['refund_frontier']['cases'], [])
+            self.assertTrue(body['refund_frontier']['portfolio']['evaluation_complete'])
         for role in ('observer','agent'):
             status,body = self.call('/api/risk?refund_frontier=bad',self.tokens[role])
             self.assertEqual((status,body['error']),(403,'ROLE_FORBIDDEN'))

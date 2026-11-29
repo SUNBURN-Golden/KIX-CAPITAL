@@ -313,6 +313,7 @@ before verification. Never use fixture keys outside tests.
   `INVALID_ARGUMENTS`; missing, blank or stale identity returns 409
   `SESSION_CHANGED`, after authorization. Unsupported adapters return 400
   `NOT_BOUND` / `COHERENT_SNAPSHOT_UNSUPPORTED` before adapter access.
+  A degraded workspace returns 503 with its workspace error code before capture.
   The opt-in preserves the ordinary risk response, including the fixed-shock
   digest and its coverage of unassessed draws. The added block reports missing
   frontier inputs. Known zero-exposure cases report `NO_BREACH_IN_DOMAIN`
@@ -320,8 +321,10 @@ before verification. Never use fixture keys outside tests.
   Supported numerical evaluation requires the built-in disposable ScenarioReplaySource.
   Canonical detached inputs scope consistency to service-lock-serialized mutations;
   direct external mutations of a disposable source are outside this local-cut claim.
-  Witnesses shock distinct physical lines once, freeze debt/rates, and reevaluate
-  linked cases through `margin.measure`. Portfolio minima are `ASSESSED_CASES_ONLY`.
+  Witnesses shock distinct physical lines once and freeze debt and rates. At both
+  boundary points they reevaluate cases linked to shocked lines through
+  `margin.measure`, including linked zero-exposure cases under other beneficiaries.
+  Portfolio minima are `ASSESSED_CASES_ONLY`.
   Registry lookup evidence includes journal count/digest, successful fold and full
   per-claim lookup rows as canonical JSON with row digests. A successful exhaustive
   empty lookup proves absence even when the lazy registry section is absent.

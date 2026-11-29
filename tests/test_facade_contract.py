@@ -62,6 +62,8 @@ class FacadeContractTests(unittest.TestCase):
         self.assertEqual(route['query'], ['refund_frontier', 'instance_id'])
         self.assertIn('SESSION_CHANGED', route['errors'])
         self.assertIn('INVALID_ARGUMENTS', route['errors'])
+        self.assertTrue({'WORKSPACE_UNREADABLE', 'WORKSPACE_LOCKED', 'WORKSPACE_WRITE_FAILED'}
+                        <= set(route['errors']))
 
     def request(self, method, path, body=None, token=None):
         headers = {}
