@@ -38,9 +38,9 @@ def tick(service, start, end):
                                     'reason': 'funding gap test'})
 
 
-def overlay_action(service, op, key, **args):
+def overlay_action(service, op, key, *, ref=ADVANCE, **args):
     return service.overlay_command({'instance_id': service.instance_id, 'operation_id': key,
-                                    'op': op, 'advance_ref': ADVANCE,
+                                    'op': op, 'advance_ref': ref,
                                     'at_sim_day': overlay.fold(service.overlay_entries)['sim_day'], **args})
 
 
@@ -394,6 +394,57 @@ class FundingGapTests(unittest.TestCase):
         self.assertEqual(int(remaining), 79)
         self.assertEqual(dues(report), {'PRINCIPAL': 9_699, 'CONTRACT_INTEREST': 80})
         self.assertEqual(report['status'], EVALUATED)
+        self.assert_reconciles(report)
+
+    def test_audited_repayment_must_match_shared_allocation_and_f04_position(self):
+        service = vectors.book()
+        vectors.draw(service)
+        tick(service, 0, 17)
+        overlay_action(service, 'post_repayment', 'partial-pay', amount_krw=333)
+        envelope = vectors.document(service)
+        for reason in ('RECORDED_REPAYMENT_ALLOCATION_MISMATCH', 'RECORDED_REPAYMENT_POSITION_MISMATCH'):
+            with self.subTest(reason=reason):
+                entries = copy.deepcopy(envelope['overlay']['journal'])
+                payload = entries[-1]['payload']
+                if reason == 'RECORDED_REPAYMENT_ALLOCATION_MISMATCH':
+                    # Keeps the linked 301 KRW F04 repay and conserves cash, but skips 32 KRW of interest.
+                    payload['amount_krw'] = 301
+                    payload['allocation']['interest_krw'] = 0
+                else:
+                    payload['witness']['principal_before_krw'] = 10_001
+                altered = {**envelope, 'overlay': overlay.build_section(entries)}
+                report = self.report(altered)
+                self.assertTrue(report['audit']['ok'], report['audit'])
+                self.assert_unavailable(report, 'UNEVALUATED', reason)
+                self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
+
+    def test_unselected_closed_advance_needs_verified_accrual_and_payment_to_release_source(self):
+        service = vectors.book()
+        vectors.draw(service)
+        hall_advance = 'sim-encumbered-hall'
+        vectors.draw(service, hall_advance, HALL)
+        tick(service, 0, 17)
+        command(service, 'repay', 'hall-principal', ref=hall_advance, amount=10_000, sequence=1)
+        command(service, 'close', 'hall-close', ref=hall_advance)
+
+        envelope = vectors.document(service)
+        report = self.report(envelope, advance_ids=[hall_advance], sources=[])
+        self.assertEqual(dues(report), {'PRINCIPAL': 0, 'CONTRACT_INTEREST': 32})
+        self.assert_unavailable(self.report(envelope), 'UNEVALUATED', 'UNSELECTED_ADVANCE_COMMITMENT')
+        entries = [row for row in envelope['overlay']['journal']
+                   if not (row['kind'] == overlay.KIND_INTEREST and row['payload']['advance_id'] == hall_advance)]
+        altered = {**envelope, 'overlay': overlay.build_section(entries)}
+        report = self.report(altered)
+        self.assertTrue(report['audit']['ok'], report['audit'])
+        self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_ACCRUAL_INCOMPLETE')
+        self.assertEqual(report['sources'][0]['status'], 'NOT_BOUND')
+
+        tick(service, 17, 20)
+        paid = overlay_action(service, 'post_repayment', 'hall-interest', ref=hall_advance, amount_krw=32)
+        self.assertEqual(paid['allocation']['interest_krw'], 32)
+        report = self.report(vectors.document(service))
+        self.assertEqual(report['status'], EVALUATED, report['issues'])
+        self.assertEqual(report['sources'][0]['status'], 'BOUND')
         self.assert_reconciles(report)
 
     def test_audited_accrual_must_match_shared_calculation(self):

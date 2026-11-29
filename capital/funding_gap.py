@@ -248,7 +248,7 @@ class Capture:
         self.mapping = data['case_fixtures']
         self.fixtures = data['producer']['fixtures']
         self.receipts = data['receipts']
-        self.entries = data['overlay_entries']
+        self.entries = list({row['overlay_id']: row for row in data['overlay_entries']}.values())
         self.state = overlay.fold(self.entries, len(self.journal))
         self.used_sources = {key for ledger in ('claim_slices', 'recovery')
                              for key, amount in self.state.get(ledger, {}).get('sources', {}).items() if amount}
@@ -259,12 +259,13 @@ class Capture:
         for index, row in enumerate(self.journal):
             if row['op'] == 'repay':
                 day = overlay.draw_day_for(self.entries, index)
-                self.repayments[row['advance_id']].append((day, row['body']['amount']))
-        self.accruals = defaultdict(list)
-        for entry in {row['overlay_id']: row for row in self.entries}.values():
+                self.repayments[row['advance_id']].append((index + 1, day, row))
+        self.interest_history = defaultdict(list)
+        for entry in self.entries:
             if entry['kind'] == overlay.KIND_INTEREST:
-                payload = entry['payload']
-                self.accruals[payload['advance_id']].append(payload)
+                self.interest_history[entry['payload']['advance_id']].append(entry)
+            elif entry['kind'] == overlay.KIND_REPAYMENT:
+                self.interest_history[entry['payload']['advance_ref']].append(entry)
         self.forecasts = {row['advance_id']: row for row in
                           (self.snapshot['forecast'] or {}).get('advances', [])}
         self.advances_by_claim = defaultdict(list)
@@ -385,11 +386,15 @@ def _settlement_evidence(capture, entitlement, selected, end, residual, settleme
         if capture.restriction(ref, end):
             raise NotBound('CLAIM_COMMITTED_TO_RESTRICTED_ADVANCE')
         if ref not in selected:
-            _, unpaid_default, unpaid_interest, held = _repayment_position(
-                capture.state, ref, capture.terms.ledger_denominator())
-            if (case['note_status'] == 'NOTED' or
-                    any((case['outstanding_exposure'], unpaid_default, unpaid_interest, held))):
+            if case['note_status'] == 'NOTED' or case['outstanding_exposure']:
                 raise NotBound('UNSELECTED_ADVANCE_COMMITMENT')
+            if ref in capture.draws:
+                terms, _, verified = _verified_draw(capture, ref, claim)
+                _, unpaid_default, unpaid_interest, held = _repayment_position(verified, ref, terms['denominator'])
+                if unpaid_default or unpaid_interest or held:
+                    raise NotBound('UNSELECTED_ADVANCE_COMMITMENT')
+            elif capture.interest_history[ref]:
+                raise NotBound('DRAW_NOT_RECORDED')
 
     try:
         cash = {name: _amount(claim[name], bounds) for name in
@@ -563,58 +568,106 @@ class SettlementSources:
         return {**spec, 'lots': lots}
 
 
-def _verify_recorded_accrual(capture, ref, terms, draw_day):
-    accrued_through = draw_day
-    principal = capture.cases[ref]['drawn_exposure']
-    repayments = iter(capture.repayments[ref])
-    repayment = next(repayments, None)
-    verified = {'advances': {}}
-    posted_contract = posted_default = 0
-    # An ordinary clock posting has no recovery write-off stop.
+def _verify_accrual(verified, subject, posting, accrued_through):
+    terms, ref = subject['terms'], subject['advance_id']
+    if any(posting[k] != terms[k] for k in ('maturity_day', 'tier', 'contract_bps', 'default_bps')):
+        raise NotBound('RECORDED_INTEREST_TERMS_OR_MATURITY_MISMATCH')
+    if posting['draw_day'] != subject['draw_day'] or posting['from_day'] != accrued_through:
+        raise NotBound('RECORDED_ACCRUAL_INCOMPLETE')
+    end = posting['to_day']
+    expected = overlay.accrual_postings(verified, end, [subject])
+    if not expected or posting != expected[0]:
+        raise NotBound('RECORDED_ACCRUAL_CALCULATION_MISMATCH')
+    prior = verified['advances'].get(ref, {})
+    verified['advances'][ref] = {
+        'last_accrued_day': end,
+        'cumulative_contract_exact': posting['cumulative_contract_exact'],
+        'cumulative_default_exact': posting['cumulative_default_exact'],
+        'posted_contract_krw': prior.get('posted_contract_krw', 0) + posting['posted_contract_krw'],
+        'posted_default_krw': prior.get('posted_default_krw', 0) + posting['posted_default_krw'],
+    }
+
+
+def _verify_repayment(verified, terms_port, ref, denominator, payload, principal_before, paid):
+    witness, default_due, interest_due, held = _repayment_position(verified, ref, denominator)
+    if (payload['witness'] != {**witness, 'principal_before_krw': principal_before}
+            or payload['unapplied_before_krw'] != held):
+        raise NotBound('RECORDED_REPAYMENT_POSITION_MISMATCH')
+    cash = payload['amount_krw'] + held
+    expected = terms_port.allocate(principal_before, interest_due=interest_due,
+                                   default_interest_due=default_due, cash=cash)
+    if expected['status'] != 'BOUND':
+        raise NotBound('REPAYMENT_ALLOCATION_NOT_BOUND')
+    allocation = payload['allocation']
+    if cash == 0 or allocation != {
+        'default_interest_krw': expected['to_default_interest'], 'interest_krw': expected['to_interest'],
+        'principal_krw': expected['to_principal'], 'unapplied_after_krw': expected['unapplied_cash'],
+    }:
+        raise NotBound('RECORDED_REPAYMENT_ALLOCATION_MISMATCH')
+    paid['paid_default_krw'] += allocation['default_interest_krw']
+    paid['paid_interest_krw'] += allocation['interest_krw']
+    paid['unapplied_cash_krw'] = allocation['unapplied_after_krw']
+
+
+def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
+    case = capture.cases[ref]
+    principal = case['drawn_exposure']
+    repayments = capture.repayments[ref]
+    through = capture.cut
+    if not case['outstanding_exposure']:
+        if not repayments:
+            raise NotBound('PRINCIPAL_RETIREMENT_UNVERIFIED')
+        through = repayments[-1][1]
+
+    paid = {'paid_interest_krw': 0, 'paid_default_krw': 0, 'unapplied_cash_krw': 0}
+    verified = {'advances': {}, 'repayment': {'advances': {ref: paid}}}
     subject = {'advance_id': ref, 'draw_day': draw_day, 'terms': {**terms, 'writeoff_day': None}}
-    for posting in capture.accruals[ref]:
-        if any(posting[k] != terms[k] for k in ('maturity_day', 'tier', 'contract_bps', 'default_bps')):
-            raise NotBound('RECORDED_INTEREST_TERMS_OR_MATURITY_MISMATCH')
-        if posting['draw_day'] != draw_day or posting['from_day'] != accrued_through:
+    accrued_through = draw_day
+    history = capture.interest_history[ref]
+    linked = {entry['payload']['f04_operation_id']: entry for entry in history
+              if entry['kind'] == overlay.KIND_REPAYMENT and entry['payload']['f04_operation_id'] is not None}
+    moves = iter(repayments)
+    previous, following = None, next(moves, None)
+    for entry in history:
+        position, payload = entry['after_journal_index'], entry['payload']
+        if position <= draw_index:
+            raise NotBound('RECORDED_INTEREST_OR_REPAYMENT_BEFORE_DRAW')
+        # Linked principal and its allocation share a save. Evaluate that
+        # posting against the balance just before its F04 move.
+        principal_before = None
+        while following is not None and following[0] <= position:
+            _, day, row = following
+            if row['idempotency_key'] in linked:
+                if linked[row['idempotency_key']] is not entry or day != entry['sim_day']:
+                    raise NotBound('RECORDED_REPAYMENT_POSITION_MISMATCH')
+                principal_before = principal
+            principal -= row['body']['amount']
+            previous, following = following, next(moves, None)
+
+        if entry['kind'] == overlay.KIND_INTEREST:
+            if ((previous is not None and previous[1] > accrued_through)
+                    or (following is not None and following[1] < payload['to_day'])):
+                raise NotBound('RECORDED_ACCRUAL_SPANS_PRINCIPAL_CHANGE')
+            _verify_accrual(verified, {**subject, 'principal': principal}, payload, accrued_through)
+            accrued_through = payload['to_day']
+            continue
+
+        if accrued_through < min(entry['sim_day'], through):
             raise NotBound('RECORDED_ACCRUAL_INCOMPLETE')
-        # A repayment at the start changes this span's principal. A repayment
-        # at its end changes the next span, after this day's clock posting.
-        while repayment is not None and repayment[0] <= accrued_through:
-            principal -= repayment[1]
-            repayment = next(repayments, None)
-        end = posting['to_day']
-        if repayment is not None and repayment[0] < end:
-            raise NotBound('RECORDED_ACCRUAL_SPANS_PRINCIPAL_CHANGE')
-        expected = overlay.accrual_postings(verified, end, [{**subject, 'principal': principal}])
-        if not expected or posting != expected[0]:
-            raise NotBound('RECORDED_ACCRUAL_CALCULATION_MISMATCH')
-        posted_contract += posting['posted_contract_krw']
-        posted_default += posting['posted_default_krw']
-        verified['advances'][ref] = {
-            'last_accrued_day': end,
-            'cumulative_contract_exact': posting['cumulative_contract_exact'],
-            'cumulative_default_exact': posting['cumulative_default_exact'],
-            'posted_contract_krw': posted_contract,
-            'posted_default_krw': posted_default,
-        }
-        accrued_through = end
-    return accrued_through
+        if payload['f04_operation_id'] is not None and principal_before is None:
+            raise NotBound('RECORDED_REPAYMENT_POSITION_MISMATCH')
+        _verify_repayment(verified, capture.terms, ref, terms['denominator'], payload,
+                          principal if principal_before is None else principal_before, paid)
+
+    if accrued_through < through:
+        raise NotBound('RECORDED_ACCRUAL_INCOMPLETE')
+    return verified
 
 
-def _obligation_amounts(capture, ref, beneficiary, end):
-    case = capture.cases.get(ref, {})
-    if ref not in capture.draws or not case:
-        raise NotBound('DRAW_NOT_RECORDED')
-    reason = capture.restriction(ref, end)
-    if reason:
-        raise NotBound(reason)
+def _verified_draw(capture, ref, claim):
+    case = capture.cases[ref]
     if case['phase'] not in ('DRAWN', 'CLOSED'):
         raise NotBound('UNSUPPORTED_ADVANCE_STATE')
-    view, claim = capture.advance_fixture(ref, beneficiary)
-    _clean_claim(view, claim)
-    reason = capture.claim_restriction(claim['claim_id'])
-    if reason:
-        raise NotBound(reason)
     binding = capture.state['terms_binding']
     if (binding is None or binding['status'] not in ('BOUND', 'PARTIAL')
             or binding['terms_version'] != capture.terms.version):
@@ -632,6 +685,22 @@ def _obligation_amounts(capture, ref, beneficiary, end):
                                       expected_settlement_cash_day=None)
     if terms is None:
         raise NotBound('CONTRACTUAL_TERMS_NOT_BOUND')
+    return terms, draw_day, _verify_recorded_history(capture, ref, terms, index, draw_day)
+
+
+def _obligation_amounts(capture, ref, beneficiary, end):
+    case = capture.cases.get(ref)
+    if ref not in capture.draws or not case:
+        raise NotBound('DRAW_NOT_RECORDED')
+    reason = capture.restriction(ref, end)
+    if reason:
+        raise NotBound(reason)
+    view, claim = capture.advance_fixture(ref, beneficiary)
+    _clean_claim(view, claim)
+    reason = capture.claim_restriction(claim['claim_id'])
+    if reason:
+        raise NotBound(reason)
+    terms, draw_day, verified = _verified_draw(capture, ref, claim)
     maturity = terms['maturity_day']
     principal = case['outstanding_exposure']
     if principal:
@@ -641,30 +710,18 @@ def _obligation_amounts(capture, ref, beneficiary, end):
                 or row['tier'] != terms['tier']):
             raise NotBound('FORECAST_PRINCIPAL_OR_MATURITY_UNVERIFIED')
         principal, maturity = row['principal_krw'], row['maturity_day']
-    state = capture.state
-    accrued_through = _verify_recorded_accrual(capture, ref, terms, draw_day)
-    through = capture.cut
-    if not principal:
-        repayments = capture.repayments[ref]
-        if not repayments:
-            raise NotBound('PRINCIPAL_RETIREMENT_UNVERIFIED')
-        through = repayments[-1][0]
-    if accrued_through < through:
-        raise NotBound('RECORDED_ACCRUAL_INCOMPLETE')
-    _, default_due, interest_due, held = _repayment_position(state, ref, terms['denominator'])
+    _, default_due, interest_due, held = _repayment_position(verified, ref, terms['denominator'])
     if held:
         raise NotBound('UNAPPLIED_REPAYMENT_CASH_HELD')
     if default_due or interest_due < 0:
         raise NotBound('DEFAULT_INTEREST_OR_REPAYMENT_EVIDENCE_UNSUPPORTED')
     if principal:
-        rows = overlay.accrual_postings(state, maturity, [
+        rows = overlay.accrual_postings(verified, maturity, [
             {'advance_id': ref, 'principal': principal, 'draw_day': draw_day, 'terms': terms}])
         if rows:
             # Read the contractual floor increment from the pure accrual preview.
-            # The folded position already subtracts recorded paid interest.
+            # The verified position already subtracts recorded paid interest.
             interest_due += rows[0]['posted_contract_krw']
-    elif interest_due and not capture.accruals[ref]:
-        raise NotBound('RESIDUAL_INTEREST_MATURITY_UNVERIFIED')
     return maturity, principal, interest_due
 
 
