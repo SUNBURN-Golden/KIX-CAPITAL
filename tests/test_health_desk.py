@@ -212,14 +212,18 @@ class HealthDeskStaticTests(unittest.TestCase):
         self.assertIn('diag.instance_id!==state?.instance_id', block)
 
     def test_failed_refresh_clears_stale_diagnostic_values(self):
-        # refreshCore must invalidate the panel when a prerequisite read fails
-        # (state, session bind, evidence) and when the instance changes, because
-        # the commit that replaces deskData never runs on those paths.
+        # Only an active failed refresh can invalidate the current diagnostics.
+        refresh = APP_JS[APP_JS.index('function refresh(){'):APP_JS.index('async function refreshCore(')]
+        failure = refresh[refresh.index('catch(error){'):refresh.index('}finally')]
+        self.assertLess(failure.index('if(!current())return false;'),
+                        failure.index('invalidateDeskDiag('))
+        self.assertIn('throw error;', failure)
         start = APP_JS.index('async function refreshCore(')
         core = APP_JS[start:APP_JS.index('\n}\n', start)]
-        self.assertIn('catch(error){invalidateDeskDiag(', core)
-        self.assertIn('throw error;', core)
         self.assertIn('next.instance_id!==state.instance_id)invalidateDeskDiag(', core)
+        self.assertEqual(core.count('clearIfRestarted(next);'), 2)
+        self.assertLess(core.index('clearIfRestarted(next);'), core.index('await bindSession('))
+        self.assertLess(core.rindex('clearIfRestarted(next);'), core.index("request('/api/evidence')"))
         # A successful commit is the only path that restores values.
         self.assertIn('deskData=deskView;diagUnavailable=null;', core)
         block = desk_block()
