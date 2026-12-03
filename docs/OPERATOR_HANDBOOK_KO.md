@@ -1139,7 +1139,7 @@ saved_at/saved_by_instance는 그대로 남긴다.
 
 ## 운영자 명령 사유 (`operator_reason`)
 
-선택 필드 `operator_reason`은 organizer의 F04 명령과 모든 overlay 명령(시계, 상환, 회수, 슬라이스, 외부 사실)의 최상위에 붙이는 free-form operator context다. Printable ASCII 0x20–0x7E, 1–200자만 받는다. 빈 문자열·null·비문자열·제어문자·비ASCII·201자 이상은 apply나 idempotency 조회 전에 400 `INVALID_REASON`이다. 기존 clock `reason`은 별도 필드다. no personal data: 개인정보를 적지 않는다. not authentication or approval evidence: 인증이나 승인 증거가 아니다. 필수 사유나 추가 승인자는 도입하지 않는다. agent는 사유를 제안에 붙일 수 없고 organizer만 자신의 명령 receipt에 기록한다. UI 입력란은 추가하지 않으며 두 desk의 timeline은 사유를 text node로 표시한다.
+선택 필드 `operator_reason`은 organizer의 F04 명령과 모든 overlay 명령(시계, 상환, 회수, 슬라이스, 외부 사실)의 최상위에 붙이는 free-form operator context다. Printable ASCII 0x20–0x7E, 1–200자만 받는다. 빈 문자열·null·비문자열·제어문자·비ASCII·201자 이상은 apply나 idempotency 조회 전에 400 `INVALID_REASON`이다. 기존 clock `reason`은 별도 필드다. no personal data: 개인정보를 적지 않는다. not authentication or approval evidence: 인증이나 승인 증거가 아니다. 필수 사유나 추가 승인자는 도입하지 않는다. agent는 사유를 제안에 붙일 수 없고 organizer만 자신의 명령 receipt에 기록한다. UI 입력란은 추가하지 않으며 두 desk의 timeline은 사유를 text node로 표시한다. 작업공간 시계와 F04 사례가 연결되지 않은 fixture의 사유는 선택한 사례가 없어도 표시한다.
 
 F04 receipt의 선택 키는 journal fingerprint 밖에 둔다. 재전송의 사유가 달라지면 409 `IDEMPOTENCY_CONFLICT`다. Overlay entry와 재구성 receipt에 사유가 남는다. 외부 사실 재전송에서 사유가 달라지면 409 `FACT_IDEMPOTENCY_CONFLICT`다. 기존 용량에 JSON escaping 후 크기로 합산하므로 200자 이하도 1,024-byte repayment entry 한도를 넘으면 409 `SIMULATION_CAPACITY` (`REPAYMENT_ENTRY_MAX_BYTES`)다. envelope version과 금융 한도는 바뀌지 않는다.
 

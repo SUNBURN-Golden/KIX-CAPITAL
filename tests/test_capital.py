@@ -263,6 +263,55 @@ class OperatorReasonTests(unittest.TestCase):
                     if producer is not None:
                         producer.close()
 
+    def test_reason_free_writes_respect_full_envelope_with_retained_reason(self):
+        import tempfile
+        from unittest import mock
+        from capital import overlay
+        from capital.store import FileWorkspace, canonical_bytes
+
+        def tick(service, day, **extra):
+            return service.overlay_command(dict(instance_id=service.instance_id, operation_id=f'clock-{day}',
+                op='advance_day', from_sim_day=day - 1, to_sim_day=day, reason='SIMULATED tick', **extra))
+
+        def seed(service, source):
+            tick(service, 1)
+            context = {'operator_reason': '\\' * 200}
+            if source == 'overlay':
+                tick(service, 2, **context)
+                return 3
+            service.execute(self.command(service, **context))
+            return 2
+
+        for source in ('receipt', 'overlay'):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                sample = CapitalService()
+                next_day = seed(sample, source)
+                boundary = len(canonical_bytes(sample.storage.load()))
+                tick(sample, next_day)
+                projected = sample.storage.load()
+                self.assertLessEqual(overlay.section_size(projected['payload'], sample.overlay_entries), boundary)
+                self.assertGreater(len(canonical_bytes(projected)), boundary)
+
+                with FileWorkspace.open(directory) as storage:
+                    service = CapitalService(storage)
+                    service.overlay_bounds = {**service.overlay_bounds, 'ENVELOPE_MAX_BYTES': boundary}
+                    seed(service, source)
+                    self.assertEqual(len(storage.path.read_bytes()), boundary)
+
+                with FileWorkspace.open(directory) as storage:
+                    service = CapitalService(storage)
+                    service.overlay_bounds = {**service.overlay_bounds, 'ENVELOPE_MAX_BYTES': boundary}
+                    offer = {**self.command(service), 'operation_id': 'plain-offer', 'advance_id': 'sim-plain'}
+                    before = storage.path.read_bytes(), service._frozen()
+                    with mock.patch.object(service.producer, 'apply', side_effect=AssertionError('must not apply')):
+                        for write in (lambda: service.execute(offer), lambda: tick(service, next_day)):
+                            with self.assertRaises(ApiError) as caught:
+                                write()
+                            self.assertEqual((caught.exception.status, caught.exception.code, caught.exception.detail),
+                                             (409, 'SIMULATION_CAPACITY', {'bound': 'ENVELOPE_MAX_BYTES'}))
+                            self.assertEqual((storage.path.read_bytes(), service._frozen()), before)
+                    self.assertEqual(service.operation('plain-offer', service.instance_id)['outcome'], 'UNKNOWN')
+
     def test_http_validation_and_agent_precedence_leave_workspace_unchanged(self):
         import tempfile
         from tests.test_repayment_posting import body as payment_body, whole

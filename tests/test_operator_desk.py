@@ -102,14 +102,24 @@ class OperatorReasonTimelineTests(unittest.TestCase):
             ('clock', {'operator_reason': '<b>clock</b>'}),
             ('repayment', {'advance_ref': 'sim-a', 'operator_reason': '<b>payment</b>'}),
             ('repayment', {'advance_ref': 'sim-other', 'operator_reason': 'other'}),
+            ('EXTERNAL_FACT', {'claim_id': 'sim-fixture-a', 'operator_reason': 'case claim'}),
+            ('EXTERNAL_FACT', {'claim_id': 'sim-fixture-other', 'operator_reason': 'other claim'}),
+            ('EXTERNAL_FACT', {'claim_id': 'sim-unlinked', 'operator_reason': 'unlinked claim'}),
             ('interest', {'advance_id': 'sim-a', 'operator_reason': 5})]]
         manifest = {'sections': {'journal': {'body': {'entries': journal}},
             'receipts': {'body': {'receipts': {'offer': {'receipt': {'operator_reason': '<b>offer</b>'}}}}},
             'overlay': {'body': {'journal': entries}}}}
-        proc = subprocess.run(['node', '-e', function + '\nconsole.log(JSON.stringify(timelineRows(' +
-            json.dumps(manifest) + ',{advance_id:"sim-a"})));'], capture_output=True, text=True, check=True)
-        rows = json.loads(proc.stdout)
-        self.assertEqual([row['cells'][5] for row in rows], ['<b>offer</b>', '—', '<b>clock</b>', '<b>payment</b>', '—'])
+        cases = [{'advance_id': 'sim-a', 'claim_id': 'sim-fixture-a'},
+                 {'advance_id': 'sim-other', 'settlement_id': 'sim-fixture-other'}]
+        proc = subprocess.run(['node', '-e', function + '\nconst manifest=' + json.dumps(manifest) +
+            ';const cases=' + json.dumps(cases) +
+            ';console.log(JSON.stringify([timelineRows(manifest,cases[0],cases),timelineRows(manifest,null,[])]));'],
+            capture_output=True, text=True, check=True)
+        rows, workspace_rows = json.loads(proc.stdout)
+        self.assertEqual([row['cells'][5] for row in rows],
+                         ['<b>offer</b>', '—', '<b>clock</b>', '<b>payment</b>', 'case claim', 'unlinked claim', '—'])
+        self.assertEqual([row['cells'][5] for row in workspace_rows],
+                         ['<b>clock</b>', 'case claim', 'other claim', 'unlinked claim'])
         self.assertTrue(all(len(row['cells']) == 6 for row in rows))
         self.assertTrue(all('operator_reason' not in row['cells'][4] for row in rows))
         self.assertIn('운영자 사유', INDEX)

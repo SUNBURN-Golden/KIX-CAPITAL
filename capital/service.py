@@ -1352,8 +1352,6 @@ class CapitalService:
                         default_entry = recovery.entry(operation_id + ':default', 'default_anchor', state, len(before_journal) + 1, {
                             **self._recovery_identity(subject), 'principal_krw': subject['principal'],
                             'authority': authority, 'command': command, 'f04_operation_id': operation_id})
-                        self._overlay_check_capacity(self.overlay_entries, [default_entry], state['sim_day'], {
-                            'journal': before_journal, 'receipts': self.receipts, 'case_fixtures': self.case_fixtures})
                     if labels or default_entry is not None:
                         recovery_context = {'approvals': labels, 'recovery_authority': {
                             'principal_krw': view['outstanding_exposure'],
@@ -1361,7 +1359,8 @@ class CapitalService:
                             'policy_digest': self.recovery_policy['policy_digest']}}
             bound = self.case_fixtures.get(case) if op == 'bind_settlement' else None
             apply_args = {'idempotency_key': operation_id, 'args': args, 'bound_settlement_id': bound}
-            check_envelope = operator_reason is not None and self.overlay_bounds is not None
+            check_envelope = self.overlay_bounds is not None and (
+                operator_reason is not None or self._retains_operator_reason(self.receipts, self.overlay_entries))
             try:
                 if check_envelope or default_entry is not None:
                     scratch = self.producer.restored(before_journal)
@@ -1377,9 +1376,8 @@ class CapitalService:
                     entries = self.overlay_entries
                     if default_entry is not None and projected['outcome'] == 'ACCEPTED':
                         self._overlay_check_capacity(entries, [default_entry], default_entry['sim_day'], payload)
-                        entries = entries + [default_entry]
-                        overlay.fold(entries, len(payload['journal']))
-                    if check_envelope:
+                        overlay.fold(entries + [default_entry], len(payload['journal']))
+                    elif check_envelope:
                         self._check_envelope_capacity(payload, entries)
                 receipt.update(self._f04_outcome(self.producer, op, case, apply_args, recovery_context))
                 if op == 'offer' and receipt['outcome'] == 'ACCEPTED':
@@ -1420,6 +1418,11 @@ class CapitalService:
         except CreditError as exc:
             return {'outcome': 'REJECTED', 'error': exc.code}
         return {'outcome': 'ACCEPTED', 'result': result, **recovery_context}
+
+    @staticmethod
+    def _retains_operator_reason(receipts, entries):
+        return (any('operator_reason' in stored['receipt'] for stored in receipts.values())
+                or any('operator_reason' in entry['payload'] for entry in entries))
 
     def _check_envelope_capacity(self, payload, entries):
         # Use the same serialization as FileWorkspace.save, including the folded cache.
@@ -1590,10 +1593,10 @@ class CapitalService:
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'OVERLAY_ENTRY_MAX_BYTES'})
         if sum(1 for entry in merged if entry['kind'] in (overlay.KIND_TERMS, *overlay.MARGIN_KINDS, 'default_anchor', 'acceleration_event')) > bounds['DECISION_RECORDS_MAX']:
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'DECISION_RECORDS_MAX'})
-        if overlay.section_size(payload, merged) > bounds['ENVELOPE_MAX_BYTES']:
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'ENVELOPE_MAX_BYTES'})
-        if any('operator_reason' in entry['payload'] for entry in new):
+        if self._retains_operator_reason(payload['receipts'], merged):
             self._check_envelope_capacity(payload, merged)
+        elif overlay.section_size(payload, merged) > bounds['ENVELOPE_MAX_BYTES']:
+            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'ENVELOPE_MAX_BYTES'})
 
     def overlay_command(self, body, role=DEFAULT_ROLE):
         """Apply an organizer overlay command with one atomic workspace save."""

@@ -10,11 +10,13 @@ const SHOTS = path.join(root, 'test-results', 'operator-desk');
 const CSP = "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const won = value => new Intl.NumberFormat('ko-KR').format(value);
 
-function startServer(port) {
+function startServer(port, seed) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-desk-'));
   const workspace = path.join(directory, 'workspace');
-  const seeded = spawnSync('python3', ['scripts/seed_demo.py', '--workspace', workspace], {cwd: root, encoding: 'utf8'});
-  expect(seeded.status, seeded.stderr).toBe(0);
+  if (seed) {
+    const seeded = spawnSync('python3', ['scripts/seed_demo.py', '--workspace', workspace], {cwd: root, encoding: 'utf8'});
+    expect(seeded.status, seeded.stderr).toBe(0);
+  }
   const log = fs.openSync(path.join(directory, 'server.log'), 'a');
   const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), '--workspace', workspace], {
     cwd: root, stdio: ['ignore', log, log],
@@ -60,8 +62,8 @@ async function waitReady(port) {
   throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
 }
 
-async function withServer(port, run) {
-  const started = startServer(port);
+async function withServer(port, run, {seed = true} = {}) {
+  const started = startServer(port, seed);
   try {
     await waitReady(port);
     return await run(`http://127.0.0.1:${port}`);
@@ -460,4 +462,53 @@ test('operator reasons from F04, clock, repayment and external facts render as t
     await expect(page.locator('#desk-timeline-rows b')).toHaveCount(0);
     await expect(page.locator('#desk-timeline-rows tr td:nth-child(5)')).not.toContainText(['operator_reason']);
   });
+});
+
+test('both desks show clock and unmatched fixture reasons with an empty workspace or an unrelated case', async ({page, request}) => {
+  await withServer(8923, async base => {
+    const state = await (await request.get(base + '/api/state')).json();
+    expect(state.cases).toEqual([]);
+    const headers = {'X-Capital-Token': state.local_token};
+    const write = async (route, data) => {
+      const response = await request.post(base + route, {headers, data: {...data, instance_id: state.instance_id}});
+      expect(response.ok(), await response.text()).toBe(true);
+    };
+    const reasons = ['<b>clock context</b>', '<b>fixture context</b>'];
+    await write('/api/overlay/commands', {
+      operation_id: 'desk-empty-clock', op: 'advance_day', from_sim_day: 0, to_sim_day: 1,
+      reason: 'SIMULATED test', operator_reason: reasons[0],
+    });
+    await write('/api/overlay/commands', {
+      operation_id: 'desk-unmatched-fact', op: 'record_external_fact', at_sim_day: 1, operator_reason: reasons[1],
+      payload: {
+        claim_id: state.fixtures['sim-committed'].claim.claim_id, fact_class: 'PROVIDER_PAYMENT_CAPTURE',
+        order_ref: 'sim-order-desk', claimed_provider_ref: 'sim-provider-desk', amount_krw: 1,
+        sim_day: 1, effective_sim_day: 1, captured_sim_day: 1, authority: {role: 'organizer', approvals: []},
+        label: 'SIMULATED', verification: 'UNVERIFIED_ASSERTED', funds_executed: false,
+        provider_call_made: false, legal_effect: 'NOT_ASSESSED',
+      },
+    });
+    const assertReasons = async id => {
+      const timeline = page.locator(id);
+      await expect(timeline).toBeVisible();
+      await expect(timeline.locator('tr td:nth-child(6)').filter({hasText: /context/})).toHaveText(reasons);
+      await expect(timeline.locator('b')).toHaveCount(0);
+    };
+    await page.goto(base + '/#desk');
+    await expect(page.locator('#desk-case option')).toHaveCount(0);
+    await assertReasons('#desk-timeline-rows');
+    await chooseRole(page, 'auditor');
+    await assertReasons('#desk-audit-chain');
+
+    await chooseRole(page, 'organizer');
+    await write('/api/commands', {
+      operation_id: 'desk-unrelated-offer', op: 'offer', advance_id: 'sim-unrelated',
+      args: {fixture_id: 'sim-pending', amount: 10000},
+    });
+    await page.goto(base + '/?case=sim-unrelated#desk');
+    await expect(page.locator('#desk-case')).toHaveValue('sim-unrelated');
+    await assertReasons('#desk-timeline-rows');
+    await chooseRole(page, 'auditor');
+    await assertReasons('#desk-audit-chain');
+  }, {seed: false});
 });
