@@ -248,14 +248,23 @@ def _final(service, ref):
     state = overlay.fold(service.overlay_entries)
     recorded = state['advances'].get(ref)
     paid = state.get('repayment', {}).get('advances', {}).get(ref)
-    interest_bound = state['terms_binding'] is not None and recorded is not None
-    cash_bound = state['terms_binding'] is not None and (recorded is not None or paid is not None)
+    terms_bound = state['terms_binding'] is not None
+    cash_bound = terms_bound and (recorded is not None or paid is not None)
+    journal = copy.deepcopy(service.machine.export_journal())
+    draw_day_payoff = False
+    if recorded is None and cash_bound and row['principal_outstanding_krw'] == 0:
+        # A payoff on the draw day leaves no principal for any later tick to accrue on.
+        last_repay = max((i for i, entry in enumerate(journal)
+                          if entry['op'] == 'repay' and entry['advance_id'] == ref), default=None)
+        draw_day_payoff = (last_repay is not None
+                           and overlay.draw_day_for(service.overlay_entries, last_repay) == row['draw_day'])
+    interest_bound = terms_bound and (recorded is not None or draw_day_payoff)
     bound = interest_bound and cash_bound
     values = {k: row[k] if (k == 'principal_outstanding_krw' or
                            (cash_bound if k == 'unapplied_cash_krw' else interest_bound)) else None
               for k in METRICS}
-    values.update({k: row.get(k) for k in EXACT_FIELDS})
-    journal = copy.deepcopy(service.machine.export_journal())
+    exact_default = overlay.exact_text(0) if draw_day_payoff else None
+    values.update({k: row.get(k, exact_default) for k in EXACT_FIELDS})
     sections = residuals.compose_sections(service, state, journal, copy.deepcopy(service.overlay_entries),
                                           advance_ids={ref})
     complete = all(not s['coverage']['not_bound'] and s['reconciliation']['matched'] is True

@@ -155,7 +155,7 @@ class RepaymentCompareTests(unittest.TestCase):
             self.assertEqual(final['close_advisory']['reason'], 'EMPTY_OVERLAY')
             self.assertEqual(final['residuals']['status'], 'INCOMPLETE')
 
-    def test_payment_only_cash_evidence_does_not_invent_interest_coverage(self):
+    def capture_draw_after_binding(self):
         s = CapitalService()
         self.addCleanup(s.observability.close)
         draw_book(s, advance='sim-b', prefix='b', amount=1000)
@@ -163,6 +163,10 @@ class RepaymentCompareTests(unittest.TestCase):
         draw_book(s)
         s._persist()
         self.capture(s.storage.load())
+        return s
+
+    def test_payment_only_cash_evidence_does_not_invent_interest_coverage(self):
+        self.capture_draw_after_binding()
         report = self.compare(specification([payment(3, 100)], [payment(3, 200)], horizon=3))
         self.assertRejected(report, 'MONETARY_EVIDENCE_NOT_BOUND')
         for branch in report['branches']:
@@ -173,6 +177,52 @@ class RepaymentCompareTests(unittest.TestCase):
             self.assertIsNone(final['values']['cumulative_exact_contract'])
             self.assertEqual(final['close_advisory']['status'], 'NOT_BOUND')
         self.assertComparable(self.compare(specification([payment(3, 100)], [payment(3, 200)], horizon=4)))
+
+    def test_cli_full_draw_day_payoff_has_bound_zero_accrual(self):
+        self.capture_draw_after_binding()
+        spec = specification([payment(3, 90000)], [payment(4, 90000)], horizon=4)
+        schedule = self.directory / 'schedules.json'
+        schedule.write_bytes(store.canonical_bytes(spec))
+        result = subprocess.run(
+            [sys.executable, '-m', 'capital.repayment_compare', '--workspace', str(self.directory),
+             '--schedule', str(schedule)], cwd=ROOT, capture_output=True)
+        report = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 0, report['comparability'])
+        self.assertComparable(report)
+
+        early, late = report['branches']
+        for branch in (early, late):
+            self.assertEqual([step['status'] for step in branch['steps']], ['APPLIED', 'APPLIED'])
+            self.assertEqual(branch['final']['phase'], 'DRAWN')
+            self.assertEqual(branch['final']['residuals']['status'], 'COMPLETE')
+        self.assertNotIn('sim-a', [p['advance_id'] for p in early['steps'][1]['result']['postings']])
+        self.assertEqual(early['final']['values'], {
+            **dict.fromkeys(rc.METRICS, 0), **dict.fromkeys(rc.EXACT_FIELDS, '0/1')})
+        self.assertEqual(early['final']['close_advisory'], {
+            'status': 'BOUND', 'reason': None, 'close_ready': True,
+            'close_gate': {'status': 'CLEAR', 'interest_due_krw': 0,
+                           'default_interest_due_krw': 0, 'unapplied_cash_krw': 0}})
+        # One day at the fixture rate accrues 1260/73 KRW: 17 posted, 19/73 carried.
+        self.assertEqual(late['final']['values']['cumulative_exact_contract'], '1260/73')
+        self.assertEqual(late['final']['values']['carried_remainder_contract'], '19/73')
+        self.assertIs(late['final']['close_advisory']['close_ready'], False)
+        self.assertEqual(report['comparison'], {'direction': 'B_MINUS_A', 'delta': {
+            **dict.fromkeys(rc.METRICS, 0), 'principal_outstanding_krw': 17, 'interest_paid_krw': 17}})
+
+    def test_captured_draw_day_payoff_retains_zero_accrual(self):
+        service = self.capture_draw_after_binding()
+        service.overlay_command({'instance_id': service.instance_id, 'operation_id': 'captured-payoff',
+                                 'op': 'post_repayment', 'advance_ref': 'sim-a', **payment(3, 90000)},
+                                role='organizer')
+        tick(service, 'after-target-payoff', 3, 4)
+        self.capture(service.storage.load())
+
+        report = self.compare(specification(horizon=4))
+        self.assertComparable(report)
+        for branch in report['branches']:
+            self.assertEqual(branch['steps'], [])
+            self.assertEqual(branch['final']['values']['cumulative_exact_contract'], '0/1')
+            self.assertIs(branch['final']['close_advisory']['close_ready'], True)
 
     def test_binding_required_for_capture_day_payment_but_positive_tick_can_bind(self):
         self.assertRejected(self.compare(specification([payment(0, 100)])), 'REPAYMENT_TERMS_NOT_BOUND')
