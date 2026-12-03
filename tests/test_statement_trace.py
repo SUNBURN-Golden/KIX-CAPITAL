@@ -193,18 +193,26 @@ class ContributionTests(unittest.TestCase):
         provenance = result['provenance']
         demo_case = provenance['roots']['cases']['sim-demo']
         demo_fixture = provenance['roots']['fixtures']['demo-alpha-arena']
-        terms = [term for witness in provenance['witnesses'].values() for term in witness['terms']
-                 if term.get('profile_version') == DEMO_BOOK_PROFILE]
-        self.assertTrue(terms)
-        for item in [demo_case, demo_fixture] + terms:
+        terms = [term for witness in provenance['witnesses'].values() for term in witness['terms']]
+        demo_terms = [term for term in terms if term.get('profile_version') == DEMO_BOOK_PROFILE]
+        self.assertEqual({term['source']['root'] for term in demo_terms}, {'journal', 'fixtures'})
+        for item in [demo_case, demo_fixture] + demo_terms:
             self.assertEqual(item['label'], 'SYNTHETIC_FIXTURE_PROFILE')
             self.assertEqual(item['profile_version'], DEMO_BOOK_PROFILE)
-            self.assertEqual(item['source_classification'], 'READ_ONLY_FIXTURE')
             self.assertIs(item['policy_adopted'], False)
             self.assertIs(item['funds_executed'], False)
             self.assertEqual(item['units'], 'SYNTHETIC_KRW_INTEGER')
             self.assertEqual(item['roles'], 'SYNTHETIC_ROLES')
         self.assertEqual(demo_case['classification'], 'F04_CASE_EVIDENCE')
+        for case in provenance['roots']['cases'].values():
+            self.assertEqual(case['source_classification'], 'SIMULATED')
+        for fixture in provenance['roots']['fixtures'].values():
+            self.assertEqual(fixture['source_classification'], 'READ_ONLY_FIXTURE')
+        expected = {'journal': 'SIMULATED', 'fixtures': 'READ_ONLY_FIXTURE'}
+        for term in terms:
+            root = term['source']['root']
+            if root in expected:
+                self.assertEqual(term['source_classification'], expected[root], term)
 
     def test_unavailable_sales_payments_and_external_evidence(self):
         result = report()
@@ -253,6 +261,15 @@ class ReceiptTests(unittest.TestCase):
                     self.assertIs(type(actual), type(replayed))
                     self.assertEqual(actual, replayed)
 
+    def test_reservation_total_links_validated_shared_claim_reservation_values(self):
+        provenance = report('shared-claim')['provenance']
+        refs = provenance['fields']['/categories/2/total']['validated_receipt_fields']
+        receipts = provenance['roots']['receipts']
+        for operation, amount in (('sim-a-draw', 60000), ('sim-b-draw', 90000)):
+            pointer = f'/{operation}/receipt/result/credit/reserved_open'
+            self.assertIn({'root': 'receipts', 'pointer': pointer}, refs)
+            self.assertEqual(resolve(receipts, pointer), amount)
+
     def test_rehashed_contradictory_known_receipt_details_fail_after_audit_passes(self):
         mutations = [
             ('sim-a-draw', ['credit', 'drawn_exposure'], 60001),
@@ -299,6 +316,8 @@ class ReceiptTests(unittest.TestCase):
 
     def test_missing_optional_details_not_fabricated_unknown_extensions_unvalidated(self):
         document = scene('optional-detail')
+        draw_result = document['payload']['receipts']['sim-a-draw']['receipt']['result']
+        draw_result['extension']['finite_number'] = 1.25
         # A wholly absent result and nested optional fields remain unavailable.
         document['payload']['receipts']['sim-b-draw']['receipt'].pop('result')
         document['payload']['receipts']['sim-a-offer']['receipt']['result']['credit'].pop('note_status')
@@ -525,6 +544,34 @@ class CaptureAndFailureTests(unittest.TestCase):
             self.assertEqual(json.loads(failed.stdout)['reason'], 'RECEIPT_RESULT_MISMATCH')
             misuse = subprocess.run(argv[:2], capture_output=True)
             self.assertEqual(misuse.returncode, 2)
+
+    def test_cli_rejects_overflowing_numbers_in_rehashed_receipt_extensions(self):
+        def reject_constant(value):
+            self.fail(f'CLI emitted an invalid JSON constant: {value}')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / store.FILE_NAME
+            argv = [sys.executable, str(ROOT / 'scripts' / 'statement_trace.py'), '--workspace', tmp]
+            for literal, overflow in ((b'1e400', b'Infinity'), (b'-1e400', b'-Infinity')):
+                with self.subTest(literal=literal):
+                    document = scene('shared-claim')
+                    receipt = document['payload']['receipts']['sim-a-draw']['receipt']
+                    receipt['result']['extension'] = {'overflow': float(literal)}
+                    # Hash the payload as the old decoder interpreted it, then
+                    # use the exponent literal that bypassed parse_constant.
+                    document['payload_sha256'] = store._checksum(document['payload'])
+                    raw = store.canonical_bytes(document).replace(b'"overflow":' + overflow,
+                                                                  b'"overflow":' + literal)
+                    path.write_bytes(raw)
+                    failed = subprocess.run(argv, capture_output=True)
+                    parsed = json.loads(failed.stdout, parse_constant=reject_constant)
+                    self.assertEqual(failed.returncode, 1, failed.stderr)
+                    self.assertFalse(parsed['ok'])
+                    self.assertEqual(parsed['failed_check'], 'strict_json')
+                    self.assertEqual(parsed['reason'], 'WORKSPACE_UNREADABLE')
+                    self.assertIsNone(parsed['statement'])
+                    self.assertIsNone(parsed['provenance'])
+                    self.assertEqual(path.read_bytes(), raw)
 
     def test_pinned_corpus_and_check_mode_are_read_only(self):
         generated = build_vectors()

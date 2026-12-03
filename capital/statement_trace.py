@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 from capital import audit, evidence, store
@@ -58,10 +59,9 @@ def _numeric(value, pointer=''):
             yield from _numeric(item, pointer + '/' + str(index))
 
 
-def _labels(fixtures, fixture_id):
+def _profile_metadata(fixtures, fixture_id):
     profile = fixtures.profile(fixture_id)
     return {
-        'source_classification': 'READ_ONLY_FIXTURE',
         'label': 'SYNTHETIC_FIXTURE_PROFILE' if profile == DEMO_BOOK_PROFILE else 'SIMULATED',
         'profile_version': profile, 'policy_adopted': False, 'funds_executed': False,
         'units': 'SYNTHETIC_KRW_INTEGER', 'roles': 'SYNTHETIC_ROLES',
@@ -152,10 +152,11 @@ def _provenance(raw, document, service, statement):
     checks, historical = _receipt_checks(payload, fixtures, service.machine.state_digest())
     cases = {key: {'view': copy.deepcopy(service.machine.view(key)),
                    'fixture_id': fixture, 'classification': 'F04_CASE_EVIDENCE',
-                   **_labels(fixtures, fixture)}
+                   'source_classification': 'SIMULATED', **_profile_metadata(fixtures, fixture)}
              for key, fixture in sorted(payload['case_fixtures'].items())}
     fixture_rows = {key: {'view': fixtures.view(key), 'beneficiary_role': fixtures.beneficiary(key),
-                          **_labels(fixtures, key)} for key in sorted(fixtures.rows)}
+                          'source_classification': 'READ_ONLY_FIXTURE', **_profile_metadata(fixtures, key)}
+                    for key in sorted(fixtures.rows)}
     roots = {
         'cases': cases, 'fixtures': fixture_rows,
         'case_fixtures': copy.deepcopy(payload['case_fixtures']),
@@ -176,7 +177,8 @@ def _provenance(raw, document, service, statement):
         fixture = fixture if fixture is not None else payload['case_fixtures'].get(case)
         result = {'source': ref, 'sign': sign}
         if fixture is not None:
-            result.update(_labels(fixtures, fixture))
+            result.update(_profile_metadata(fixtures, fixture))
+            result['source_classification'] = 'READ_ONLY_FIXTURE' if ref['root'] == 'fixtures' else 'SIMULATED'
         if case is not None:
             result['advance_id'] = case
         if journal_index is not None:
@@ -210,9 +212,7 @@ def _provenance(raw, document, service, statement):
         indexes = sorted(set(indexes) | {item['journal_index'] for item in terms if 'journal_index' in item})
         receipt_names = {'amount' if pointer.endswith('/total') else pointer.rsplit('/', 1)[-1],
                          'applied', 'phase', 'advance_id', 'claim_id'}
-        receipt_names.update({'drawn': 'drawn_exposure', 'repaid': 'repaid_exposure',
-                              'outstanding': 'outstanding_exposure'}.get(name, name)
-                             for name in tuple(receipt_names))
+        receipt_names.update(ref['pointer'].rsplit('/', 1)[-1] for ref in sources)
         fields[pointer] = {
             'sources': list(sources), 'witnesses': [witness_id],
             'journal': [_ref('journal', i) for i in indexes],
@@ -344,4 +344,5 @@ def trace_workspace(directory) -> dict:
 
 
 def dump(report: dict) -> bytes:
-    return store.canonical_bytes(report) + b'\n'
+    return (json.dumps(report, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
+                       allow_nan=False) + '\n').encode('ascii')
