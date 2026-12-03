@@ -303,6 +303,23 @@ class ExposureBridgeTests(unittest.TestCase):
             self.assertFalse({'after-payoff', 'after-close'} & ids)
         self.assertEqual(self.path.read_bytes(), raw)
 
+    def test_resealed_posting_draw_day_must_match_the_clock_at_draw(self):
+        service = self.service()
+        tick(service, 'before-draw', 0, 5)
+        self.closed(service=service)
+        self.assert_amounts(self.row(service), {'closed_unpaid_interest_krw': 1035})
+
+        posting = next(e for e in service.overlay_entries if e['kind'] == overlay.KIND_INTEREST)
+        self.assertEqual(posting['payload']['draw_day'], 5)
+        posting['payload']['draw_day'] = 0
+        raw = self.capture(service)
+        row = self.row(status='INCOMPLETE')
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': None})
+        check = self.checks(row)['closed_unpaid_interest_krw']
+        self.assertEqual(check['reason'], 'ACCRUAL_NOT_BOUND')
+        self.assertIn('before-draw', {ref['entry_id'] for ref in check['references']})
+        self.assertEqual(self.path.read_bytes(), raw)
+
     def test_closed_without_terms_or_accrual_stays_null_in_mixed_book(self):
         service = self.closed(ref='sim-early', accrued=False)
         report = self.report(service)

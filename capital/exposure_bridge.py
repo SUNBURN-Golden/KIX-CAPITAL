@@ -92,13 +92,15 @@ def _interest(entries):
 def _interest_evidence(row, entries, f04_refs, clocks, terms, *, stop, anchor=None):
     draw = next(ref for ref in f04_refs if ref['kind'] == 'draw')
     anchor_ref, anchor_payload = anchor if anchor is not None else (None, None)
-    start, draw_clock = 0, None
+    draw_day = start = 0
+    draw_clock = None
     expected, clock_refs = [], []
     for clock in clocks:
         # A tick at journal length N sees F04 entries with indexes below N.
         length = clock['after_journal_index']
         if length <= draw['index']:
-            start, draw_clock = clock['sim_day'], clock
+            draw_day = start = clock['sim_day']
+            draw_clock = clock
             continue
         if stop is not None:
             if stop['journal'] == 'F04' and length > stop['index']:
@@ -110,10 +112,10 @@ def _interest_evidence(row, entries, f04_refs, clocks, terms, *, stop, anchor=No
             end = min(day, anchor_payload['writeoff_eligible_sim_day'])
         if end <= start:
             break  # Already at the recorded accrual cutoff.
-        expected.append((length, day, start, end))
+        expected.append((length, day, draw_day, start, end))
         clock_refs.append(clock)
         start = end
-    posted = [(ref['after_journal_index'], ref['sim_day'], p['from_day'], p['to_day'])
+    posted = [(ref['after_journal_index'], ref['sim_day'], p['draw_day'], p['from_day'], p['to_day'])
               for ref, p in entries if ref['kind'] == overlay.KIND_INTEREST]
 
     if draw_clock is not None:
