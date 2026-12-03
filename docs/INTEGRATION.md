@@ -1297,9 +1297,9 @@ cases where `drawn_exposure == 0` and `terminal is False`, ordered by
 `advance_id`. A fully repaid but unclosed case is still drawn and is excluded;
 terminal cases are excluded. `OFFERED` is the existing proposed F04 phase.
 Each row carries `advance_id`, `fixture_id`, `claim_id`, recorded `phase` and
-`amount`, verbatim `fsm_preview` and `underwriting` reader outputs, and
-`source_references`. No combined approval score is produced. Underwriting uses
-the recorded overlay `sim_day` and synthetic `auditor` evaluation context,
+`amount`, the `fsm_preview`, the `underwriting` record, and `source_references`.
+No combined approval score is produced. Underwriting uses the recorded overlay
+`sim_day` and synthetic `auditor` evaluation context,
 which supplies no authenticated authority. No candidate offers are invented.
 
 `source` binds the supplied workspace path, file name, captured-byte SHA256,
@@ -1336,11 +1336,15 @@ unchanged and creates no reservations or receipts. Determinism requires the
 same captured bytes, supplied path and loaded policy/fixture inputs. The tool
 adds no timestamps or random identifiers to the report.
 
-`COMPLETE` describes coverage, not approval: FSM refusals and policy declines
-are complete results. Missing required policy evidence keeps the existing
-`NOT_BOUND` record without fabricated checks or numeric policy outputs and
-produces `INCOMPLETE`. Audit failure produces `AUDIT_FAILED`; restoration,
-reader or invariant failure produces `INCOMPLETE`. Both suppress conclusions
+`COMPLETE` describes coverage. FSM refusals and policy declines are complete
+results. The report validates the loaded underwriting policy before examining
+any case. It requires adopted underwriting inputs, usable caps and decision
+threshold, and exactly one of each U1–U6 check in the note. A captured slice
+registry also requires its slice policy. Missing required evidence makes the
+report `INCOMPLETE` with `POLICY_EVIDENCE_NOT_BOUND` and produces the existing
+number-free `NOT_BOUND` underwriting record for each affected case. An audit
+failure produces `AUDIT_FAILED`. A restoration, reader or invariant failure
+produces `INCOMPLETE`. Both suppress conclusions
 with `cases: null`, with stable reasons and the underlying audit result;
 there are no partial case conclusions after such failures. CLI exit codes:
 0 complete, 1 incomplete/failed report, 2 argument misuse. An empty inventory

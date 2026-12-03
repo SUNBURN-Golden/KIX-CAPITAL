@@ -698,6 +698,8 @@ U1–U6 underwriting record. The proposed phase is `OFFERED`.
 and **2** for argument misuse. Audit failure yields `AUDIT_FAILED` with
 `cases: null`; restoration/invariant failure also suppresses all case conclusions.
 Missing policy evidence remains `NOT_BOUND` and makes the report `INCOMPLETE`.
+Even an empty inventory requires the adopted underwriting inputs, including
+the caps, the decision threshold and each U1–U6 check exactly once.
 
 Individually acceptable previews do not establish simultaneous fundability.
 Underwriting remains advisory. F04 previews do not evaluate every live command

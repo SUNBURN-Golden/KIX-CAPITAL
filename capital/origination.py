@@ -19,7 +19,6 @@ from capital.service import ApiError, digest
 from capital.verify import loads
 
 FORMAT = 'KIX_CAPITAL_ORIGINATION_READINESS_V1'
-_REQUIRED_POLICY = ('underwriting_depth', 'additional_margin', 'interest_rate')
 LIMITATIONS = (
     'Individually acceptable previews do not establish simultaneous fundability. '
     'Underwriting remains advisory.',
@@ -75,12 +74,26 @@ def _references(service, document):
     return {'f04': f04, 'overlay': overlays, 'fixtures': fixtures, 'portfolio': portfolio}
 
 
+def _underwrite(service, advance_id, sim_day, policy_bound):
+    if policy_bound:
+        try:
+            return service.underwrite(advance_id, service.instance_id, 'auditor', sim_day=sim_day)
+        except ApiError as exc:
+            if exc.code != 'NOT_BOUND':
+                raise
+    # Use the reader's number-free record when the full policy cannot be evaluated.
+    return service._terms_envelope(service.underwriting._unbound(
+        {'advance_id': advance_id, 'candidate': False}, 'auditor'))
+
+
 def _inventory(service, document, source):
     original = _cut(service)
     state_digest = service.machine.state_digest()
     journal = service.machine.export_journal()
     state = overlay.fold(service.overlay_entries, len(journal))
     policy = service.terms.status()
+    policy_bound = service.underwriting.has_complete_policy() and (
+        service.slice_policy is not None or not slices.registry(state))
     source.update({
         'restored_state_digest': state_digest,
         'recorded_sim_day': state['sim_day'],
@@ -94,10 +107,7 @@ def _inventory(service, document, source):
     })
     refs = source['references']
     rows = []
-    reasons = []
-    if (any(policy['items'].get(name) != 'ADOPTED' for name in _REQUIRED_POLICY)
-            or (slices.registry(state) and service.slice_policy is None)):
-        reasons.append('POLICY_EVIDENCE_NOT_BOUND')
+    incomplete = not policy_bound
     # Enumeration order is deliberately immaterial. Only the final rows are sorted.
     for advance_id, fixture_id in service.case_fixtures.items():
         _require_cut(service, original)
@@ -106,20 +116,9 @@ def _inventory(service, document, source):
             continue
         preview = service.preview_draw(advance_id, service.instance_id)
         _require_cut(service, original, preview['observed_state_digest'])
-        try:
-            record = service.underwrite(advance_id, service.instance_id, 'auditor', sim_day=state['sim_day'])
-        except ApiError as exc:
-            if exc.code != 'NOT_BOUND':
-                raise
-            # A restored slice registry can encounter missing slice-policy
-            # evidence before underwrite reaches its record producer. Preserve
-            # the existing number-free NOT_BOUND record, never bypass the guard
-            # or evaluate a subject with its slice constraints removed.
-            record = service._terms_envelope(service.underwriting._unbound(
-                {'advance_id': advance_id, 'candidate': False}, 'auditor'))
+        record = _underwrite(service, advance_id, state['sim_day'], policy_bound)
         _require_cut(service, original, record['observed_state_digest'])
-        if record['status'] == 'NOT_BOUND' and 'POLICY_EVIDENCE_NOT_BOUND' not in reasons:
-            reasons.append('POLICY_EVIDENCE_NOT_BOUND')
+        incomplete = incomplete or record['status'] == 'NOT_BOUND'
         rows.append({
             'advance_id': advance_id, 'fixture_id': fixture_id, 'claim_id': case['claim_id'],
             'phase': case['phase'], 'amount': case['amount'],
@@ -135,6 +134,7 @@ def _inventory(service, document, source):
             },
         })
     _require_cut(service, original, state_digest)
+    reasons = ['POLICY_EVIDENCE_NOT_BOUND'] if incomplete else []
     return sorted(rows, key=lambda row: row['advance_id']), reasons
 
 

@@ -42,6 +42,7 @@ _U3 = 'U3_BORROWING_BASE'
 _U4 = 'U4_CONCENTRATION'
 _U5 = 'U5_DECISION_AUTHORITY'
 _U6 = 'U6_KYC_AML_STATUS'
+_REQUIRED_CHECKS = frozenset((_U1, _U2, _U3, _U4, _U5, _U6))
 
 
 def _nonneg_int(value):
@@ -114,6 +115,22 @@ class DecisionNoteUnderwriting:
             'checks': ordered,
             'version': depth['depth'],
         }
+
+    def _policy(self):
+        depth, margin, interest = (self._value(name) for name in _REQUIRED_ENTRIES)
+        if depth is None or margin is None or interest is None:
+            return None
+        rules = self._rules(depth)
+        return None if rules is None else (rules, margin, interest)
+
+    def has_complete_policy(self):
+        """Check whether the loaded policy can supply a full U1–U6 inventory."""
+        policy = self._policy()
+        if policy is None:
+            return False
+        rules, _, _ = policy
+        checks = [item['id'] for item in rules['checks']]
+        return len(checks) == len(_REQUIRED_CHECKS) and set(checks) == _REQUIRED_CHECKS
 
     def _gate(self, subject):
         if subject['commit_observed']:
@@ -204,14 +221,10 @@ class DecisionNoteUnderwriting:
         return 'PASS', {'kyc_executed': False}
 
     def record(self, subject, *, decided_by_role, sim_day):
-        values = {name: self._value(name) for name in _REQUIRED_ENTRIES}
-        if any(item is None for item in values.values()):
+        policy = self._policy()
+        if policy is None:
             return self._unbound(subject, decided_by_role)
-        depth, margin, interest = (
-            values['underwriting_depth'], values['additional_margin'], values['interest_rate'])
-        rules = self._rules(depth)
-        if rules is None:
-            return self._unbound(subject, decided_by_role)
+        rules, margin, interest = policy
         claim = subject['claim']
         gate = self._gate(subject)
         tier = self._tier(interest, gate)

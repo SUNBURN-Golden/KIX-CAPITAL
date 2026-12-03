@@ -14,7 +14,6 @@ from unittest.mock import Mock, patch
 
 from capital import audit, evidence, origination, overlay, store
 from capital.service import CapitalService, digest
-from capital.terms import DecisionNoteTermsPolicy
 from tests.protocol_history import legacy_f04_digest
 from tests.test_claim_slices import seed
 from tests.test_underwriting import write_note
@@ -97,6 +96,11 @@ class OriginationTests(unittest.TestCase):
 
     def report(self):
         return origination.report_workspace(self.directory)
+
+    def cli_report(self):
+        with patch('sys.stdout', Mock(buffer=io.BytesIO())) as stdout:
+            code = origination.main(['--workspace', str(self.directory)])
+        return code, json.loads(stdout.buffer.getvalue())
 
     def restored(self):
         service = evidence.offline_service(self.document)
@@ -270,7 +274,7 @@ class OriginationTests(unittest.TestCase):
                 # Evidence is absent during construction, not removed after a
                 # successful restore with an already-bound slice policy.
                 with patch('capital.terms.default_note_path', return_value=note):
-                    report = self.report()
+                    code, report = self.cli_report()
                 self.assertTrue(report['source']['audit']['ok'])
                 self.assertIsNone(report['source']['loaded_policy']['slice_policy'])
                 self.assertEqual(report['status'], 'INCOMPLETE')
@@ -280,8 +284,27 @@ class OriginationTests(unittest.TestCase):
                     self.assertEqual(record['status'], 'NOT_BOUND')
                     for key in ('checks', 'borrowing_base', 'caps_remaining', 'proposal', 'inputs_digest'):
                         self.assertNotIn(key, record)
-                with patch.object(origination, 'report_workspace', return_value=report), patch('sys.stdout', Mock(buffer=io.BytesIO())):
-                    self.assertEqual(origination.main(['--workspace', str(self.directory)]), 1)
+                self.assertEqual(code, 1)
+
+    def test_adopted_note_missing_a_required_underwriting_check_is_incomplete(self):
+        def update(block):
+            depth = block['entries']['underwriting_depth']['value']
+            depth['checks_ordered'] = [c for c in depth['checks_ordered'] if c['id'] != 'U3_BORROWING_BASE']
+
+        note = write_note(self.directory, update)
+        with patch('capital.terms.default_note_path', return_value=note):
+            code, report = self.cli_report()
+        self.assertTrue(report['source']['audit']['ok'])
+        self.assertEqual(report['source']['loaded_policy']['terms']['items']['underwriting_depth'], 'ADOPTED')
+        self.assertEqual((code, report['status'], report['reasons']), (1, 'INCOMPLETE', ['POLICY_EVIDENCE_NOT_BOUND']))
+        self.assertEqual(len(report['cases']), 5)
+        row = next(r for r in report['cases'] if r['advance_id'] == 'sim-policy-decline')
+        self.assertEqual(row['fsm_preview']['outcome'], 'WOULD_ACCEPT')
+        for row in report['cases']:
+            record = row['underwriting']
+            self.assertEqual(record['status'], 'NOT_BOUND')
+            for key in ('checks', 'borrowing_base', 'caps_remaining', 'proposal', 'inputs_digest'):
+                self.assertNotIn(key, record)
 
     def test_missing_slice_policy_alone_retains_unbound_records(self):
         with patch('capital.slices.load_policy', return_value=None):
@@ -362,14 +385,23 @@ class OriginationTests(unittest.TestCase):
         self.assertEqual(report['source']['recorded_sim_day'], 0)
 
     def test_empty_inventory_with_missing_policy_is_incomplete(self):
-        document = workspace(self.directory, mixed=False)
-        service = evidence.offline_service(document)
-        self.addCleanup(service.observability.close)
-        service.terms = DecisionNoteTermsPolicy(self.directory / 'missing.md')
-        service.underwriting.terms = service.terms
-        with patch.object(evidence, 'offline_service', return_value=service):
-            report = self.report()
-        self.assertEqual((report['status'], report['cases']), ('INCOMPLETE', []))
+        workspace(self.directory, mixed=False)
+        with patch('capital.terms.default_note_path', return_value=self.directory / 'missing.md'):
+            code, report = self.cli_report()
+        self.assertEqual((code, report['status'], report['cases']), (1, 'INCOMPLETE', []))
+        self.assertEqual(report['reasons'], ['POLICY_EVIDENCE_NOT_BOUND'])
+
+    def test_empty_inventory_with_adopted_note_missing_portfolio_cap_is_incomplete(self):
+        workspace(self.directory, mixed=False)
+        def update(block):
+            del block['entries']['underwriting_depth']['value']['portfolio_cap_krw']
+
+        note = write_note(self.directory, update)
+        with patch('capital.terms.default_note_path', return_value=note):
+            code, report = self.cli_report()
+        self.assertTrue(report['source']['audit']['ok'])
+        self.assertEqual(report['source']['loaded_policy']['terms']['items']['underwriting_depth'], 'ADOPTED')
+        self.assertEqual((code, report['status'], report['cases']), (1, 'INCOMPLETE', []))
         self.assertEqual(report['reasons'], ['POLICY_EVIDENCE_NOT_BOUND'])
 
     def test_slice_only_workspace_with_missing_slice_policy_is_incomplete(self):
