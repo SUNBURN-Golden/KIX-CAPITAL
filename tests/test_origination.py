@@ -3,6 +3,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -434,6 +435,23 @@ class OriginationTests(unittest.TestCase):
         self.assertFalse(missing.exists())
         self.assertEqual(cli().returncode, 2)
         self.assertEqual(cli('--workspace', str(self.directory), '--amount', '1').returncode, 2)
+
+    def test_cli_rejects_workspace_fifo_without_a_writer(self):
+        path = self.directory / store.FILE_NAME
+        path.unlink()
+        os.mkfifo(path, 0o600)
+
+        failed = subprocess.run([sys.executable, '-m', 'capital.origination', '--workspace', str(self.directory)],
+                                cwd=ROOT, capture_output=True, timeout=10)
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual(failed.stderr, b'')
+        report = json.loads(failed.stdout)
+        self.assertEqual(report['status'], 'AUDIT_FAILED')
+        self.assertEqual(report['reasons'], ['WORKSPACE_UNREADABLE'])
+        self.assertIsNone(report['cases'])
+        self.assertIsNone(report['source']['captured_sha256'])
+        self.assertEqual(report['source']['audit']['failed_check'], 'workspace_file')
+        self.assertTrue(stat.S_ISFIFO(path.lstat().st_mode))
 
 
 if __name__ == '__main__':

@@ -1284,9 +1284,11 @@ readiness claim.
 `python3 -m capital.origination --workspace DIR` compose the existing offline
 auditor, `evidence.offline_service`, `preview_draw` and `underwrite` readers.
 The CLI uses only Python stdlib and emits `store.canonical_bytes(report)` plus
-one newline. It opens `workspace.json` once and passes precisely those captured
-bytes to `audit_workspace_bytes`; it takes no workspace lock and never repairs
-or writes. After a successful audit, strict parsing and in-memory restoration
+one newline. It opens `workspace.json` once in nonblocking mode, checks that
+the opened descriptor is a regular file, and passes the captured bytes to
+`audit_workspace_bytes`. A non-regular file yields `AUDIT_FAILED` with
+`cases: null` and exit 1. The CLI takes no workspace lock and never repairs or
+writes. After a successful audit, strict parsing and in-memory restoration
 must yield `workspace_status == ACTIVE`. Observability closes in `finally`.
 
 The report format is `KIX_CAPITAL_ORIGINATION_READINESS_V1`, labelled `SIMULATED`,

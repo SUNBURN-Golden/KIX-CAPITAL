@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import os
 from pathlib import Path
+import stat
 import sys
 
 from capital import audit, evidence, overlay, slices, store
@@ -143,7 +145,14 @@ def report_workspace(directory) -> dict:
     On failed audit/restoration/invariants, cases is null: no partial conclusions.
     """
     try:
-        raw = (Path(directory) / store.FILE_NAME).read_bytes()
+        fd = os.open(Path(directory) / store.FILE_NAME, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError('workspace file is not regular')
+            with os.fdopen(fd, 'rb', closefd=False) as capture:
+                raw = capture.read()
+        finally:
+            os.close(fd)
     except (OSError, TypeError, ValueError):
         raw = None
     audited = audit.audit_workspace_bytes(raw, workspace=str(directory))
