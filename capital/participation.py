@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import hashlib
+from io import DEFAULT_BUFFER_SIZE
 import json
 from pathlib import Path
 import sys
@@ -167,7 +168,9 @@ def load_participation_policy(window_note=None, settlement_note=None):
                     return unbound('unsupported window predicate')
             if key == 'disposable_replay_bounds':
                 bounds = tuple(value.pop(name) for name in _BOUND_KEYS)
-                if any(type(n) is not int or n <= 0 for n in bounds):
+                # The CLI allows one extra byte to detect input over the limit.
+                if (any(type(n) is not int or n <= 0 for n in bounds) or
+                        bounds[_BOUND_KEYS.index('max_input_bytes')] >= sys.maxsize):
                     return unbound('unusable capacity bounds')
             if canonical(value) != canonical(supported):
                 return unbound('unsupported window semantics: ' + key)
@@ -395,14 +398,18 @@ def _fold(m, claims, events, binding, maximum):
     current, observed, trace = {}, {}, []
     positive, clawbacks = 0, 0
     for e in events:
-        c = claims[e['claim_id']]
+        claim_id = e['claim_id']
+        c = claims[claim_id]
         s = statements[c['anchor_day']]
         arithmetic = _decompose(e, c)
-        observed[c['claim_id']] = arithmetic
+        # A late repeat has zero observed change but can still differ from settlement.
+        prior_observed = observed.get(claim_id, {})
+        prior_settled = current.get(claim_id, {})
+        observed[claim_id] = arithmetic
         _amount(sum(x['shadow_gross'] for x in observed.values()), maximum, 'observed_book_gross')
         before = {k: s[k] for k in ('shadow_base', 'shadow_uncapped_entitlement',
                                     'shadow_carry', 'shadow_net_entitlement')}
-        candidate_base = s['shadow_base'] - current.get(c['claim_id'], {}).get('shadow_base', 0) + arithmetic['shadow_base']
+        candidate_base = s['shadow_base'] - prior_settled.get('shadow_base', 0) + arithmetic['shadow_base']
         candidate_u, candidate_carry = divmod(candidate_base * binding.ratio_bps, 10000)
         delta = candidate_u - s['shadow_uncapped_entitlement']
         inside = e['sim_day'] <= s['closing_day']
@@ -414,33 +421,38 @@ def _fold(m, claims, events, binding, maximum):
                 clawback = min(s['shadow_net_entitlement'], -delta)
             positive += payable
             clawbacks += clawback
-            current[c['claim_id']] = arithmetic
+            current[claim_id] = arithmetic
             s.update(shadow_base=candidate_base, shadow_uncapped_entitlement=candidate_u,
                      shadow_carry=candidate_carry,
                      shadow_net_entitlement=s['shadow_net_entitlement'] + payable - clawback)
             _amount(sum(x['shadow_gross'] for x in current.values()), maximum, 'settled_book_gross')
             _amount(sum(x['shadow_uncapped_entitlement'] for x in statements.values()), maximum, 'book_uncapped_entitlement')
-        row = {'event_id': e['event_id'], 'claim_id': e['claim_id'],
+        row = {'event_id': e['event_id'], 'claim_id': claim_id,
                'original_event_id': e['original_event_id'], 'sort_key': [e['sim_day'], e['sequence']],
                'statement_identity': s['identity'], 'input': e, 'arithmetic': arithmetic,
+               'arithmetic_delta': {k: v - prior_observed.get(k, 0) for k, v in arithmetic.items()},
                'window_status': 'WITHIN_WINDOW' if inside else 'OUTSIDE_WINDOW',
                'before': before, 'after': {k: s[k] for k in before},
                'shadow_candidate_base': candidate_base, 'shadow_candidate_uncapped_entitlement': candidate_u,
                'shadow_candidate_carry': candidate_carry, 'shadow_delta': delta,
                'shadow_unapplied_base_difference': 0 if inside else candidate_base - s['shadow_base'],
+               'shadow_unapplied_holder_difference': (
+                   0 if inside else arithmetic['shadow_holder'] - prior_settled['shadow_holder']),
+               'shadow_unapplied_advance_difference': (
+                   0 if inside else arithmetic['shadow_advance'] - prior_settled['shadow_advance']),
                'shadow_unallocated_positive_delta': max(0, delta - payable),
                'shadow_payable': payable, 'shadow_clawback': clawback,
                'shadow_cumulative_positive_allocations': positive, 'shadow_remaining_cap': cap - positive,
                'cap_status': 'CAP_REACHED' if positive == cap else 'CAP_AVAILABLE',
                'term_status': 'WITHIN_TERM' if e['sim_day'] <= m['end_day'] else 'TERM_ENDED'}
-        row['revision_digest'] = digest({'statement': s['identity'], 'previous': s['revisions'][-1] if s['revisions'] else None,
-                                         'event': e, 'after': row['after']})
+        row['revision_digest'] = digest({'closing_day': s['closing_day'], 'claim': c, 'trace': row,
+                                         'previous': s['revisions'][-1] if s['revisions'] else None})
         s['revisions'].append(row['revision_digest'])
         trace.append(row)
     for s in statements.values():
         s['window_status'] = 'CLOSED' if m['as_of_day'] >= s['closing_day'] else 'OPEN'
-        s['revision_digest'] = s['revisions'][-1]
         s['shadow_beneficiary_residual'] = s['shadow_base'] - s['shadow_net_entitlement']
+        s['revision_digest'] = digest(s)
     settled = list(current.values())
     return {'shadow_base': sum(s['shadow_base'] for s in statements.values()),
             'shadow_uncapped_entitlement': sum(s['shadow_uncapped_entitlement'] for s in statements.values()),
@@ -500,8 +512,13 @@ def main(argv=None):
     else:
         try:
             maximum_bytes = dict(zip(_BOUND_KEYS, binding.bounds))['max_input_bytes']
+            raw = bytearray()
             with args.input.open('rb') as stream:
-                raw = stream.read(maximum_bytes + 1)
+                while len(raw) <= maximum_bytes:
+                    chunk = stream.read(min(DEFAULT_BUFFER_SIZE, maximum_bytes + 1 - len(raw)))
+                    if not chunk:
+                        break
+                    raw.extend(chunk)
             _require(len(raw) <= maximum_bytes, 'CAPACITY_EXCEEDED', '$', 'raw UTF-8 input exceeds byte limit')
             def nonfinite(value):
                 raise ValueError('nonfinite JSON value')

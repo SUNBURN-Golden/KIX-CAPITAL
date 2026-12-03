@@ -248,6 +248,33 @@ class ReplayArithmeticTests(unittest.TestCase):
         self.assertEqual((arithmetic['shadow_holder_unmet'], arithmetic['shadow_advance_unmet']),
                          (50, 100))
 
+    def test_priority_adjustment_differences_with_zero_base(self):
+        row = claim('c1', 10, holder_due=200, advance_due=100, advance_id='a1')
+        advances = [{'advance_id': 'a1', 'balance': 100}]
+        for allocation, before, after, expected in (('holder', 150, 100, 100),
+                                                     ('advance', 250, 200, 0)):
+            allocated = f'shadow_{allocation}'
+            unapplied = f'shadow_unapplied_{allocation}_difference'
+            for day in (100, 101):
+                with self.subTest(allocation=allocation, day=day):
+                    replacement = {'COUNTERPARTY_PROCEEDS': after}
+                    events = [original(row, 'o1', before),
+                              adjustment(row, 'refund', day, 0, replacement, 'o1'),
+                              adjustment(row, 'repeat', day, 1, replacement, 'o1')]
+                    result = replay(book([row], events, advances=advances))
+                    assert_envelope(self, result)
+                    step, repeat = result['trace'][1:]
+                    self.assertEqual(step['arithmetic'][allocated], expected)
+                    self.assertEqual(step['arithmetic_delta'][allocated], -50)
+                    self.assertEqual(step['arithmetic_delta'][allocated + '_unmet'], 50)
+                    self.assertEqual(step['arithmetic_delta']['shadow_base'], 0)
+                    self.assertEqual(step['shadow_unapplied_base_difference'], 0)
+                    self.assertEqual(step[unapplied], 0 if day == 100 else -50)
+                    self.assertEqual(repeat['arithmetic_delta'][allocated], 0)
+                    self.assertEqual(repeat[unapplied], step[unapplied])
+                    self.assertEqual(result[allocated], expected if day == 100 else expected + 50)
+                    self.assertEqual(result['shadow_net_entitlement'], 0)
+
     def test_fractional_carry_within_and_across_statements(self):
         c1, c2 = claim('c1', 10), claim('c2', 10)
         result = replay(book([c1, c2], [original(c1, 'o1', 7), original(c2, 'o2', 7, sequence=1)]))
@@ -606,6 +633,29 @@ class CompositionTests(unittest.TestCase):
         self.assertNotEqual(result['input_digest'], replay(dict(value, manifest=dict(
             value['manifest'], as_of_day=99)))['input_digest'])
 
+    def test_statement_digest_covers_window_content(self):
+        value = simple_book(as_of=99)
+        result = replay(value)
+        with tempfile.TemporaryDirectory() as tmp:
+            override = Path(tmp) / 'window.md'
+            override.write_text(WINDOW.read_text(encoding='utf-8').replace(
+                '"days_after_anchor": 90', '"days_after_anchor": 91', 1).replace(
+                'adjustment_day <= anchor_day + 90"', 'adjustment_day <= anchor_day + 91"', 1),
+                encoding='utf-8')
+            changed = replay(value, window=override)
+        assert_envelope(self, changed)
+        self.assertEqual(result['input_digest'], changed['input_digest'])
+        self.assertEqual(result['trace'][0]['after'], changed['trace'][0]['after'])
+        first, second = result['statements'][0], changed['statements'][0]
+        self.assertEqual(first['identity'], second['identity'])
+        self.assertEqual((first['closing_day'], second['closing_day']), (100, 101))
+        self.assertNotEqual(first['revision_digest'], second['revision_digest'])
+
+        closed = replay(simple_book(as_of=100))['statements'][0]
+        self.assertEqual(first['revisions'], closed['revisions'])
+        self.assertEqual((first['window_status'], closed['window_status']), ('OPEN', 'CLOSED'))
+        self.assertNotEqual(first['revision_digest'], closed['revision_digest'])
+
 
 class CliTests(unittest.TestCase):
     def run_cli(self, *args, cwd=None):
@@ -640,6 +690,30 @@ class CliTests(unittest.TestCase):
             self.assertEqual(self.run_cli().returncode, 2)
             self.assertEqual(self.run_cli(
                 '--input', '-', '--window-note', str(Path(tmp) / 'absent.md')).returncode, 1)
+
+    def test_cli_unusable_read_bound_is_not_bound(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'book.json'
+            path.write_text(json.dumps(simple_book()), encoding='utf-8')
+            override = Path(tmp) / 'window.md'
+            text = WINDOW.read_text(encoding='utf-8')
+            for maximum in (sys.maxsize, sys.maxsize + 1):
+                with self.subTest(maximum=maximum):
+                    override.write_text(text.replace('"max_input_bytes": 1048576',
+                                                     f'"max_input_bytes": {maximum}', 1),
+                                        encoding='utf-8')
+                    proc = self.run_cli('--input', str(path), '--window-note', str(override))
+                    self.assertEqual(proc.returncode, 1)
+                    self.assertEqual(proc.stderr, '')
+                    assert_envelope(self, json.loads(proc.stdout), 'SHADOW_NOT_BOUND')
+                    self.assertEqual(binding(window=override).reason, 'unusable capacity bounds')
+
+            override.write_text(text.replace('"max_input_bytes": 1048576',
+                                             f'"max_input_bytes": {sys.maxsize - 1}', 1),
+                                encoding='utf-8')
+            proc = self.run_cli('--input', str(path), '--window-note', str(override))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            assert_envelope(self, json.loads(proc.stdout))
 
 
 class VectorTests(unittest.TestCase):
