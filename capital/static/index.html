@@ -25,8 +25,8 @@
 <h3>다음 작업</h3><p id="desk-next-help" class="muted"></p><ul id="desk-actions" class="desk-actions"></ul></div>
 <h3>조건 오버레이 원장 (GET /api/overlay)</h3>
 <div class="table-wrap" id="desk-overlay-region" role="region" aria-label="오버레이 원장" tabindex="0"><table><caption class="sr-only">제안별 이자 원장과 종결 가능 여부</caption><thead><tr><th scope="col">제안</th><th scope="col">단계</th><th scope="col">남은 원금</th><th scope="col">interest_due_krw</th><th scope="col">default_interest_due_krw</th><th scope="col">발생 기준일</th><th scope="col">close_ready</th><th scope="col">마진</th></tr></thead><tbody id="desk-overlay-rows"></tbody></table></div>
-<h3>사례 타임라인 (F04 저널 + 오버레이)</h3><p id="desk-timeline-note" class="muted"></p>
-<div class="table-wrap" id="desk-timeline-region" role="region" aria-label="사례 타임라인" tabindex="0"><table><caption class="sr-only">F04 저널과 오버레이 이벤트를 합친 타임라인</caption><thead><tr><th scope="col">순서</th><th scope="col">출처</th><th scope="col">sim_day</th><th scope="col">이벤트</th><th scope="col">상세</th></tr></thead><tbody id="desk-timeline-rows"></tbody></table></div>
+<h3>사례 및 작업공간 타임라인 (F04 저널 + 오버레이)</h3><p id="desk-timeline-note" class="muted"></p>
+<div class="table-wrap" id="desk-timeline-region" role="region" aria-label="사례 타임라인" tabindex="0"><table><caption class="sr-only">F04 저널과 오버레이 이벤트를 합친 타임라인</caption><thead><tr><th scope="col">순서</th><th scope="col">출처</th><th scope="col">sim_day</th><th scope="col">이벤트</th><th scope="col">상세</th><th scope="col">운영자 사유</th></tr></thead><tbody id="desk-timeline-rows"></tbody></table></div>
 <section id="desk-cashflow" aria-labelledby="desk-cashflow-title">
 <h3 id="desk-cashflow-title">포트폴리오 현금 사다리 · SIMULATED</h3>
 <p>SETTLEMENT_CASH_IN (정산 현금), PRINCIPAL (원금 상환), CONTRACT_INTEREST (계약 이자)는 별도 흐름입니다. 가용 현금 잔액이 아니며 합산하지 않습니다. 예측 이자는 기장된 미지급 이자와 다릅니다. 상환을 게시하지 않습니다.</p>
@@ -63,7 +63,7 @@
 <p id="desk-audit-error" role="status"></p>
 <div id="desk-audit-content" hidden>
 <p id="desk-audit-scope" class="muted"></p>
-<div class="table-wrap" role="region" aria-label="Auditor evidence chain" tabindex="0"><table><caption>Selected case · F04 journal, receipts and overlay by after_journal_index</caption><thead><tr><th scope="col">Boundary</th><th scope="col">Source</th><th scope="col">sim_day</th><th scope="col">Event</th><th scope="col">Detail</th><th scope="col">Original receipt</th></tr></thead><tbody id="desk-audit-chain"></tbody></table></div>
+<div class="table-wrap" role="region" aria-label="Auditor evidence chain" tabindex="0"><table><caption>Selected case and workspace events · F04 journal, receipts and overlay by after_journal_index</caption><thead><tr><th scope="col">Boundary</th><th scope="col">Source</th><th scope="col">sim_day</th><th scope="col">Event</th><th scope="col">Detail</th><th scope="col">Operator reason</th><th scope="col">Original receipt</th></tr></thead><tbody id="desk-audit-chain"></tbody></table></div>
 <details><summary>Settlement evidence · READ_ONLY_FIXTURE</summary><pre id="desk-audit-fixture"></pre></details>
 <details><summary>Workspace receipts without F04 journal rows (including rejected / reconcile)</summary><p>Absence is not a client-generated failure. These receipts are workspace-wide; no case association is inferred.</p><ul id="desk-audit-receipts"></ul></details>
 <div class="table-wrap" role="region" aria-label="Auditor reconciliation checks" tabindex="0"><table><caption>Server reconciliation checks · not bank verification</caption><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Server reason (— if absent)</th></tr></thead><tbody id="desk-audit-checks"></tbody></table></div>
