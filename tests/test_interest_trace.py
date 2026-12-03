@@ -15,7 +15,7 @@ from capital.auth import ROUTE_PERMISSIONS
 from capital.export import VOLATILE_KEYS
 from capital.server import make_server
 from capital.service import ApiError, CapitalService
-from capital.store import FileWorkspace, canonical_bytes
+from capital.store import FileWorkspace, canonical_bytes, envelope_kind
 from capital.terms import DecisionNoteTermsPolicy
 from tests.facade_schema import SchemaError, load_contract, validate
 from tests.test_overlay import draw_book, formula, row, run, tick
@@ -24,8 +24,8 @@ from tests.test_agent_lane import _propose
 from test_recovery import book, cmd, recover, seed
 
 
-def read(s):
-    return s.interest_trace('sim-a', s.instance_id)
+def read(s, advance_id='sim-a'):
+    return s.interest_trace(advance_id, s.instance_id)
 
 
 def numbers(value):
@@ -234,6 +234,55 @@ class InterestTraceTests(unittest.TestCase):
         self.assertEqual(body['totals']['repayment']['principal_krw'], 0)
         self.assertIn('DIRECT_F04_REPAYMENTS_NOT_INTEREST_WITNESSES', [d['reason'] for d in body['diagnostics']])
 
+    def test_restored_v1_draw_without_recorded_terms_binding_is_not_bound(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'workspace.json'
+            with FileWorkspace.open(tmp) as storage:
+                s = CapitalService(storage)
+                draw_book(s)
+                document = storage.load()
+            del document['envelope_version'], document['overlay']
+            self.assertEqual(envelope_kind(document), 1)
+            legacy_bytes = canonical_bytes(document)
+            path.write_bytes(legacy_bytes)
+
+            with FileWorkspace.open(tmp) as storage:
+                restored = CapitalService(storage)
+                self.assertEqual(restored.workspace_status, 'ACTIVE')
+                self.assertTrue(restored._overlay_terms())
+                before = restored._frozen()
+                body = read(restored)
+                diagnostic = {'status': 'NOT_BOUND', 'reason': 'recorded overlay terms binding not found'}
+                self.assertTrue(body['drawn'])
+                self.assertIsNone(body['cut']['terms_binding'])
+                self.assertEqual(body['segments'], [])
+                self.assertEqual(body['totals'], diagnostic)
+                self.assertEqual(body['diagnostics'], [{'scope': 'computed', **diagnostic}])
+                self.assertEqual(restored._frozen(), before)
+                self.assertEqual(path.read_bytes(), legacy_bytes)
+                self.check_schema(body)
+
+    def test_missing_gate_blocks_only_its_own_case(self):
+        s = CapitalService()
+        draw_book(s)
+        draw_book(s, advance='sim-0-legacy', fixture='demo-alpha-hall', amount=100, prefix='legacy')
+        tick(s, 'clock', 0, 3)
+        pay(s, 'partial', 1000)
+        bound = self.check_fold(s)
+
+        del s.receipts['legacy-draw']['receipt']['result']['credit']['settlement_gate']
+        with self.assertRaisesRegex(ApiError, 'NOT_BOUND'):
+            s.overlay_state()
+        self.assertEqual(read(s), bound)
+        unbound = read(s, 'sim-0-legacy')
+        diagnostic = {'status': 'NOT_BOUND', 'reason': 'draw receipt gate not found'}
+        self.assertEqual(unbound['totals'], diagnostic)
+        self.assertEqual(unbound['diagnostics'], [{'scope': 'computed', **diagnostic}])
+        self.assertEqual(len(unbound['segments']), 1)
+        self.assertEqual(unbound['segments'][0]['components'], diagnostic)
+        self.assertEqual(unbound['segments'][0]['recorded_payload']['advance_id'], 'sim-0-legacy')
+        self.check_schema(unbound)
+
     def test_duplicate_entries_and_dangling_or_conflicting_evidence_fail_through_fold(self):
         s = CapitalService(); draw_book(s); tick(s, 't', 0, 3)
         baseline = read(s)
@@ -251,8 +300,8 @@ class InterestTraceTests(unittest.TestCase):
             read(s)
 
     def test_unexpected_reader_errors_propagate_and_guard_detects_mutation(self):
-        s = CapitalService(); draw_book(s)
-        with patch.object(s, 'overlay_state', side_effect=ApiError('READ_ONLY_INVARIANT', 500)):
+        s = CapitalService(); draw_book(s); tick(s, 'clock', 0, 1)
+        with patch.object(s, '_ledger_terms', side_effect=ApiError('READ_ONLY_INVARIANT', 500)):
             with self.assertRaisesRegex(ApiError, 'READ_ONLY_INVARIANT'):
                 read(s)
         with patch('capital.interest_trace.build', side_effect=lambda *args: s.receipts.clear()):

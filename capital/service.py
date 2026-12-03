@@ -169,8 +169,16 @@ class CapitalService:
         self.slice_policy = slices.load_policy(self.terms)
         self.repayment_bounds = repayment_bounds if repayment_bounds is not None else overlay.load_repayment_bounds(note_path(overlay.REPAYMENT_NOTE))
         self.source = vendor_manifest()
-        self.scenario_results = replay_scenarios()
+        self._scenario_results = None
         self._load_workspace()
+
+    @property
+    def scenario_results(self):
+        """Replay disposable scenarios only when read, once per service instance."""
+        with self.lock:
+            if self._scenario_results is None:
+                self._scenario_results = replay_scenarios()
+            return self._scenario_results
 
     @property
     def machine(self):
@@ -1480,23 +1488,23 @@ class CapitalService:
     def _overlay_not_bound(self, reason=TERMS_NOT_BOUND):
         return ApiError('NOT_BOUND', 400, {'reason': reason})
 
-    def _overlay_subjects(self, entries):
+    def _overlay_subjects(self, entries, *, advance_id=None):
         """One subject per drawn advance. Tier comes from the accepted draw receipt's gate."""
         draws = {}
         for index, row in enumerate(self.machine.export_journal()):
-            if row['op'] == 'draw':
+            if row['op'] == 'draw' and (advance_id is None or row['advance_id'] == advance_id):
                 draws[row['advance_id']] = (index, row['idempotency_key'])
         subjects = []
-        for advance_id in sorted(draws):
-            index, key = draws[advance_id]
-            case = self.machine.view(advance_id)
+        for ref in sorted(draws):
+            index, key = draws[ref]
+            case = self.machine.view(ref)
             try:
                 gate = self.receipts[key]['receipt']['result']['credit']['settlement_gate']
             except (KeyError, TypeError):
                 raise self._overlay_not_bound('draw receipt gate not found')
-            claim = self.fixtures.view(self.case_fixtures[advance_id])['claim']
+            claim = self.fixtures.view(self.case_fixtures[ref])['claim']
             draw_day = overlay.draw_day_for(entries, index)
-            subjects.append({'advance_id': advance_id, 'case': case, 'claim': claim, 'gate': gate,
+            subjects.append({'advance_id': ref, 'case': case, 'claim': claim, 'gate': gate,
                              'draw_day': draw_day, 'principal': case['outstanding_exposure']})
         return subjects
 
@@ -2237,6 +2245,15 @@ class CapitalService:
                 'actor': overlay.ACTOR, 'role': principal.role, 'role_provenance': ROLE_PROVENANCE,
                 'funds_executed': False, 'f04_journal_written': False, 'economic_finality_claimed': False}
 
+    @staticmethod
+    def _overlay_interest_due(state, advance_id):
+        gate = overlay.advance_gate(state, advance_id)
+        recovered = recovery.recovered(state, advance_id)
+        if recovered['writeoff_sim_day'] is not None:
+            return {'interest_due_krw': 0, 'default_interest_due_krw': 0}
+        return {'interest_due_krw': gate['interest_due_krw'] - recovered['paid_interest_krw'],
+                'default_interest_due_krw': gate['default_interest_due_krw'] - recovered['paid_default_krw']}
+
     def _overlay_row(self, subject, state, status):
         case, advance_id = subject['case'], subject['advance_id']
         recorded = state['advances'].get(advance_id)
@@ -2245,19 +2262,14 @@ class CapitalService:
         paid = state.get('repayment', {}).get('advances', {}).get(advance_id)
         paid_interest = paid['paid_interest_krw'] if paid else 0
         paid_default = paid['paid_default_krw'] if paid else 0
-        interest = (recorded['posted_contract_krw'] if recorded else 0) - paid_interest
-        default = (recorded['posted_default_krw'] if recorded else 0) - paid_default
-        outstanding = subject['principal']
+        due = self._overlay_interest_due(state, advance_id)
+        interest, default = due['interest_due_krw'], due['default_interest_due_krw']
         recovered = recovery.recovered(state, advance_id)
-        interest -= recovered['paid_interest_krw']
-        default -= recovered['paid_default_krw']
-        outstanding -= recovered['principal_recovered_krw'] + recovered['written_off_krw']
-        if recovered['writeoff_sim_day'] is not None:
-            interest = default = 0
+        outstanding = subject['principal'] - recovered['principal_recovered_krw'] - recovered['written_off_krw']
         row = {'advance_id': advance_id, 'phase': case['phase'], 'draw_day': subject['draw_day'],
                'tier': 'NOT_APPLICABLE' if terms is None else terms['tier'],
                'principal_outstanding_krw': outstanding,
-               'interest_due_krw': interest, 'default_interest_due_krw': default,
+               **due,
                'interest_paid_krw': paid_interest, 'default_interest_paid_krw': paid_default,
                'unapplied_cash_krw': paid['unapplied_cash_krw'] if paid else 0,
                'accrued_through_sim_day': recorded['last_accrued_day'] if recorded else subject['draw_day']}

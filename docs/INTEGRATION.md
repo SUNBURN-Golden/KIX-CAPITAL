@@ -565,12 +565,15 @@ the existing readers, whose residual-claim scope differs from displayed due
 interest after write-off. Reversed/released interest is never reported as paid.
 Direct F04 repayments are not inferred as interest payments and receive a diagnostic.
 
-Missing terms, incompatible current/recorded terms versions, absent draw gates,
-or a DEFAULTED case without a dated default anchor yield `NOT_BOUND` computed
-blocks containing only status/reason, with an explicit diagnostic. Raw recorded
-payloads remain visible as evidence. Undrawn cases are `NOT_APPLICABLE / NOT_DRAWN`;
-valid bound empty history has zero totals and `NO_POSTINGS_YET`. Unexpected
-errors propagate. Derived report objects and accrual/repayment payloads have
+Missing terms, a drawn advance without a recorded overlay terms binding,
+incompatible current/recorded terms versions, an absent draw gate, or a
+DEFAULTED case without a dated default anchor yield `NOT_BOUND` computed blocks
+containing only status/reason, with an explicit diagnostic. A legacy v1 workspace
+restores with an empty overlay and has no recorded binding. Each trace resolves
+only the requested advance's draw gate. Raw recorded payloads remain visible as
+evidence. Undrawn cases with usable terms are `NOT_APPLICABLE / NOT_DRAWN`; a
+bound case with no postings has zero posted totals and `NO_POSTINGS_YET`.
+Unexpected errors propagate. Derived report objects and accrual/repayment payloads have
 closed schemas; raw recovery/context payloads follow the dossier's opaque-evidence
 convention and are validated by the existing semantic fold.
 
@@ -748,6 +751,44 @@ This candidate is `SIMULATED`, `source_cut: NOT_BOUND`, `authentication: NOT_BOU
 and not `k-stage7-authenticated-export`. Hashes do not authenticate a source or
 prevent replacement of a whole consistent book. No import or resume path exists.
 
+## Offline SQL projection cross-check
+
+`python3 -m capital.sql_audit FILE` reads an evidence pack once and prints one deterministic `KIX_CAPITAL_SQL_AUDIT_V1` JSON report. Public Python entry points are `audit_bytes(raw: bytes) -> dict`, `audit_path(path) -> dict`, and `main(argv=None) -> int`. Exit codes: 0 all required checks matched; 1 unreadable, malformed, unsupported or semantically mismatched input; 2 CLI argument misuse. There are no database, key or output-file arguments. Inputs and their directories remain unchanged; the connection is always closed.
+
+The pipeline is strict JSON parsing → `evidence.verify_pack` (including embedded manifest verification) → eligibility and fixture-row digest validation → shape validation → arithmetic-budget admission → one atomic batch of parameterized inserts into fixed SQLite `:memory:` schemas → SQL semantic comparisons. No `SimulationProjection`, `build_reconciliation`, credit-machine replay or service restore is called. Existing verifier signature behavior applies: packs requiring unavailable signing keys fail verification; this CLI never loads a key. Complete `KIX_CAPITAL_EXPORT_MANIFEST_V2` and V3 sections must have correct part tags, the pinned Protocol repository/commit/file map, the exact `assets.KRW` declaration, and `SIMULATION_FIXED_V1` / `SYNTHETIC_UNADOPTED` non-execution labels, the V1 projection mode, and the SIMULATED / LOCAL_ONLY statement mode. The declared fixture digest must match the embedded rows, beyond the shared verifier's section-hash checks. Unsupported or unavailable inputs fail without a successful total.
+
+Source relations retain every journal position and fixture/payee fact. Separate exported relations retain all read-model advances/claims/payees, headers, lines, account totals and checked statement rows/totals. Duplicates are never collapsed through dictionaries, `DISTINCT` or conflict-ignore inserts. SQL validates positive offers/repayments, one offer and at most one draw per advance, earlier offer/draw references, unique event and repayment identities, ordered repayment sequences and principal remaining at each repayment. Claim checks cover fixture/claim/settlement identity, positive equal gross, nonempty unique positive payee faces summing to gross, nonnegative cash/refund/payee facts, `refund_face = refund_accepted + refund_outstanding`, and `refund_face <= gross`. V1 prohibited real-effect flags must remain false.
+
+Expected transaction headers are derived separately from lines: three evidence headers ordered by claim ID, then every source journal row in original order, with contiguous steps, exact source/transaction/advance identity and advance-field presence. Empty offer/approval/binding/terminal entries therefore remain checked. SQL `UNION ALL` derives ordered V1 lines, exact account identity and kind, debit/credit totals, balances and per-header balance (a left join retains empty entries). Payee evidence lines join only evidence headers, so a journal transaction named `evidence:<non-posted-fixture>` cannot expand the posting scope. Posting/read-model claim scope is exactly `sim-committed`, `sim-pending`, `sim-refund`. Statement exposure rows/totals cover all advances; settlement/refund rows/totals cover **all embedded fixtures**. Approved/reserved statement categories, receipt replay/authorization, fixture provenance, overlay accounting, COA payment/write-off postings and tax treatment are outside this audit. V3 overlay bytes are hash-verified with the manifest and reported as accounting `NOT_CHECKED`.
+
+Exactness: JSON parser callbacks reject decimal/exponent and non-finite tokens before any float conversion, alongside duplicate keys, invalid UTF-8, BOM/NUL and invalid scalar strings. Every consumed number requires `type(value) is int`. Individual monetary facts are in 0..1,000,000,000,000; exported account/statement aggregate fields may use signed int64. Before opening SQLite, compute `B = 4 * (sum of all loaded nonnegative integer cells + journal_count * maximum_offer_amount)` with Python integers and require `B <= 9,223,372,036,854,775,807`. This deliberately conservative admission budget also covers positions/sequences, repeated draw postings and intermediate/window/cumulative sums; it can reject a representable book near the ceiling. Source relational failures stop dependent comparisons before joins can multiply duplicate identities. SQL uses integer `SUM`/`COALESCE`; no `TOTAL`, floating casts or implicit numeric conversion is used. Inserts have explicit integer/text constraints, use bound parameters, and temporary SQL storage stays in memory.
+
+Reports carry input-byte SHA256, pack/manifest content digests, every verified section digest, fixture digest, scope/bounds and ordered `{id,status,detail}` results (`MATCHED`, `MISMATCH`, `NOT_CHECKED`). Totals appear only when all required checks pass. They are `SIMULATED`, `LOCAL_ONLY`, `SYNTHETIC_UNADOPTED`, with `funds_executed:false`; stage7 and external assurance stay `NOT_BOUND`. A rehashed balanced but incorrect projection, duplicate source event or broken claim total can pass hash verification and fail these SQL checks. Hash-consistent fabricated facts can also pass: this is a second local arithmetic expression, without source authentication, authenticated completeness, independent external assurance or production accounting adoption.
+
+## repayment-recovery-journeys (SIMULATED)
+
+`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
+existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
+advisory CLEAR and a separate explicit close. N4-sim records human default at the
+adopted eligibility day, bounded recovery, write-off at default day plus the adopted
+90-day delay (one-day-early refusal), and late recovery. Independent integer/Fraction
+oracles check allocations, carry, residual claim and the interest stop day. Reserve
+absorption is zero with `NOT_BOUND`; F04 stays DEFAULTED/NOTED after default.
+
+Pins: `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`.
+Both file-workspace restarts preserve recorded posting receipts, N3's linked F04
+receipt, original journals and both digests. Explicit bounded duplicate and conflicting
+identity probes produce no second economic effect; older no-retry assertions remain.
+Both verify V3 manifests, read-only workspace audits and complete facts chains with
+page limit 3, plus truncation/tamper refusal using existing offline verifiers.
+N4's `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT` uses ScenarioReplaySource and the
+existing recovery distribution helper. The disposable settlement book is closed before
+the ordinary server reopens immutable `READ_ONLY_FIXTURE` inputs for audit/export.
+That cut describes the reopened fixture context; it does not attest persistence of the
+disposable settlement book or authenticated recovery cash. `funds_executed`,
+`integrated` and `qualification_claimed` remain false. COA payment postings and
+allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
 
 ### Bounded facts collector CLI
 
@@ -824,7 +865,7 @@ read-only inputs. No workspace import is provided.
 
 `python3 scripts/sim_journeys.py --journey N5-sim --check` checks the deterministic
 `tests/golden/journey_n5_sim.json` pin; the full `--check` includes it in the existing
-nine-stage ladder's `integrated-journeys` stage (seven Capital-local journeys).
+nine-stage ladder's `integrated-journeys` stage (nine Capital-local journeys).
 Two separate `ScenarioReplaySource` / `PinnedFsmProducer` / loopback server books
 exercise slice recourse before advance recovery and the reverse. Existing HTTP
 commands open slices, record refund-driven impairment, default the synthetic

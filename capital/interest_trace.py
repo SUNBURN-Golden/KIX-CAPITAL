@@ -58,25 +58,25 @@ def build(service, instance_id, advance_id):
 
     # Binding checks use the existing readers. They never generate accrual.
     status = service._overlay_terms()
+    binding = state['terms_binding']
     if status is None:
         unavailable = blocked('terms not bound')
-    elif state['terms_binding'] is not None and state['terms_binding']['terms_version'] != status['terms_version']:
+    elif binding is not None and binding['terms_version'] != status['terms_version']:
         unavailable = blocked('terms version mismatch')
     elif not drawn:
         unavailable = blocked('NOT_DRAWN', 'NOT_APPLICABLE')
+    elif binding is None:
+        unavailable = blocked('recorded overlay terms binding not found')
     elif case['phase'] == 'DEFAULTED' and recovery.anchor(state, advance_id) is None:
         unavailable = blocked('DEFAULT_DAY_UNKNOWN')
     due_reader = None
     if unavailable is None:
         try:
-            sibling = service.overlay_state()
-            row = next(r for r in sibling['advances'] if r['advance_id'] == advance_id)
-            subject = next(r for r in service._overlay_subjects(service.overlay_entries)
-                           if r['advance_id'] == advance_id)
+            subject, = service._overlay_subjects(service.overlay_entries, advance_id=advance_id)
             if service._ledger_terms(subject) is None:
                 unavailable = blocked('draw terms not bound')
             else:
-                due_reader = {k: row[k] for k in ('interest_due_krw', 'default_interest_due_krw')}
+                due_reader = service._overlay_interest_due(state, advance_id)
                 due_reader['recovery_position'] = (recovery.position(state, advance_id)
                                                    if recovery.anchor(state, advance_id) else None)
         except ApiError as exc:
