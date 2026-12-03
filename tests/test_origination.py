@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 from capital import audit, evidence, origination, overlay, store
 from capital.service import CapitalService, digest
 from capital.terms import DecisionNoteTermsPolicy
+from tests.protocol_history import legacy_f04_digest
 from tests.test_claim_slices import seed
 from tests.test_underwriting import write_note
 
@@ -125,7 +126,7 @@ class OriginationTests(unittest.TestCase):
                 self.assertEqual(row['underwriting'], direct.underwrite(row['advance_id'], direct.instance_id, 'auditor', sim_day=3))
                 self.assertEqual(len(row['underwriting']['checks']), 6)
                 for body in (row['fsm_preview'], row['underwriting']):
-                    self.assertEqual(body['observed_state_digest'], report['source']['state_digest'])
+                    self.assertEqual(body['observed_state_digest'], report['source']['restored_state_digest'])
                 self.assertNotIn('score', row)
                 self.assertNotIn('approved', row)
         self.assertEqual(rows['sim-proposed']['fsm_preview']['reason'], 'APPROVED_PHASE_REQUIRED')
@@ -163,7 +164,8 @@ class OriginationTests(unittest.TestCase):
         source = report['source']
         self.assertEqual(source['captured_sha256'], hashlib.sha256((self.directory / store.FILE_NAME).read_bytes()).hexdigest())
         self.assertEqual(source['payload_sha256'], self.document['payload_sha256'])
-        self.assertEqual(source['vendor_pin']['commit'], '7481b0e16ce9b903abbffa62249bb91cd9e63cfe')
+        manifest = json.loads((ROOT / 'capital/vendor/manifest.json').read_bytes())
+        self.assertEqual(source['vendor_pin'], manifest)
         refs = source['references']
         for ref in refs['f04']:
             self.assertEqual(ref['sha256'], digest(self.document['payload']['journal'][ref['index']]))
@@ -180,6 +182,25 @@ class OriginationTests(unittest.TestCase):
             self.assertEqual(links['portfolio_indexes'], list(range(len(refs['portfolio']))))
             self.assertEqual(links['overlay_indexes'], list(range(len(refs['overlay']))))
             self.assertEqual(links['policy_note_sha256'], source['loaded_policy']['terms']['note_sha256'])
+
+    def test_pre_repin_capture_retains_both_f04_digests(self):
+        restored = self.restored()
+        legacy_digest = legacy_f04_digest(restored.machine)
+        current_digest = restored.machine.state_digest()
+        self.assertNotEqual(legacy_digest, current_digest)
+        self.document['payload']['state_digest'] = legacy_digest
+        self.document['payload_sha256'] = digest(self.document['payload'])
+        (self.directory / store.FILE_NAME).write_bytes(store.canonical_bytes(self.document))
+
+        report = self.report()
+        self.assertEqual(report['status'], 'COMPLETE', report['reasons'])
+        self.assertTrue(report['source']['audit']['ok'])
+        self.assertEqual(report['source']['state_digest'], legacy_digest)
+        self.assertEqual(report['source']['restored_state_digest'], current_digest)
+        self.assertTrue(report['cases'])
+        for row in report['cases']:
+            self.assertEqual(row['fsm_preview']['observed_state_digest'], current_digest)
+            self.assertEqual(row['underwriting']['observed_state_digest'], current_digest)
 
     def test_reordered_enumeration_and_repeated_report_are_identical(self):
         first = self.report()

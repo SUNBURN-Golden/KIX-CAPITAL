@@ -80,6 +80,7 @@ def _inventory(service, document, source):
     state = overlay.fold(service.overlay_entries, len(journal))
     policy = service.terms.status()
     source.update({
+        'restored_state_digest': state_digest,
         'recorded_sim_day': state['sim_day'],
         'overlay_state_digest': overlay.state_digest(state),
         'fixtures_digest': digest(service.fixtures.rows),

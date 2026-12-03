@@ -124,6 +124,7 @@ VECTOR_NEEDLES = {
     'origination.json': (
         'tests/vectors/origination.json',
         'python3 -m unittest discover -s tests -p test_origination.py -v'),
+    'uc3_replay.json': ('tests/vectors/uc3_replay.json', 'scripts/uc3_replay.py --check'),
     'observation_triage/': ('tests/vectors/observation_triage/', 'scripts/observation_triage_vectors.py --check'),
     'event_stress.json': ('tests/vectors/event_stress.json', 'scripts/event_stress_vectors.py --check'),
     'dossiers/': ('tests/vectors/dossiers/', 'scripts/dossier_vectors.py --check'),
@@ -158,6 +159,7 @@ VECTOR_NEEDLES = {
 JOURNEY_NEEDLES = {
     'journey_n1_sim.json': ('N1-sim', 'tests/golden/journey_n1_sim.json'),
     'journey_n2_sim.json': ('N2-sim', 'tests/golden/journey_n2_sim.json'),
+    'journey_n5_sim.json': ('N5-sim', 'tests/golden/journey_n5_sim.json'),
 }
 JOURNEY_COMMAND = 'python3 scripts/sim_journeys.py --check'
 
