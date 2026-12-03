@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from capital import __version__
+from capital import agent_brief
 from capital.limits import MAX_REQUEST_BYTES
 from capital.auth import (
     AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_QUERY_CASE, AGENT_WITHDRAW,
@@ -199,7 +200,12 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             pass  # no payloads, financial labels or tokens logged
 
         def reply(self, status, value, content_type='application/json; charset=utf-8'):
+            # Build metrics snapshots before counting this request, then publish
+            # the response only after its counter has been recorded.
             data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
+            self._pending_reply = (status, data, content_type)
+
+        def _send_reply(self, status, data, content_type='application/json; charset=utf-8'):
             self.send_response(status)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
@@ -443,6 +449,8 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             self.connection.settimeout(3)
             try:
                 raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ApiError('INVALID_JSON')
                 return json.loads(raw, object_pairs_hook=strict_object,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
             except (ValueError, UnicodeDecodeError, TimeoutError, RecursionError):
@@ -473,13 +481,18 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             })
 
         def _observe(self, started, path, status, code, operation_id):
-            # After the reply, so a metrics read does not count itself.
+            # A metrics payload was already captured by dispatch. Record before
+            # sending headers so the next request observes this completed one.
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             try:
                 service.observability.record_http(
                     route_label(path), status, code, operation_id, elapsed_ms)
             except Exception:
-                return
+                pass
+            pending = getattr(self, '_pending_reply', None)
+            if pending is not None:
+                self._pending_reply = None
+                self._send_reply(*pending)
 
         def request_route(self):
             try:
@@ -519,26 +532,27 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
                 self._observe(started, path, status, code, operation_id)
 
         def _post_agent_case(self):
-            # No observation finally: even denial must not write metrics or events.
-            # Hold the host lock through complete serialization and response release.
+            self.close_connection = True
+            try:
+                self.boundary(mutate=True)
+                principal = self.principal()
+                require(authorizer, principal, AGENT_QUERY_CASE)
+                if self.path != '/api/agent/query_case':
+                    raise agent_brief.Unavailable()
+                body = self.read_json()
+                agent_brief.validate_request(body)
+            except Exception:
+                return self._send_reply(200, agent_brief.canonical(service.agent_brief_policy.denial()))
+
+            # Bypass the metrics path and release the serialized brief while
+            # the same lock still excludes revocation and period changes.
             with service.lock:
                 try:
-                    route = self.request_route()
-                    self.boundary(mutate=True)
-                    principal = self.principal()
-                    require(authorizer, principal, AGENT_QUERY_CASE)
-                    if route.scheme or route.netloc or route.query or '?' in self.path or route.fragment:
-                        raise ValueError()
-                    body = self.read_json()
                     result = service.agent_query_case(body, role=principal.role)
-                    from capital.agent_brief import canonical
-                    data = canonical(result)
+                    data = agent_brief.canonical(result)
                 except Exception:
-                    from capital.agent_brief import canonical
-                    data = canonical(service.agent_brief_policy.denial())
-                self.close_connection = True
-                # Outside the exception handler: never send twice after writing starts.
-                self.reply(200, data)
+                    data = agent_brief.canonical(service.agent_brief_policy.denial())
+                self._send_reply(200, data)
 
         def do_POST(self):
             # Recognize the local tool before the shared boundary/observability path.

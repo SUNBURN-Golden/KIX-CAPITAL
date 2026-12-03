@@ -549,15 +549,15 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 
 운영 데스크는 `http://127.0.0.1:<port>/#desk`로 연다. 왼쪽 메뉴의 `10 운영 데스크`도 같은 주소다. 열면 다른 패널은 숨고, 다른 메뉴를 누르면 원래 화면으로 돌아간다. 서버 경로, 권한, 역할은 바뀌지 않았다. 화면은 계산하지 않고 서버가 준 숫자와 사유 문장을 그대로 보여 준다. 예외는 `to_sim_day = from_sim_day + 진행 일수`뿐이며, 이는 요청 형식이 요구하는 논리 시계 정수다. 단계 상한과 낡은 시계 판정은 서버가 한다.
 
-영역은 위에서 아래로 다섯이다.
+기존 영역 다음에 포트폴리오 현금 사다리와 코버넌트 watch-list가 이어진다.
 
-- **위험 요약 타일**: `GET /api/risk`의 미상환, 열린·기록된 노출, 준비금 요구액(기장 안 함), HHI, 마지막 충격 행의 부족액, sim_day. 조건이 `NOT_BOUND`이면 라벨과 사유만 나온다.
+- **위험 요약 타일**: `GET /api/portfolio/snapshot`의 `risk` 절에서 받은 미상환, 열린·기록된 노출, 준비금 요구액(기장 안 함), HHI, 마지막 충격 행의 부족액, sim_day. 조건이 `NOT_BOUND`이면 라벨과 사유만 나온다.
 - **sim_day 제어**: `진행 일수`를 넣고 `sim_day 진행`을 누르면 `POST /api/overlay/commands`(`advance_day`)를 한 번 보낸다. 같은 탭 간 쓰기 잠금(`kix-capital-writer`)과 대기 기록을 쓴다. 응답을 잃으면 `UNKNOWN`이며 자동 재시도하지 않는다. `원 요청 결과 조회`는 `GET /api/overlay?operation_id=`만 읽고, 서버에 반영돼 있을 때만 대기 기록을 지운다. `SIM_CLOCK_STALE`, `SIM_CLOCK_NOT_ADVANCING`, `SIM_CLOCK_STEP`, `SIMULATION_CAPACITY`는 서버 거절이다.
 - **다음 작업**: 선택한 사례에서 보낼 수 있는 F04 명령. 활성·비활성과 사유는 서버 값이다. 노출 기록은 `GET /api/preview`의 `WOULD_REJECT` 사유, 종결은 `close_ready`와 원금·이자 필드, 미이행 메모는 마진 `default_eligible` 제안과 `margin.state`, `margin.limit`, `default_eligible_day`, 권한은 역할 권한 사유다. 심사 기록(`GET /api/underwrite`)의 `DECLINE`은 승인 옆에 자문 문장으로만 나오고 승인을 막지 않는다. 비활성 항목은 `aria-disabled`이며 눌러도 명령을 보내지 않는다.
 - **조건 오버레이 원장**: `GET /api/overlay`의 `interest_due_krw`, `default_interest_due_krw`, `close_ready`.
 - **사례 타임라인**: 내보내기 매니페스트의 F04 저널과 오버레이 저널을 `after_journal_index` 기준으로 합친다. 같은 위치에서는 오버레이가 F04 행 앞에 온다. F04 행에는 sim_day를 만들어 붙이지 않는다. 시계와 조건 연결 행은 `오버레이 · 전역`으로 표시한다.
 
-역할별 모습은 다음과 같다. organizer는 전부 본다. auditor는 타일, 원장, 타임라인만 보고 명령 조작은 숨겨지며 사유가 한 줄 나온다. observer는 `projection:read` 사유가 담긴 금지 안내만 보고 데스크용 요청을 보내지 않는다.
+역할별 모습은 다음과 같다. organizer는 전부 본다. auditor는 타일, 원장, 타임라인, 현금 사다리와 코버넌트 사유를 읽고 명령 조작은 숨겨지며 사유가 한 줄 나온다. observer는 `projection:read` 사유가 담긴 금지 안내만 보고 데스크용 요청을 보내지 않는다.
 
 키보드만으로 쓰려면 Tab 순서가 `데스크 새로고침` → `사례` → `진행 일수` → `sim_day 진행` → 다음 작업 버튼 → 오버레이 원장 → 타임라인이다. 일수를 넣고 `sim_day 진행`에서 Enter 또는 Space를 누른다. 완료 후 초점은 `sim_day 진행`에 남는다. 375px 폭에서 가로 넘침이 없고, 표는 자체 영역 안에서만 가로로 스크롤된다.
 
@@ -616,7 +616,7 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 
 `T04-sim`(38단계)은 `python3 -m capital.server --workspace TMP` 하위 프로세스 위의 감사인 경로다. 데모 장부(`scripts/seed_demo.py`의 고정 operation id 스물한 건, `SETTLEMENT_NOT_COMMITTED`로 거절되는 draw 포함)를 HTTP로 다시 넣고 `state_digest`가 `tests/golden/demo.json` 핀과 같은지 본다. organizer가 `POST /api/session`으로 `auditor`를 결합하면, auditor 토큰으로 `/api/overlay`·`/api/risk`·`/api/terms/portfolio`·`/api/reconciliation`을 읽고 `/api/export/manifest`로 `KIX_CAPITAL_EXPORT_MANIFEST_V3`(status `COMPLETE`, signature `UNSIGNED`/`NOT_BOUND`)를 받아 파일로 쓴다. 그 파일을 `python3 -m capital.verify FILE`가 하위 프로세스로 다시 검사하고, `python3 -m capital.verify --workspace DIR`가 살아 있는 작업공간을 잠금 없이 읽기 전용으로 감사한다(`OFFLINE_WORKSPACE_AUDIT`, 열 개 검사 `MATCHED`, `writes` false, `stage5_durable_transactions` `NOT_BOUND`). auditor 토큰의 `advance_day`와 `POST /api/commands`는 `403 ROLE_FORBIDDEN`이고 observer 토큰은 manifest를 받지 못한다.
 
-둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 네 여정을 돌리고 evidence의 `stages[*].journeys.items`에 넷의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
+둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 아홉 여정을 돌리고 evidence의 `stages[*].journeys.items`에 각 여정의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
 
 <!-- /handbook-section -->
 
@@ -789,6 +789,21 @@ The pin consumer is declared but unregistered: `PENDING_NOTE_REGISTRATION`. Foll
 
 <!-- /handbook-section -->
 
+<!-- handbook-section:portfolio-cashflow-desk -->
+### portfolio-cashflow-desk
+
+`#desk`의 포트폴리오 현금 사다리는 `GET /api/portfolio/snapshot?instance_id=…` 한 응답으로 버킷, 미정 일정, 코버넌트 watch-list, 위험 타일, 연결된 advance 상세를 표시한다. 모든 데이터는 SIMULATED이며 `authenticated_source_cut=NOT_BOUND`다. 기존 `데스크 새로고침`과 `sim_day 진행`을 사용한다. 시계 진행은 기존 `POST /api/overlay/commands`의 `advance_day`뿐이다. 이 화면은 상환을 게시하지 않는다.
+
+버킷 `0-7`, `8-30`, `31-60`, `61-90`, `91+` 안에서 `SETTLEMENT_CASH_IN` (정산 현금), `PRINCIPAL` (원금 상환), `CONTRACT_INTEREST` (계약 이자)를 별도로 읽는다. 서버의 `exact` KRW 분수를 그대로 표시하며 브라우저가 합계·나눗셈·반올림·버킷 재배정을 하지 않는다. 가용 현금 잔액을 만들지 않는다. 예측 계약 이자는 원장에 기장된 미지급 `interest_due_krw`와 다르다. 정산일이 없으면 `EXPECTED_DAY_NOT_PROVIDED`로 미정 일정에 표시하며 날짜를 추정하지 않는다. `NOT_APPLICABLE` 사례는 별도 목록에 서버 사유를 표시한다. 이 사례에 `legs`가 포함된 응답은 `INCOMPLETE`로 처리한다.
+
+버킷 또는 watch-list의 사례 링크를 누르면 기존 `?case=…#desk` 주소와 사례 선택이 바뀌고, 같은 snapshot에서 나온 상세 영역으로 초점이 이동한다. 상세에는 단계, 등급, 기록된 `draw_day`, `maturity_day`, 원금, 흐름, 코버넌트의 `code`, `severity`, `detail`, facts가 나온다. 조건 롤업의 기본 draw_day를 기록일로 바꾸어 쓰지 않는다. `MATURITY_WINDOW`는 만기 후 `PAST_MATURITY`로 바뀌며 지난 일정은 `0-7` 버킷에 남는다. 만기 통과 자체로 상환을 실행하지 않는다.
+
+`sim_day`, `snapshot_digest`, 가정, 행과 선택 상세는 함께 갱신한다. 이전 새로고침·역할 세션·데스크 이탈의 지연 응답은 버린다. 별도 오버레이는 sim_day와 overlay_state_digest가 일치할 때만 함께 표시한다. `INCOMPLETE`, null 절, `NOT_BOUND`, 잘못된 응답 또는 맞지 않는 절단면에서는 이전 예측 숫자·상세·타일을 지우고 진단을 표시한다. 별도 예측·코버넌트 API로 대체하지 않는다. 준비금 coverage와 funding_source의 `NOT_BOUND`, `RESERVE_POOL_NOT_BOUND`는 그대로 보인다. 코버넌트는 자문이며 applied=false, enforced=false다.
+
+snapshot 조회 자체가 실패하면 `INCOMPLETE · portfolio snapshot unavailable`로 표시하고 이전 digest와 가정도 지운다. 서버가 다른 instance_id를 돌려주거나 절단면이 없을 때도 이전 숫자를 재사용하지 않는다. 시계 진행만으로 F04 state_digest가 유지되더라도 상세 사전점검은 snapshot 식별자로 이전 응답을 구분하며, 이전 역할 세션의 지연 응답이 현재 토큰을 바꾸지 않는다.
+
+organizer와 auditor는 `projection:read`로 읽는다. auditor의 명령 조작은 숨겨지고 observer는 금지 안내만 보며 snapshot 요청을 보내지 않는다. 데스크를 다시 열거나 역할을 전환하면 새 조회가 끝날 때까지 본문을 숨긴다. 상태 조회가 실패하면 오류 안내를 표시하고 본문은 숨긴 상태로 둔다. 새 접근 가능 영역과 링크는 기존 타임라인 뒤에 있어 기존 키보드 순서를 유지한다. 표는 375px에서 영역 안으로 스크롤된다. 접근성·CSP·서버 금액 소유권은 `tests/test_portfolio_cashflow_desk.py`, 실제 브라우저 동작과 지연 응답은 `tests/browser/portfolio-cashflow-desk.spec.cjs`로 검사한다. stdlib 루프백 여정은 HTTP offer/approve/bind/draw 뒤 시계 명령과 읽기만으로 만기 창·만기·만기 다음 날을 확인하고 F04 저널·영수증·노출·operation_count·state_digest 불변을 확인한다.
+<!-- /handbook-section -->
 
 <!-- handbook-section:coa-payment-writeoff-postings -->
 ### coa-payment-writeoff-postings
@@ -868,6 +883,13 @@ JSON 디코딩 전 중첩이 32단계 이하인지 확인한다(`capital.facts.I
 
 <!-- /handbook-section -->
 
+<!-- handbook-section:observation-http-fake -->
+
+### observation-http-fake
+
+`capital/observation_http.py`의 `ObservationHttpAdapter`는 `ObservationPort`의 opt-in 루프백 transport 연습용 구현이다(라벨 `LOCAL_FAKE_OBSERVATION`). `fold` 한 번은 `{"facts": [...], "bindings": [...]}` 배치를 `scripts/fake_observation.py`에 최대 한 번 POST한다. 그 가짜는 127.0.0.1에만 묶이는 stdlib 서버로 `LocalFakeObservation`에 위임하고, 인증·durable inbox·기록이 없다. 클라이언트는 비루프백 주소(`NON_LOOPBACK`)와 redirect(`REDIRECT_REFUSED`)를 거절하고 요청·응답·timeout 경계를 둔다. `drop`·`timeout`은 `OBSERVATION_UNAVAILABLE`, `malformed-json`·`duplicate-key`는 `INVALID_JSON`, `oversized`는 `REPLY_TOO_LARGE`, `alter-identity`는 `IDENTITY_MISMATCH`, `alter-execution`은 `FUNDS_EXECUTED`/`EFFECTS_CLAIMED`다. transport 실패는 빈 성공 fold가 아니고 자동 재시도도 없다. `tests/test_observation_http.py`가 같은 벡터와 결함을 확인한다. SIMULATED, `NOT_BOUND`, SEMANTIC_CONFORMANCE가 아니며 CAP-14·CAP-16은 그대로다.
+<!-- /handbook-section -->
+
 ### 제한된 loopback facts 수집기 · SIMULATED
 
 서버가 이미 로컬에서 실행 중일 때 다음을 실행한다. 출력은 체크아웃 및 원본
@@ -913,6 +935,31 @@ F04 replay·overlay fold·링크·내장 fixture를 검증한 뒤에만 `COMPLET
 `SIMULATED`, `source_cut: NOT_BOUND`, `authentication: NOT_BOUND`,
 `stage7_authenticated_export: false`, `funds_executed: false`가 유지된다.
 새 서명 체계·stage-7 인증·stage-5 내구성을 주장하지 않는다.
+
+### repayment-recovery-journeys (SIMULATED)
+
+`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
+existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
+advisory CLEAR and a separate explicit close. N4-sim records human default at the
+adopted eligibility day, bounded recovery, write-off at default day plus the adopted
+90-day delay (one-day-early refusal), and late recovery. Independent integer/Fraction
+oracles check allocations, carry, residual claim and the interest stop day. Reserve
+absorption is zero with `NOT_BOUND`; F04 stays DEFAULTED/NOTED after default.
+
+Pins: `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`.
+Both file-workspace restarts preserve recorded posting receipts, N3's linked F04
+receipt, original journals and both digests. Explicit bounded duplicate and conflicting
+identity probes produce no second economic effect; older no-retry assertions remain.
+Both verify V3 manifests, read-only workspace audits and complete facts chains with
+page limit 3, plus truncation/tamper refusal using existing offline verifiers.
+N4's `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT` uses ScenarioReplaySource and the
+existing recovery distribution helper. The disposable settlement book is closed before
+the ordinary server reopens immutable `READ_ONLY_FIXTURE` inputs for audit/export.
+That cut describes the reopened fixture context; it does not attest persistence of the
+disposable settlement book or authenticated recovery cash. `funds_executed`,
+`integrated` and `qualification_claimed` remain false. COA payment postings and
+allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
 
 <!-- handbook-section:slice-registry-desk -->
 

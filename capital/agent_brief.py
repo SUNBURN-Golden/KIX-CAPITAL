@@ -12,10 +12,12 @@ import json
 import re
 import secrets
 
+from capital import overlay, recovery
 from capital.agent_lane import AGENT_ID, INPUT_CEILING
 from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.protocol import CreditMachine
 from capital.resources import note_path, read_note
+from capital.terms import DecisionNoteTermsPolicy
 
 NOTE = 'CAPITAL_AGENT_CASE_DISCLOSURE.md'
 # Supported semantics, checked against the note. Output values come from the note.
@@ -84,6 +86,14 @@ def logical(value):
 def subject_valid(subject):
     return (type(subject) is dict and set(subject) == {'case_id', 'beneficiary_id'}
             and all(identifier(value) for value in subject.values()))
+
+
+def validate_request(body):
+    if type(body) is not dict or set(body) != {'grant_id', 'subject'}:
+        raise Unavailable()
+    handle = body['grant_id']
+    if type(handle) is not str or not _HANDLE.fullmatch(handle) or not subject_valid(body['subject']):
+        raise Unavailable()
 
 
 class DisclosurePolicy:
@@ -182,11 +192,10 @@ class GrantRegistry:
         self._advance(slot)
 
     def authorize(self, body, run_id, lane):
-        if not self.policy.ready or type(body) is not dict or set(body) != {'grant_id', 'subject'}:
+        if not self.policy.ready:
             raise Unavailable()
+        validate_request(body)
         handle, subject = body['grant_id'], body['subject']
-        if type(handle) is not str or not _HANDLE.fullmatch(handle) or not subject_valid(subject):
-            raise Unavailable()
         row = self.grants.get(handle)
         if type(row) is not dict or set(row) != _GRANT_KEYS:
             raise Unavailable()
@@ -217,7 +226,22 @@ def amount(value):
     return value if type(value) is int and 0 <= value <= INPUT_CEILING else None
 
 
-def project(policy, grant, advance, settlement, beneficiary, mapping):
+def outstanding_principal(advance, overlay_entries):
+    principal = advance.get('outstanding_exposure')
+    if advance['phase'] == 'DEFAULTED' and overlay_entries:
+        state = overlay.fold(overlay_entries)
+        ref = advance['advance_id']
+        anchor = recovery.anchor(state, ref)
+        if anchor is not None:
+            if (anchor['claim_id'] != advance['claim_id']
+                    or anchor['beneficiary_role'] != advance['beneficiary_role']
+                    or anchor['principal_krw'] != principal):
+                raise Unavailable()
+            principal = recovery.position(state, ref)['principal_krw']
+    return amount(principal)
+
+
+def project(policy, grant, advance, settlement, beneficiary, mapping, overlay_entries):
     """Copy individual attributable facts. No summation or financial arithmetic."""
     subject = grant['subject']
     claim = settlement.get('claim')
@@ -248,7 +272,7 @@ def project(policy, grant, advance, settlement, beneficiary, mapping):
         'subject': {**subject, 'claim_id': grant['claim_id'], 'advance_id': grant['advance_id']},
         'facts': {'beneficiary_claim_outstanding_krw': outstanding,
                   'beneficiary_refund_exposure_krw': refund,
-                  'advance_principal_outstanding_krw': amount(advance.get('outstanding_exposure'))},
+                  'advance_principal_outstanding_krw': outstanding_principal(advance, overlay_entries)},
         'provenance': {'policy_id': policy.values['brief_provenance_scope']['policy_id']},
         'authority': {key: boundary[key] for key in
                       ('real_authentication', 'execution_authority', 'production')},
@@ -262,6 +286,9 @@ def build(service, grant):
     # Check adapters before accessing properties or invoking any reader.
     if (type(producer) is not PinnedFsmProducer or type(producer.fixtures) is not FixtureViews
             or type(producer.machine) is not CreditMachine
+            or producer.machine._settlement is not producer.fixtures
+            or producer.machine._ownership is not None
+            or type(service.terms) is not DecisionNoteTermsPolicy
             or getattr(producer.fixtures, 'settlement_views_mutable', False)):
         raise Unavailable()
     if (grant['subject']['case_id'] != grant['advance_id']
@@ -272,4 +299,5 @@ def build(service, grant):
     beneficiary = producer.fixtures.beneficiary(grant['claim_id'])
     item = service.terms.items.get('additional_margin', {})
     mapping = item.get('value', {}).get('beneficiary_payee_map') if item.get('mark') == 'ADOPTED' else None
-    return project(service.agent_brief_policy, grant, advance, settlement, beneficiary, mapping)
+    return project(service.agent_brief_policy, grant, advance, settlement, beneficiary, mapping,
+                   service.overlay_entries)

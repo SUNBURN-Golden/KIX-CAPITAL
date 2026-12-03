@@ -5,11 +5,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from capital import agent_brief as brief
 from capital.auth import ALL_PERMISSIONS, Decision
+from capital.margin import ScenarioReplaySource
+from capital.protocol import CreditMachine
 from capital.service import CapitalService
+from scripts.seed_overlay_recovery import distribute, post, tick
 from tests.facade_schema import SchemaError, load_contract, validate
 
 SUBJECT = {'case_id': 'sim-case', 'beneficiary_id': 'fixture-organizer'}
@@ -83,6 +86,35 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(initial, brief.canonical(self.query()))
         self.service.fixtures.rows['sim-committed']['claim']['obligations'][0]['outstanding'] = 90000
         self.assertNotEqual(initial, brief.canonical(self.query()))
+
+    def test_post_default_recovery_changes_only_the_disclosed_principal_and_digest(self):
+        source = ScenarioReplaySource()
+        distribute(source, 'sim-pending')
+        service = CapitalService()
+        # Install a detached, already distributed secondary recovery source.
+        service.fixtures.rows['sim-pending'] = source.view('sim-pending')
+        seed(service)
+        tick(service, 'day10', 0, 10)
+        result = service.execute({'instance_id': service.instance_id, 'operation_id': 'sim-default',
+                                  'advance_id': 'sim-case', 'op': 'default', 'args': {}})
+        self.assertEqual(result['outcome'], 'ACCEPTED')
+        body = issue(service)
+        before = service.agent_query_case(body, role='agent')
+        self.assertEqual(before['facts']['advance_principal_outstanding_krw'], 40000)
+
+        posted = post(service, 'sim-recover', 10000, advance='sim-case', source_claim='sim-pending')
+        overlay_row = service.overlay_state()['advances'][0]
+        principal = overlay_row['principal_outstanding_krw']
+        self.assertEqual(service.producer.view('sim-case')['outstanding_exposure'], 40000)
+        self.assertGreater(posted['entry']['allocation']['principal_krw'], 0)
+        self.assertLess(principal, 40000)
+        after = service.agent_query_case(body, role='agent')
+        expected = copy.deepcopy(before)
+        expected['facts']['advance_principal_outstanding_krw'] = principal
+        expected['provenance'].pop('brief_sha256')
+        expected['provenance']['brief_sha256'] = hashlib.sha256(brief.canonical(expected)).hexdigest()
+        self.assertEqual(after, expected)
+        self.assertNotEqual(after['provenance']['brief_sha256'], before['provenance']['brief_sha256'])
 
     def test_all_currentness_failures_precede_case_access(self):
         registry = self.service.agent_case_grants
@@ -178,6 +210,23 @@ class BriefTests(unittest.TestCase):
         self.service.producer = Unsafe()
         self.assertEqual(self.query(), DENIED)
 
+    def test_exact_fsm_with_custom_sources_is_rejected_before_readers(self):
+        producer = self.service.producer
+        ownership = Mock()
+        ownership.canonical_state.return_value = 'synthetic-witness'
+        producer.machine = CreditMachine.restore(producer.export_journal(), producer.fixtures, ownership)
+        ownership.reset_mock()
+        with patch.object(producer, 'view', wraps=producer.view) as view:
+            self.assertEqual(self.query(), DENIED)
+            view.assert_not_called()
+        ownership.canonical_state.assert_not_called()
+
+        other_settlement = Mock()
+        producer.machine = CreditMachine(other_settlement)
+        with patch.object(producer, 'view', wraps=producer.view) as view:
+            self.assertEqual(self.query(), DENIED)
+            view.assert_not_called()
+
     def test_refund_recipient_is_not_bearer_and_unissued_principal_is_zero(self):
         seed(self.service, 'sim-undrawn', 'sim-pending', draw=False)
         body = issue(self.service, {**SUBJECT, 'case_id': 'sim-undrawn'}, 'sim-pending', 'sim-undrawn')
@@ -190,7 +239,7 @@ class BriefTests(unittest.TestCase):
         advance.update(claim_id='sim-refund', settlement_id='sim-refund')
         result = brief.project(self.service.agent_brief_policy, grant, advance,
                                self.service.fixtures.view('sim-refund'), 'fixture-organizer',
-                               {'fixture-organizer': ['organizer']})
+                               {'fixture-organizer': ['organizer']}, [])
         self.assertIsNone(result['facts']['beneficiary_refund_exposure_krw'])
         self.assertEqual(result['facts']['beneficiary_claim_outstanding_krw'], 95000)
 
@@ -204,7 +253,8 @@ class BriefTests(unittest.TestCase):
         claim.update(refund_outstanding=5000, refund_bearer='fixture-organizer')
         def project(mapping=None):
             return brief.project(self.service.agent_brief_policy, grant, advance, settlement,
-                                 'fixture-organizer', {'fixture-organizer':['organizer']} if mapping is None else mapping)['facts']
+                                 'fixture-organizer', {'fixture-organizer':['organizer']} if mapping is None else mapping,
+                                 [])['facts']
         self.assertEqual(list(project().values()), [100000, 5000, 40000])
         claim['obligations'].append({'payee': 'organizer', 'outstanding': 10})
         self.assertIsNone(project()['beneficiary_claim_outstanding_krw'])

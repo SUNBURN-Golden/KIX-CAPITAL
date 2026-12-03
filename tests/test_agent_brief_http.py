@@ -2,6 +2,7 @@
 import copy
 import http.client
 import json
+import socket
 import tempfile
 import threading
 import unittest
@@ -31,7 +32,7 @@ class BriefHTTPTests(unittest.TestCase):
         self.server.shutdown(); self.thread.join(5); self.server.server_close()
         self.assertFalse(self.thread.is_alive())
 
-    def send(self, raw=None, headers=None, path='/api/agent/query_case', role='agent'):
+    def send(self, raw=None, headers=None, path='/api/agent/query_case', role='agent', close_input=False):
         client = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         sent = {'Content-Type': 'application/json'}
         if role is not None:
@@ -39,6 +40,8 @@ class BriefHTTPTests(unittest.TestCase):
         sent.update(headers or {})
         try:
             client.request('POST', path, body=json.dumps(self.body) if raw is None else raw, headers=sent)
+            if close_input:
+                client.sock.shutdown(socket.SHUT_WR)
             response = client.getresponse()
             return response.status, response.getheaders(), response.read()
         finally:
@@ -95,13 +98,56 @@ class BriefHTTPTests(unittest.TestCase):
         after = state(self.service); after['grants'].pop('policy')
         self.assertEqual(before, after); self.assertEqual(files, self.files())
 
+    def test_complete_json_with_truncated_http_body_is_denied_before_case_access(self):
+        data = canonical(self.body)
+        with patch.object(self.service.producer, 'view') as view:
+            status, _, raw = self.send(raw=data, headers={'Content-Length': str(len(data) + 1)},
+                                       close_input=True)
+            view.assert_not_called()
+        self.assertEqual((status, raw), (200, canonical(DENIED)))
+
+    def test_revocation_completes_while_http_body_is_pending(self):
+        handler = self.server.RequestHandlerClass
+        read_json = handler.read_json
+        reading = threading.Event()
+        revoked = threading.Event()
+        data = canonical(self.body)
+
+        def signal_read(request):
+            reading.set()
+            return read_json(request)
+
+        def revoke():
+            self.service.revoke_agent_case_grant(self.body['grant_id'])
+            revoked.set()
+
+        client = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        changer = threading.Thread(target=revoke)
+        with patch.object(handler, 'read_json', signal_read):
+            try:
+                client.putrequest('POST', '/api/agent/query_case')
+                client.putheader('Content-Type', 'application/json')
+                client.putheader('Content-Length', str(len(data)))
+                client.putheader('X-Capital-Token', self.tokens['agent'])
+                client.endheaders()
+                self.assertTrue(reading.wait(5))
+                changer.start()
+                self.assertTrue(revoked.wait(2))
+                client.send(data)
+                response = client.getresponse()
+                self.assertEqual((response.status, response.read()), (200, canonical(DENIED)))
+            finally:
+                client.close()
+                if changer.ident is not None:
+                    changer.join(5)
+
     def test_revocation_and_period_changes_serialize_with_response_release(self):
         for change in ('revoke', 'period'):
             with self.subTest(change=change):
                 self.body = issue(self.service)
                 entered = threading.Event(); release = threading.Event(); changed = threading.Event()
                 handler = self.server.RequestHandlerClass
-                original = handler.reply
+                original = handler._send_reply
                 def blocked_reply(request, *args, **kwargs):
                     entered.set()
                     if not release.wait(5): raise AssertionError('release barrier timed out')
@@ -111,7 +157,7 @@ class BriefHTTPTests(unittest.TestCase):
                     if change == 'revoke': self.service.revoke_agent_case_grant(self.body['grant_id'])
                     else: self.service.set_agent_logical_period(1)
                     changed.set()
-                with patch.object(handler, 'reply', blocked_reply):
+                with patch.object(handler, '_send_reply', blocked_reply):
                     query = threading.Thread(target=lambda: replies.append(self.send()))
                     query.start()
                     try:
@@ -131,8 +177,11 @@ class BriefHTTPTests(unittest.TestCase):
         # Handler-level test avoids logging an artificial socket failure in the server.
         handler = object.__new__(self.server.RequestHandlerClass)
         handler.path = '/api/agent/query_case'
+        self.body = issue(self.service)
         with patch.object(handler, 'boundary'), patch.object(handler, 'principal') as principal, \
-             patch.object(handler, 'reply', side_effect=OSError('closed')) as reply:
-            principal.return_value.role = 'organizer'
+             patch.object(handler, 'read_json', return_value=self.body), \
+             patch.object(handler, '_send_reply', side_effect=OSError('closed')) as reply:
+            principal.return_value.role = 'agent'
             with self.assertRaises(OSError): handler._post_agent_case()
             self.assertEqual(reply.call_count, 1)
+            self.assertIn('facts', json.loads(reply.call_args.args[1]))
