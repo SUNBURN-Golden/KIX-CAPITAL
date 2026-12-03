@@ -12340,6 +12340,104 @@
         }
       }
     },
+  "overlay_command_counts": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "advance_day",
+      "post_repayment",
+      "post_recovery",
+      "post_writeoff",
+      "record_acceleration",
+      "register_slice",
+      "open_slice",
+      "impair_slice",
+      "post_slice_recourse",
+      "resolve_slice",
+      "void_slice",
+      "record_external_fact",
+      "other"
+    ],
+    "properties": {
+      "advance_day": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_repayment": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_recovery": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_writeoff": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "record_acceleration": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "register_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "open_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "impair_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_slice_recourse": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "resolve_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "void_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "record_external_fact": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "other": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      }
+    }
+  },
+  "overlay_outcome_counts": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "NEW_SUCCESS",
+      "REPLAY",
+      "CONFLICT",
+      "REFUSAL",
+      "CAPACITY",
+      "PERSISTENCE_FAILURE"
+    ],
+    "properties": {
+      "NEW_SUCCESS": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "REPLAY": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "CONFLICT": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "REFUSAL": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "CAPACITY": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "PERSISTENCE_FAILURE": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
     "metrics": {
       "type": "object",
       "additionalProperties": false,
@@ -12382,6 +12480,7 @@
           "additionalProperties": false,
           "required": [
             "commands",
+            "overlay_commands",
             "rejections",
             "operation_lookups",
             "http_requests",
@@ -12439,6 +12538,9 @@
                   "$ref": "#/definitions/command_outcome_counts"
                 }
               }
+            },
+            "overlay_commands": {
+              "$ref": "#/definitions/overlay_command_counts"
             },
             "rejections": {
               "type": "object",

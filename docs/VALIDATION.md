@@ -9232,3 +9232,55 @@ Chromium tests. Regenerating the standalone closeout and finance vector pack
 from the final evidence reproduced both staged files byte for byte. The
 `SIMULATED` evidence is in
 `build/repayment-recovery-round2-verify.9DMOtc/acceptance.json`.
+
+## overlay-outcome-metrics
+
+`GET /api/metrics` exposes 78 process-local cells under
+`counters.overlay_commands`. Scripted loopback requests compare the full
+matrix after every attempt. They cover clock and write-off dispatch, repayment,
+recovery, slice registration and opening, and external facts. The tests also
+check HTTP status-class totals, the five JSONL keys, metric label privacy, and
+the original exception from a failed slice fold.
+
+A principal repayment adds one journal entry and one derived F04 receipt
+with a single overlay success. Repeating it leaves workspace bytes,
+fingerprints, F04 and overlay state digests, and manifest content digest
+identical. Reopening the workspace resets all 78 cells. Retrying the stored
+command in that instance increments only `REPLAY`. An injected save failure
+rolls back the journal, receipts, and overlay. The failed save increments
+`PERSISTENCE_FAILURE` and the next degraded-workspace attempt increments
+`REFUSAL`. These checks use `SIMULATED` fixtures.
+
+| Local command | Result |
+| --- | --- |
+| `python3 scripts/finance_vectors.py --write` before full discovery | Exit 0. Refreshed the facade contract group. |
+| `python3 -m unittest discover -s tests -p 'test_observability.py' -v` | 23 passed in 10.607 s on the final focused run. |
+| `python3 -m unittest discover -s tests -p 'test_facade_contract.py' -v` | 7 passed in 0.715 s. |
+| `python3 -m unittest tests.test_provider_capture_recon -v` | 41 passed in 2.382 s. |
+| `python3 -m unittest discover -s tests -v` | 1,773 passed in 500.707 s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Both exited 0. |
+| `npm run test:browser` | 123 passed in 3.7 min. |
+| `python3 scripts/build_release.py --out build/overlay-metrics-release-a`, repeated with `build/overlay-metrics-release-b`, then `cmp` and `python3 scripts/smoke_release.py build/overlay-metrics-release-a/capital-*.pyz` | The builds were byte-identical. All 11 smoke checks passed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0. Covered 38 routes, 277 artifacts, and nine stages. |
+| `python3 scripts/acceptance.py --evidence build/overlay-metrics-first.json` | All nine stages passed. The evidence records `ok: true`, `SIMULATED`, and `funds_executed: false`. |
+| `python3 scripts/closeout_digest.py --write --evidence build/overlay-metrics-first.json` then `python3 scripts/finance_vectors.py --write` | Both exited 0. The finance pack changed only in `facade_read_model` and `closeout_digest`. |
+| `python3 scripts/acceptance.py --evidence build/overlay-metrics-final.json` | All nine stages passed again, including 1,773 unit tests, 19 storage checks, 8 vendor tests, 123 Chromium tests, 11 package smoke checks, the seeded demo, and 9 simulated journeys. |
+| `python3 scripts/closeout_digest.py --check-evidence --evidence build/overlay-metrics-final.json` | The final evidence reproduced the 8,097-byte closeout digest. |
+| `python3 scripts/closeout_digest.py --check`, `python3 scripts/finance_vectors.py --check`, and `python3 scripts/docs_surface.py --check` | All exited 0. The closeout matches its embedded copy, and the 106,732-byte finance pack reproduced. |
+
+The branch fast-forwarded five commits to `origin/main` at `9cb7d13`.
+All 69 current vendor locks verified, and the five historical `7481b0e`
+locks verified in the pre-repin Git tree. The vendor directory and legacy
+export match `origin/main` byte for byte.
+
+Browser and acceptance commands use isolated loopback networking because
+another local service owns port 8765. The offline npm cache lacked a
+Playwright tarball, so the browser ran with the locally installed Playwright
+1.58.2 and cached Chromium. The package SHA256 is
+`b2919955b3949b128f170e444f14c782146a3a34ada03f6a7d8638b97c05c534`.
+
+The acceptance claim stage records 283 passes and two documented
+divergences. The optional external read-model citation check reported
+`SKIPPED`. The private namespace had zero listening TCP sockets after
+verification. Logs are in `build/overlay-metrics-logs/`.

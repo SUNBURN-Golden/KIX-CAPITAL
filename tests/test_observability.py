@@ -11,17 +11,33 @@ from unittest.mock import patch
 from http.client import HTTPConnection
 from pathlib import Path
 
+from capital import margin, overlay
 from capital.auth import OP_ORDER
 from capital.export import SECTION_IDS
 from capital.observability import (
     EVENT_LOG_KEYS, EVENT_LOG_MAX_BYTES, LATENCY_MS, Observability,
 )
+from capital.producer import PinnedFsmProducer
 from capital.server import make_server, route_label, route_labels
 from capital.service import digest
 from capital.store import WorkspaceError
+from scripts.seed_overlay_recovery import distribute
+from scripts.seed_overlay_slices import APPROVALS
+from tests.test_overlay import draw_book
+from tests.test_provider_capture_recon import command as fact_command, payload as fact_payload
+from tests.test_repayment_posting import body as repayment_body
 
 ROOT = Path(__file__).resolve().parents[1]
 BUCKETS = ('le_5', 'le_25', 'le_100', 'le_500', 'le_2500', 'gt_2500')
+OVERLAY_ROUTE = '/api/overlay/commands'
+OVERLAY_OPERATIONS = (
+    'advance_day', 'post_repayment', 'post_recovery', 'post_writeoff',
+    'record_acceleration', 'register_slice', 'open_slice', 'impair_slice',
+    'post_slice_recourse', 'resolve_slice', 'void_slice', 'record_external_fact', 'other',
+)
+OVERLAY_OUTCOMES = (
+    'NEW_SUCCESS', 'REPLAY', 'CONFLICT', 'REFUSAL', 'CAPACITY', 'PERSISTENCE_FAILURE',
+)
 
 
 def _http_zeros():
@@ -29,7 +45,23 @@ def _http_zeros():
     return {label: {'2xx': 0, '4xx': 0, '5xx': 0} for label in labels}
 
 
+def _overlay_zeros():
+    return {operation: dict.fromkeys(OVERLAY_OUTCOMES, 0) for operation in OVERLAY_OPERATIONS}
+
+
 class ObservabilityUnitTests(unittest.TestCase):
+    def test_overlay_snapshot_detaches_every_row(self):
+        obs = Observability()
+        snapshot = obs.snapshot()['counters']['overlay_commands']
+        self.assertEqual(snapshot, _overlay_zeros())
+        obs.record_overlay_command('advance_day', 'NEW_SUCCESS')
+        self.assertEqual(snapshot, _overlay_zeros())
+        for row in snapshot.values():
+            row['REFUSAL'] += 1
+        expected = _overlay_zeros()
+        expected['advance_day']['NEW_SUCCESS'] = 1
+        self.assertEqual(obs.snapshot()['counters']['overlay_commands'], expected)
+
     def test_latency_buckets_are_fixed_and_exclusive(self):
         self.assertEqual(LATENCY_MS, (5, 25, 100, 500, 2500))
         self.assertEqual(tuple(f'le_{bound}' for bound in LATENCY_MS) + ('gt_2500',), BUCKETS)
@@ -123,8 +155,8 @@ class ObservabilityUnitTests(unittest.TestCase):
 
 
 class ObservabilityHttpTests(unittest.TestCase):
-    def start(self, event_log=None):
-        self.server = make_server(0, event_log=event_log)
+    def start(self, event_log=None, **server_options):
+        self.server = make_server(0, event_log=event_log, **server_options)
         self.port = self.server.server_port
         self.worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.worker.start()
@@ -164,6 +196,46 @@ class ObservabilityHttpTests(unittest.TestCase):
         })
         self.assertEqual(status, 200, raw)
         return json.loads(raw)
+
+    def metrics(self):
+        status, raw = self.request('GET', '/api/metrics')
+        self.assertEqual(status, 200, raw)
+        return json.loads(raw)
+
+    def overlay_attempt(self, body, cell, *, status=200, error=None, token=None):
+        expected = self.metrics()['counters']['overlay_commands']
+        payload = body if type(body) is bytes else json.dumps(body)
+        headers = {
+            'Content-Type': 'application/json',
+            'X-Capital-Token': token or self.server.authorizer.token_for('organizer'),
+        }
+        actual, raw = self.request('POST', OVERLAY_ROUTE, payload, headers)
+        self.assertEqual(actual, status, raw)
+        if cell:
+            operation, outcome = cell
+            expected[operation][outcome] += 1
+        self.assertEqual(self.metrics()['counters']['overlay_commands'], expected)
+        result = json.loads(raw)
+        if status == 200:
+            self.assertIs(result['transport_duplicate'], cell[1] == 'REPLAY')
+        else:
+            self.assertEqual(result['error'], error)
+        return result
+
+    def clock_body(self, key, start, end, **extra):
+        return {'op': 'advance_day', 'instance_id': self.server.service.instance_id,
+                'operation_id': key, 'from_sim_day': start, 'to_sim_day': end,
+                'reason': 'SIMULATED-obs-clock-marker', **extra}
+
+    def slice_registration(self):
+        claim, payee, days = 'demo-delta-small', 'organizer', 60
+        service = self.server.service
+        quote = service.overlay_slices(claim, payee, days)['quote']
+        return {'instance_id': service.instance_id, 'operation_id': 'slice-a', 'op': 'register_slice',
+                'at_sim_day': 0, 'claim_id': claim, 'payee_label': payee,
+                'slice_face_krw': service.slice_policy['threshold'] // 5,
+                'holder_role': 'KIX_CAPITAL_LENDER', 'expected_days': days,
+                'quote_ref': quote['result_digest'], 'approvals': APPROVALS}
 
     def settle(self):
         previous = None
@@ -210,6 +282,237 @@ class ObservabilityHttpTests(unittest.TestCase):
         metrics = json.loads(raw)['counters']['http_requests']
         self.assertEqual(metrics['/api/decisions']['2xx'], 1)
         self.assertEqual(metrics['/api/metrics']['2xx'], 0)
+
+    def test_clock_outcomes_and_pre_dispatch_refusals(self):
+        events = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'events.jsonl'
+        self.start(event_log=events)
+        self.assertEqual(self.metrics()['counters']['overlay_commands'], _overlay_zeros())
+        tick = self.clock_body('obs-tick', 0, 1)
+        self.overlay_attempt(tick, ('advance_day', 'NEW_SUCCESS'))
+        self.overlay_attempt(tick, ('advance_day', 'REPLAY'))
+        self.overlay_attempt({**tick, 'to_sim_day': 2}, ('advance_day', 'CONFLICT'),
+                             status=409, error='IDEMPOTENCY_CONFLICT')
+        self.overlay_attempt({**tick, 'operation_id': 'obs-stale'}, ('advance_day', 'REFUSAL'),
+                             status=409, error='SIM_CLOCK_STALE')
+        self.overlay_attempt(b'{', None, status=400, error='INVALID_JSON')
+        observer = self.server.authorizer.bind_role('observer')
+        self.overlay_attempt(tick, None, status=403, error='ROLE_FORBIDDEN', token=observer)
+        missing = {key: value for key, value in tick.items() if key != 'op'}
+        for body, code in (
+            (missing, 'INVALID_COMMAND'),
+            ({**tick, 'op': ['SIMULATED-unknown-marker']}, 'UNSUPPORTED_OPERATION'),
+            ({**tick, 'op': 'SIMULATED-unknown-marker'}, 'UNSUPPORTED_OPERATION'),
+        ):
+            with self.subTest(body=body):
+                self.overlay_attempt(body, ('other', 'REFUSAL'), status=400, error=code)
+        metrics = self.metrics()
+        self.assertEqual(metrics['counters']['http_requests'][OVERLAY_ROUTE], {
+            '2xx': 2, '4xx': 7, '5xx': 0,
+        })
+        self.assertNotIn('SIMULATED-unknown-marker', json.dumps(metrics))
+        rows = [json.loads(line) for line in events.read_text().splitlines()]
+        for row in rows:
+            self.assertEqual(set(row), {'time', 'route', 'status', 'code', 'operation_id'})
+        self.assertEqual([(row['status'], row['code']) for row in rows if row['route'] == OVERLAY_ROUTE], [
+            (200, None), (200, None), (409, 'IDEMPOTENCY_CONFLICT'), (409, 'SIM_CLOCK_STALE'),
+            (400, 'INVALID_JSON'), (403, 'ROLE_FORBIDDEN'), (400, 'INVALID_COMMAND'),
+            (400, 'UNSUPPORTED_OPERATION'), (400, 'UNSUPPORTED_OPERATION'),
+        ])
+
+    def test_recovery_and_tick_with_nested_writeoff(self):
+        source = margin.ScenarioReplaySource()
+        self.start(producer=PinnedFsmProducer(fixtures=source))
+        service = self.server.service
+        draw_book(service)
+        self.overlay_attempt(self.clock_body('obs-recovery-day10', 0, 10), ('advance_day', 'NEW_SUCCESS'))
+        token = self.server.authorizer.token_for('organizer')
+        result = self.command(service.instance_id, token, 'default', {}, 'obs-default', 'sim-a')
+        self.assertEqual(result['outcome'], 'ACCEPTED')
+        distribute(source, 'sim-committed')
+        status, raw = self.request('GET', '/api/overlay')
+        self.assertEqual(status, 200, raw)
+        row = json.loads(raw)['recovery']['advances'][0]
+        quote = next(q for q in row['quotes'] if q['source_ref']['claim_id'] == 'sim-committed')
+        recovery = {'instance_id': service.instance_id, 'op': 'post_recovery',
+                    'operation_id': 'obs-recovery', 'at_sim_day': 10, 'advance_ref': 'sim-a',
+                    'amount_krw': 1000, 'source_ref': quote['source_ref'], 'quote_ref': quote['quote_ref']}
+        first = self.overlay_attempt(recovery, ('post_recovery', 'NEW_SUCCESS'))
+        replay = self.overlay_attempt(recovery, ('post_recovery', 'REPLAY'))
+        self.assertEqual(replay['entry'], first['entry'])
+        self.overlay_attempt({**recovery, 'amount_krw': 1001}, ('post_recovery', 'CONFLICT'),
+                             status=409, error='IDEMPOTENCY_CONFLICT')
+        stop = row['writeoff_sim_day']
+        writeoff = {'operation_id': 'obs-writeoff', 'advance_ref': 'sim-a', 'at_sim_day': stop,
+                    'setoff_declined_reason': 'SIMULATED_DECLINED'}
+        tick = self.clock_body('obs-writeoff-tick', 10, stop, writeoff=writeoff)
+        self.overlay_attempt(tick, ('advance_day', 'NEW_SUCCESS'))
+        self.overlay_attempt(tick, ('advance_day', 'REPLAY'))
+        self.assertEqual(service.overlay_state('obs-writeoff')['operation']['op'], 'post_writeoff')
+        self.overlay_attempt({**recovery, 'operation_id': 'obs-stale-recovery'}, ('post_recovery', 'REFUSAL'),
+                             status=409, error='SIM_CLOCK_STALE')
+
+    def test_slice_registration_open_and_registry_cas(self):
+        self.start(producer=PinnedFsmProducer(fixtures=margin.ScenarioReplaySource()))
+        register = self.slice_registration()
+        first = self.overlay_attempt(register, ('register_slice', 'NEW_SUCCESS'))
+        replay = self.overlay_attempt(register, ('register_slice', 'REPLAY'))
+        self.assertEqual(replay['entry'], first['entry'])
+        self.overlay_attempt({**register, 'slice_face_krw': register['slice_face_krw'] + 1},
+                             ('register_slice', 'CONFLICT'), status=409, error='IDEMPOTENCY_CONFLICT')
+        opening = {'instance_id': register['instance_id'], 'operation_id': 'obs-open-slice', 'op': 'open_slice',
+                   'at_sim_day': 0, 'slice_id': 'slice-a', 'approvals': APPROVALS,
+                   'expected_after_journal_index': 1}
+        self.overlay_attempt(opening, ('open_slice', 'REFUSAL'), status=409, error='REGISTRY_STALE_CAS')
+        opening['expected_after_journal_index'] = 0
+        first = self.overlay_attempt(opening, ('open_slice', 'NEW_SUCCESS'))
+        replay = self.overlay_attempt(opening, ('open_slice', 'REPLAY'))
+        self.assertEqual(replay['entry'], first['entry'])
+        metrics = json.dumps(self.metrics())
+        for marker in (register['claim_id'], str(register['slice_face_krw']), 'slice-a',
+                       'approver_label', *(entry['approver_label'] for entry in APPROVALS)):
+            self.assertNotIn(marker, metrics)
+
+    def test_escaping_slice_fold_error_is_counted_and_preserved(self):
+        self.start(producer=PinnedFsmProducer(fixtures=margin.ScenarioReplaySource()))
+        service = self.server.service
+        fact = fact_payload(sim_day=0, effective_sim_day=0, captured_sim_day=0)
+        self.overlay_attempt(fact_command(service, 'slice-a:terms', fact, at_sim_day=0),
+                             ('record_external_fact', 'NEW_SUCCESS'))
+        entries = json.dumps(service.overlay_entries)
+        expected = self.metrics()['counters']['overlay_commands']
+        with self.assertRaisesRegex(overlay.OverlayError, '^conflicting overlay_id$') as caught:
+            service.overlay_command(self.slice_registration())
+        self.assertIs(type(caught.exception), overlay.OverlayError)
+        expected['register_slice']['REFUSAL'] += 1
+        self.assertEqual(self.metrics()['counters']['overlay_commands'], expected)
+        self.assertEqual(json.dumps(service.overlay_entries), entries)
+
+    def test_external_fact_replay_and_conflict_after_tick(self):
+        self.start()
+        service = self.server.service
+        self.overlay_attempt(self.clock_body('obs-fact-day7', 0, 7), ('advance_day', 'NEW_SUCCESS'))
+        body = fact_command(service, 'obs-fact')
+        first = self.overlay_attempt(body, ('record_external_fact', 'NEW_SUCCESS'))
+        self.overlay_attempt(self.clock_body('obs-fact-day8', 7, 8), ('advance_day', 'NEW_SUCCESS'))
+        before = json.dumps(service.overlay_entries)
+        replay = self.overlay_attempt(body, ('record_external_fact', 'REPLAY'))
+        self.assertEqual(replay['entry'], first['entry'])
+        self.overlay_attempt({**body, 'payload': fact_payload(amount_krw=1)},
+                             ('record_external_fact', 'CONFLICT'), status=409, error='FACT_IDEMPOTENCY_CONFLICT')
+        self.assertEqual(json.dumps(service.overlay_entries), before)
+
+    def test_principal_repayment_replay_restart_and_direct_f04_counts(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory())
+        self.start(workspace=workspace)
+        service = self.server.service
+        advance, amount = 'sim-obs-principal', 5234
+        draw_book(service, advance=advance)
+        self.overlay_attempt(self.clock_body('obs-repay-day1', 0, 1), ('advance_day', 'NEW_SUCCESS'))
+        body = repayment_body(service, 'obs-principal', amount, advance=advance, evidence_ref='sim-obs-body-marker')
+        legacy = self.metrics()['counters']['commands']
+        journal_len, receipt_ids = len(service.machine.export_journal()), set(service.receipts)
+        first = self.overlay_attempt(body, ('post_repayment', 'NEW_SUCCESS'))
+        self.assertGreater(first['allocation']['principal_krw'], 0)
+        self.assertIs(first['f04_journal_written'], True)
+        f04_id = first['f04']['operation_id']
+        journal = service.machine.export_journal()
+        self.assertEqual(len(journal), journal_len + 1)
+        self.assertEqual((journal[-1]['op'], journal[-1]['idempotency_key']), ('repay', f04_id))
+        self.assertEqual(set(service.receipts) - receipt_ids, {f04_id})
+        self.assertEqual(self.metrics()['counters']['commands'], legacy)
+
+        def book_state():
+            current = self.server.service
+            return (current.storage.path.read_bytes(), current.machine.export_journal(),
+                    {key: entry['fingerprint'] for key, entry in current.receipts.items()},
+                    current.machine.state_digest(), current.overlay_state()['overlay_state_digest'],
+                    current.export_manifest()['content_digest'])
+
+        saved = book_state()
+        metrics = json.dumps(self.metrics())
+        for marker in (advance, 'sim-committed', str(amount), body['operation_id'], f04_id,
+                       body['evidence_ref'], self.server.authorizer.token_for('organizer')):
+            self.assertNotIn(marker, metrics)
+        self.assertEqual(book_state(), saved)
+        replay = self.overlay_attempt(body, ('post_repayment', 'REPLAY'))
+        self.assertEqual(replay['f04'], first['f04'])
+        self.assertEqual(replay['allocation'], first['allocation'])
+        self.overlay_attempt({**body, 'amount_krw': amount + 1}, ('post_repayment', 'CONFLICT'),
+                             status=409, error='IDEMPOTENCY_CONFLICT')
+        self.assertEqual(self.metrics()['counters']['commands'], legacy)
+        self.assertEqual(book_state(), saved)
+
+        self.stop()
+        self.start(workspace=workspace)
+        service = self.server.service
+        self.assertNotEqual(service.instance_id, body['instance_id'])
+        self.assertEqual(self.metrics()['counters']['overlay_commands'], _overlay_zeros())
+        replay = self.overlay_attempt({**body, 'instance_id': service.instance_id}, ('post_repayment', 'REPLAY'))
+        self.assertEqual(replay['f04'], first['f04'])
+        self.assertEqual(replay['allocation'], first['allocation'])
+        self.assertEqual(book_state(), saved)
+
+        counters = self.metrics()['counters']
+        expected_legacy = counters['commands']
+        token = self.server.authorizer.token_for('organizer')
+        for duplicate in (False, True):
+            direct = self.command(service.instance_id, token, 'repay', {'amount': 25, 'sequence': 2},
+                                  'obs-direct-f04', advance)
+            self.assertEqual(direct['outcome'], 'ACCEPTED')
+            self.assertIs(direct['transport_duplicate'], duplicate)
+            expected_legacy['repay']['ACCEPTED'] += 1
+            current = self.metrics()['counters']
+            self.assertEqual(current['commands'], expected_legacy)
+            self.assertEqual(current['overlay_commands'], counters['overlay_commands'])
+
+    def test_capacity_and_repayment_business_limit(self):
+        self.start()
+        service = self.server.service
+        draw_book(service)
+        self.overlay_attempt(self.clock_body('obs-fill-clock', 0, 1), ('advance_day', 'NEW_SUCCESS'))
+        before = json.dumps(service.overlay_entries)
+        with patch.dict(service.overlay_bounds, {'OVERLAY_MAX_ENTRIES': len(service.overlay_entries)}):
+            self.overlay_attempt(self.clock_body('obs-over-capacity', 1, 2), ('advance_day', 'CAPACITY'),
+                                 status=409, error='SIMULATION_CAPACITY')
+        due = service.overlay_state()['advances'][0]['interest_due_krw']
+        amount = due + 90000 + service.repayment_bounds['unapplied_max_krw_per_advance'] + 1
+        self.overlay_attempt(repayment_body(service, 'obs-business-limit', amount), ('post_repayment', 'REFUSAL'),
+                             status=409, error='REPAYMENT_UNAPPLIED_CAP')
+        self.assertEqual(json.dumps(service.overlay_entries), before)
+
+    def test_save_failures_and_degraded_workspace_attempt(self):
+        for op in ('advance_day', 'post_repayment'):
+            with self.subTest(op=op):
+                self.start(workspace=self.enterContext(tempfile.TemporaryDirectory()))
+                service = self.server.service
+                draw_book(service)
+                self.overlay_attempt(self.clock_body('obs-day1', 0, 1), ('advance_day', 'NEW_SUCCESS'))
+                body = (self.clock_body('obs-failed-tick', 1, 2) if op == 'advance_day'
+                        else repayment_body(service, 'obs-failed-repay', 5000))
+                journal, receipts, entries = (
+                    service.machine.export_journal(), json.dumps(service.receipts), json.dumps(service.overlay_entries))
+                data = service.storage.path.read_bytes()
+                legacy = self.metrics()['counters']['commands']
+
+                def fail_save(payload, *, overlay):
+                    if op == 'post_repayment':
+                        self.assertEqual(len(payload['journal']), len(journal) + 1)
+                        self.assertEqual(payload['journal'][-1]['op'], 'repay')
+                        self.assertIn(payload['journal'][-1]['idempotency_key'], payload['receipts'])
+                    raise WorkspaceError('WORKSPACE_WRITE_FAILED')
+
+                with patch.object(service.storage, 'save', side_effect=fail_save) as save:
+                    self.overlay_attempt(body, (op, 'PERSISTENCE_FAILURE'), status=503, error='WORKSPACE_WRITE_FAILED')
+                    self.overlay_attempt(body, (op, 'REFUSAL'), status=503, error='WORKSPACE_WRITE_FAILED')
+                save.assert_called_once()
+                self.assertEqual(service.machine.export_journal(), journal)
+                self.assertEqual(json.dumps(service.receipts), receipts)
+                self.assertEqual(json.dumps(service.overlay_entries), entries)
+                self.assertEqual(service.storage.path.read_bytes(), data)
+                counters = self.metrics()['counters']
+                self.assertEqual(counters['commands'], legacy)
+                self.assertEqual(counters['http_requests'][OVERLAY_ROUTE], {'2xx': 1, '4xx': 0, '5xx': 2})
+                self.stop()
 
     def test_scripted_journey_counters_match_and_do_not_touch_the_book(self):
         self.start()
