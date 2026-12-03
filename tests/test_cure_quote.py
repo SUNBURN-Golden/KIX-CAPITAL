@@ -22,8 +22,8 @@ from tests.test_overlay import ROOT, TERMS_NOTE, draw_book, run, terms_value, ti
 
 NOTE = ROOT / 'docs' / 'decisions' / 'CAPITAL_MINIMUM_CURE_QUOTE.md'
 CURE_WINDOW = MARGIN['cure_window_days']
-# Fixture constants: 'sim-committed' organizer line is 95,000; 'partial-before'
-# binds a 40,000 refund; 'sim-pending' starts with the same obligations.
+# Fixture constants: 'sim-committed' organizer line is 95,000; the refund-only
+# replay binds a 40,000 refund. 'sim-pending' starts with the same obligations.
 ELIGIBLE_T1 = 95_000 - 40_000
 BASE_T1 = ELIGIBLE_T1 * T1_RATE // 10_000
 T2_RATE = MARGIN['advance_rate_bps_by_tier']['T2_UNBOUND']
@@ -252,7 +252,7 @@ class BoundaryOutcomeTests(unittest.TestCase):
         source = margin.ScenarioReplaySource()
         service = CapitalService(producer=Other(fixtures=source))
         cure_quote._breach_draw(service, 'sim-committed', 'MOCK_COMMIT_OBSERVED', 40_000)
-        source.replay('sim-committed', 'partial-before')
+        source.replay_refund_before_distribution('sim-committed')
         tick(service, 'cq-tick-1', 0, 3)
         report = cure_quote.quote(service, 'sim-a')
         self.assertEqual(report['outcome'], 'UNSUPPORTED_PRODUCER')

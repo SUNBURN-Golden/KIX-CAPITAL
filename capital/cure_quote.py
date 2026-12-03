@@ -528,10 +528,17 @@ def _breach_draw(service, fixture_id, gate, refund_amount, advance='sim-a'):
     _draw(service, fixture_id, base + 1, bind=gate == 'MOCK_COMMIT_OBSERVED', advance=advance)
 
 
-def _scenario_breach_tier1():
-    source, service = _disposable()
+def _tier1_breach_book(**kwargs):
+    source, service = _disposable(**kwargs)
     _breach_draw(service, 'sim-committed', 'MOCK_COMMIT_OBSERVED', 40_000)
-    source.replay('sim-committed', 'partial-before')
+    outcomes = source.replay_refund_before_distribution('sim-committed')
+    if not all(step['matched'] for step in outcomes):
+        raise QuoteError(f'Tier 1 refund replay did not match the fixture: {outcomes}')
+    return service
+
+
+def _scenario_breach_tier1(**kwargs):
+    service = _tier1_breach_book(**kwargs)
     _tick(service, 'cq-tick-1', 0, 3)
     return service, 'sim-a'
 
@@ -544,16 +551,20 @@ def _scenario_breach_tier2_unbound():
     return service, 'sim-a'
 
 
-def _scenario_at_deadline():
+def _tier1_deadline_book(days_after):
     service, advance = _scenario_breach_tier1()
-    _tick(service, 'cq-tick-2', 3, 8)
+    state = overlay.fold(service.overlay_entries)
+    deadline = state['margin']['advances'][advance]['cure_deadline']
+    _tick(service, 'cq-tick-2', state['sim_day'], deadline + days_after)
     return service, advance
 
 
+def _scenario_at_deadline():
+    return _tier1_deadline_book(0)
+
+
 def _scenario_fractional_carry():
-    source, service = _disposable()
-    _breach_draw(service, 'sim-committed', 'MOCK_COMMIT_OBSERVED', 40_000)
-    source.replay('sim-committed', 'partial-before')
+    service = _tier1_breach_book()
     _tick(service, 'cq-tick-1', 0, 1)
     _tick(service, 'cq-tick-2', 1, 3)
     return service, 'sim-a'
@@ -578,17 +589,11 @@ def _scenario_missing_terms():
 
 def _scenario_capacity_refusal():
     bounds = dict(overlay.load_repayment_bounds(), amount_max_krw=1)
-    source, service = _disposable(repayment_bounds=bounds)
-    _breach_draw(service, 'sim-committed', 'MOCK_COMMIT_OBSERVED', 40_000)
-    source.replay('sim-committed', 'partial-before')
-    _tick(service, 'cq-tick-1', 0, 3)
-    return service, 'sim-a'
+    return _scenario_breach_tier1(repayment_bounds=bounds)
 
 
 def _scenario_already_accelerated():
-    service, advance = _scenario_breach_tier1()
-    _tick(service, 'cq-tick-2', 3, 9)
-    return service, advance
+    return _tier1_deadline_book(1)
 
 
 def _scenario_no_call():
