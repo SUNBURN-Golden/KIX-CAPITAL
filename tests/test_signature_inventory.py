@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 
 from capital import signature_inventory as inventory
-from capital.export import SECTION_IDS_V3, UnsignedSigner, build_manifest
-from capital.keyset import load_dev_keyset
+from capital.export import SECTION_IDS_V3, UnsignedSigner, build_manifest, content_digest, sha256_hex
+from capital.keyset import keyset_mac, load_dev_keyset
 from capital.verify import verify_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +96,27 @@ class SignatureInventoryTests(unittest.TestCase):
         self.assertTrue(result['summary']['all_valid'])
         self.assertEqual([r['verification']['format'] for r in result['files']],
                          ['KIX_CAPITAL_EXPORT_MANIFEST_V2', 'KIX_CAPITAL_EXPORT_MANIFEST_V3'])
+
+    def test_resealed_v3_with_nonobject_fixtures_does_not_abort_cli_batch(self):
+        from capital import overlay
+        sections = {name: {} for name in SECTION_IDS_V3}
+        sections['overlay'] = overlay.export_section([], 0)
+        sections['journal'] = {'entries': []}
+        document = build_manifest(sections=sections, instance_id='SIMULATED',
+                                  signer=UnsignedSigner(), status='COMPLETE', incomplete_reasons=[])
+        document['sections']['fixtures'] = {'body': [], 'sha256': sha256_hex([])}
+        document['content_digest'] = content_digest(document)
+        proc = self.cli('--keyset-file', self.keyset, self.save(document), self.active)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stderr, '')
+        report = json.loads(proc.stdout)
+        bad, good = report['files']
+        self.assertIsNone(bad['input_error'])
+        self.assertEqual(bad['verification']['content_digest'], 'MATCHED')
+        self.assertEqual(bad['verification']['reason'], 'OVERLAY_FOLD_MISMATCH')
+        self.assertTrue(good['verification']['ok'])
+        self.assertTrue(report['summary']['complete'])
+        self.assertFalse(report['summary']['all_valid'])
 
     def test_missing_keyset_and_corruption_precedence(self):
         self.keyset.unlink()
@@ -357,6 +378,42 @@ class SignatureInventoryTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 2)
             self.assertEqual(proc.stdout, '')
             self.assertNotIn('Traceback', proc.stderr)
+
+    def test_snapshot_key_material_is_omitted_from_report_fields(self):
+        key_text = 'kix-fixture-key0' * 2
+        key_hex = key_text.encode('ascii').hex()
+        snapshot = load_dev_keyset(self.keyset)
+        entry = snapshot['keys'][0]
+        entry.update(kid=key_hex, key_hex=key_hex)
+        snapshot['active_kid'] = key_hex
+        self.save(snapshot, self.keyset.name)
+
+        document = json.loads(self.active.read_bytes())
+        document['signature'].update(kid=key_hex, value=keyset_mac(entry, document['content_digest']))
+        good = self.save(document, 'valid.json')
+        document['content_digest'] = key_hex
+        document['signature']['kid'] = 'id-' + key_hex.upper()
+        bad = self.save(document, key_text + '.json')
+
+        proc = self.cli('--keyset-file', self.keyset, good, bad)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stderr, '')
+        self.assertFalse(any(key in proc.stdout.lower() for key in (key_hex, key_text)),
+                         'synthetic key material appeared in the inventory report')
+        first, second = json.loads(proc.stdout)['files']
+        self.assertTrue(first['verification']['ok'])
+        self.assertIsNone(first['kid'])
+        self.assertEqual(first['path'], str(good))
+        self.assertEqual(second['verification']['reason'], 'CONTENT_DIGEST_MISMATCH')
+        self.assertIsNone(second['kid'])
+        self.assertIsNone(second['content_digest'])
+        self.assertIsNone(second['path'])
+        for argument in (f'--unknown={key_hex}', f'--help={key_hex}'):
+            proc = self.cli('--keyset-file', self.keyset, good, argument)
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(proc.stdout, '')
+            self.assertIn('INVENTORY_ARGUMENTS_INVALID', proc.stderr)
+            self.assertFalse(key_hex in proc.stderr, 'synthetic key material appeared in a CLI error')
 
     def test_no_input_mutation_success_or_failure(self):
         good = self.save(self.active.read_bytes(), 'good.json')

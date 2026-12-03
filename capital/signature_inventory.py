@@ -94,6 +94,14 @@ def _metadata(document):
     return digest, kid
 
 
+def _safe_report_text(value, key_material):
+    if value is not None:
+        folded = value.lower()
+        if any(hex_key in folded or raw_key in value for hex_key, raw_key in key_material):
+            return None
+    return value
+
+
 def _check_depth(document):
     # Python JSON implementations differ in whether decoding limits nesting.
     # Bound verifier recursion using an iterator stack with bounded extra space.
@@ -129,9 +137,14 @@ def inventory_manifests(paths, *, keyset_file):
         snapshot = load_dev_keyset(keyset_file, create=False)
     except ExportError as exc:
         keyset_error = exc.code
+    key_material = []
+    if snapshot is not None:
+        for entry in snapshot['keys']:
+            hex_key = entry['key_hex']
+            key_material.append((hex_key, os.fsdecode(bytes.fromhex(hex_key))))
     files, total, exhausted = [], 0, False
     for index, path in enumerate(paths, 1):
-        row = dict(index=index, path=path, content_digest=None, kid=None,
+        row = dict(index=index, path=_safe_report_text(path, key_material), content_digest=None, kid=None,
                    input_error=None, verification=None)
         files.append(row)
         if exhausted:
@@ -146,7 +159,9 @@ def inventory_manifests(paths, *, keyset_file):
         try:
             document = loads(raw)
             _check_depth(document)
-            row['content_digest'], row['kid'] = _metadata(document)
+            digest, kid = _metadata(document)
+            row['content_digest'] = _safe_report_text(digest, key_material)
+            row['kid'] = _safe_report_text(kid, key_material)
             row['verification'] = verify_manifest(document, keyset=snapshot,
                                                   keyset_error=keyset_error)
         except (ValueError, UnicodeError, RecursionError, OverflowError):
@@ -172,12 +187,17 @@ def inventory_manifests(paths, *, keyset_file):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=(
+    parser = argparse.ArgumentParser(exit_on_error=False, description=(
         'Audit explicit saved manifests offline under one DEV_ONLY keyset snapshot. '
         'Local shared-HMAC integrity only; authentication remains NOT_BOUND.'))
     parser.add_argument('--keyset-file', required=True, help='Local snapshot, exact mode 0600')
     parser.add_argument('files', nargs='+', help='1–100 explicit manifest paths, in report order')
-    args = parser.parse_args(argv)
+    try:
+        args, extra = parser.parse_known_args(argv)
+    except argparse.ArgumentError:
+        parser.error('INVENTORY_ARGUMENTS_INVALID')
+    if extra:
+        parser.error('INVENTORY_ARGUMENTS_INVALID')
     if len(args.files) > MAX_INPUTS:
         parser.error('INVENTORY_INPUT_COUNT: at most 100 manifests')
     report = inventory_manifests(args.files, keyset_file=args.keyset_file)
