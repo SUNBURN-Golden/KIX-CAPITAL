@@ -208,6 +208,20 @@ Transmission metadata is separate from normalized item content. Same scoped item
 key/content dedups; changed content retains the original and flags CONFLICT.
 UNMATCHED stays diagnostic with no effects. CAP-14/CAP-16 remain NOT_BOUND.
 
+`ObservationHttpAdapter` (`capital/observation_http.py`) is a bounded loopback
+exercise of the same port, not a service constructor argument or `/api` route.
+It posts `{"facts": [...], "bindings": [...]}` once per `fold` to
+`LOCAL_FAKE_OBSERVATION` (`scripts/fake_observation.py`, a `127.0.0.1`-only
+stdlib server delegating to `LocalFakeObservation`). The client refuses
+non-loopback destinations and redirects. Request and reply bodies are each
+capped at 1 MiB. The adapter defaults to a five-second
+transport deadline, configurable up to 30 seconds. Oversized requests fail
+before connecting. Dropped, incomplete or timed-out replies raise
+`OBSERVATION_UNAVAILABLE`. Malformed, duplicate-key, oversized or stamp-altered
+replies raise protocol errors. `tests/test_observation_http.py` runs
+`run_observation_vectors(factory)` over that transport plus the fault cases.
+The label is SIMULATED and not SEMANTIC_CONFORMANCE.
+
 The fixture profile `LOCAL_SYNTHETIC_JSON_SHA256_V1` derives `sim-event-<sha256>`
 from canonical local JSON `{profile, key}`, where `key` contains provider, account
 alias, environment, profile_version and the stable synthetic item_key. JSON uses
@@ -370,6 +384,14 @@ Envelope v2 (overlay): every save writes `envelope_version: 2` (`format` stays t
 `capital/ports.py` gathers `StoragePort`, `ProjectionPort` (V1 `SimulationProjection`; the additive `CAPITAL-COA-V1` candidate `CoaCandidateProjection` is the `coa_projection` service keyword, selected only by `GET /api/projection?mode=coa-candidate`), `AuthorizerPort`, `SignaturePort`, `ProducerPort`, `TermsPolicyPort` (defined in `capital/terms.py` and re-exported), `SettlementPolicyPort` (defined in `capital/policy.py` and re-exported), `UnderwritingPort` (defined in `capital/underwriting.py` and re-exported; the local implementation is `DecisionNoteUnderwriting`), `SetoffQuotePort` (defined in `capital/setoff.py` and re-exported; the local implementation is `DecisionNoteSetoff`), and `ShadowPolicyPort` (defined in `capital/shadow.py` and re-exported; the local implementation is `DecisionNoteShadow`). `CapitalService` takes `storage`, `authorizer`, `signer`, and keyword-only `projection`, `coa_projection`, `producer`, `terms`, `policy`, `underwriting`, `setoff`, `observability`, `decisions`, `shadow`, `overlay_bounds`, `repayment_bounds`. `coa_projection` defaults to `CoaCandidateProjection()` and is consulted only for `mode=coa-candidate`. The default terms port is `DecisionNoteTermsPolicy`. The default settlement port is `DecisionNoteSettlementPolicy`. The default underwriting port is `DecisionNoteUnderwriting`, built over the terms port. The default setoff port is `DecisionNoteSetoff`, built over the terms and settlement ports. `observability` defaults to `Observability` and `decisions` to `DecisionIndex`. The default shadow port is `DecisionNoteShadow`; every result is `SHADOW_NOT_APPLIED` and moves no funds. `overlay_bounds` defaults to `overlay.load_bounds()`, which reads `overlay_capacity_bounds` from `CAPITAL_OVERLAY_STATE.md` and `clock_command_authority` from `CAPITAL_OVERLAY_DIGEST_EXPORT.md` under `docs/decisions/`; it returns `None` (`NOT_BOUND`) when either is absent or invalid, and then the overlay ledger refuses to run. `repayment_bounds` defaults to `overlay.load_repayment_bounds()`, which reads `capacity_and_envelope_effect` and `unapplied_cash_handling` from `CAPITAL_REPAYMENT_POSTING.md`; `None` makes `post_repayment` refuse as `NOT_BOUND`. Those bounds are provisional local inputs, not an upstream adoption. `--terms-note PATH` and `--policy-note PATH` point those ports at other files. The default producer is `PinnedFsmProducer`, which forwards commands to the pinned credit FSM and reads the immutable settlement fixtures. `docs/SEAMS.md` lists each port, the local class, the upstream contract expected to replace it, the readiness row, and the status. No row is `ADOPTED`.
 
 `tests/test_producer_port.py` exports `run_producer_vectors(factory)`. The factory returns a fresh `ProducerPort`. Positive and negative command vectors run through it, so a later adapter must pass the same function. That pass is not SEMANTIC_CONFORMANCE. CAP-16 stays `NOT_BOUND` for the exact Protocol/Commerce producer, SDK, and profile tuple. The local schema does not replace that tuple.
+
+`run_value_isolation_vectors(factory)` in the same module checks caller ownership
+of nested command results, views, journals, previews, arguments and restored
+books against detached expected values. It exercises `PinnedFsmProducer`
+in-process and `GateHttpProducer` through the loopback `LOCAL_FAKE_GATE`. The
+`SIMULATED` checks support existing first-result and non-mutation claims.
+CAP-16 remains `NOT_BOUND`.
+[Port registry and claim mappings](SEAMS.md)
 
 `python3 scripts/seed_demo.py --producer gate-fake` and `python3 -m capital.server --producer gate-fake` opt in to `GateHttpProducer`. The default remains `PinnedFsmProducer`. The fake gate is `scripts/fake_gate.py`, a stdlib server that binds a loopback address only and wraps the same pinned FSM. Its label is `LOCAL_FAKE_GATE`. It checks the pinned OpenAPI and SDK delivery bytes locally. The rehearsal is not SEMANTIC_CONFORMANCE. CAP-16 stays `NOT_BOUND`. Command bodies reject unknown fields. `operationId` must equal `operation_id`. `actor` is not authentication. If the gate applies a command and drops the response, the client reports `UNKNOWN`, does not POST again, and a later GET of that receipt returns the original receipt. The gate also accepts armed fault hooks `drop-before`, `drop-after`, `timeout`, `error-5xx`, and `malformed-json`, and answers `409 IDEMPOTENCY_CONFLICT` when a replayed `operationId` carries a different action or body (the first receipt is never replaced). The facade maps a lost or dropped command response to an `UNKNOWN` outcome with `retry_authorized` false and never resends; a gate 5xx becomes a `502 GATE_FAILED` and an unparseable gate body `502 INVALID_JSON`, neither a business rejection. `tests/vectors/gate_faults.json` (format `KIX_CAPITAL_GATE_FAULTS_V1`) pins accept, 5xx, malformed JSON, dropped-connection, delayed-then-lost, and conflicting same-`operationId` replay cases; `python3 scripts/gate_faults.py --check` replays the corpus on `127.0.0.1` through the real facade and exits nonzero on drift. It rewrites nothing and is not SEMANTIC_CONFORMANCE.
 
@@ -592,6 +614,9 @@ empty; schema stays 1. V3 export and offline verification cover the fold and its
 F04-prefix links. No title, money, COA posting or pinned-FSM application occurs.
 Time impairment and slice write-off remain NOT_BOUND / NOT_POSTABLE_V1.
 
+### portfolio-cashflow-desk consumer
+
+The earlier portfolio-consistent-read node excluded UI work from its own scope. This node consumes its existing `GET /api/portfolio/snapshot?instance_id=…` in `#desk` without changing the response schema or authorization. Forecast buckets, unscheduled legs, covenant reasons, risk tiles and linked advance details share that SIMULATED local cut. Embedded components are validated as components, without standalone endpoint envelopes. The current clock command, refresh controls, case URL and UNKNOWN recovery are reused. Separate overlay reads require matching sim_day and overlay_state_digest. Incomplete or incompatible data clears numeric content; delayed refresh/session responses cannot publish. Reserve coverage and authenticated source cut remain NOT_BOUND. Settlement, principal and contract interest are separate exact server streams; no spendable balance or repayment posting is introduced. CAP-01/CAP-20 evidence: `tests/test_portfolio_cashflow_desk.py` and `tests/browser/portfolio-cashflow-desk.spec.cjs`.
 
 ### Typed facts candidate
 
@@ -654,17 +679,58 @@ This candidate is `SIMULATED`, `source_cut: NOT_BOUND`, `authentication: NOT_BOU
 and not `k-stage7-authenticated-export`. Hashes do not authenticate a source or
 prevent replacement of a whole consistent book. No import or resume path exists.
 
+## Offline SQL projection cross-check
+
+`python3 -m capital.sql_audit FILE` reads an evidence pack once and prints one deterministic `KIX_CAPITAL_SQL_AUDIT_V1` JSON report. Public Python entry points are `audit_bytes(raw: bytes) -> dict`, `audit_path(path) -> dict`, and `main(argv=None) -> int`. Exit codes: 0 all required checks matched; 1 unreadable, malformed, unsupported or semantically mismatched input; 2 CLI argument misuse. There are no database, key or output-file arguments. Inputs and their directories remain unchanged; the connection is always closed.
+
+The pipeline is strict JSON parsing → `evidence.verify_pack` (including embedded manifest verification) → eligibility and fixture-row digest validation → shape validation → arithmetic-budget admission → one atomic batch of parameterized inserts into fixed SQLite `:memory:` schemas → SQL semantic comparisons. No `SimulationProjection`, `build_reconciliation`, credit-machine replay or service restore is called. Existing verifier signature behavior applies: packs requiring unavailable signing keys fail verification; this CLI never loads a key. Complete `KIX_CAPITAL_EXPORT_MANIFEST_V2` and V3 sections must have correct part tags, the pinned Protocol repository/commit/file map, the exact `assets.KRW` declaration, and `SIMULATION_FIXED_V1` / `SYNTHETIC_UNADOPTED` non-execution labels, the V1 projection mode, and the SIMULATED / LOCAL_ONLY statement mode. The declared fixture digest must match the embedded rows, beyond the shared verifier's section-hash checks. Unsupported or unavailable inputs fail without a successful total.
+
+Source relations retain every journal position and fixture/payee fact. Separate exported relations retain all read-model advances/claims/payees, headers, lines, account totals and checked statement rows/totals. Duplicates are never collapsed through dictionaries, `DISTINCT` or conflict-ignore inserts. SQL validates positive offers/repayments, one offer and at most one draw per advance, earlier offer/draw references, unique event and repayment identities, ordered repayment sequences and principal remaining at each repayment. Claim checks cover fixture/claim/settlement identity, positive equal gross, nonempty unique positive payee faces summing to gross, nonnegative cash/refund/payee facts, `refund_face = refund_accepted + refund_outstanding`, and `refund_face <= gross`. V1 prohibited real-effect flags must remain false.
+
+Expected transaction headers are derived separately from lines: three evidence headers ordered by claim ID, then every source journal row in original order, with contiguous steps, exact source/transaction/advance identity and advance-field presence. Empty offer/approval/binding/terminal entries therefore remain checked. SQL `UNION ALL` derives ordered V1 lines, exact account identity and kind, debit/credit totals, balances and per-header balance (a left join retains empty entries). Payee evidence lines join only evidence headers, so a journal transaction named `evidence:<non-posted-fixture>` cannot expand the posting scope. Posting/read-model claim scope is exactly `sim-committed`, `sim-pending`, `sim-refund`. Statement exposure rows/totals cover all advances; settlement/refund rows/totals cover **all embedded fixtures**. Approved/reserved statement categories, receipt replay/authorization, fixture provenance, overlay accounting, COA payment/write-off postings and tax treatment are outside this audit. V3 overlay bytes are hash-verified with the manifest and reported as accounting `NOT_CHECKED`.
+
+Exactness: JSON parser callbacks reject decimal/exponent and non-finite tokens before any float conversion, alongside duplicate keys, invalid UTF-8, BOM/NUL and invalid scalar strings. Every consumed number requires `type(value) is int`. Individual monetary facts are in 0..1,000,000,000,000; exported account/statement aggregate fields may use signed int64. Before opening SQLite, compute `B = 4 * (sum of all loaded nonnegative integer cells + journal_count * maximum_offer_amount)` with Python integers and require `B <= 9,223,372,036,854,775,807`. This deliberately conservative admission budget also covers positions/sequences, repeated draw postings and intermediate/window/cumulative sums; it can reject a representable book near the ceiling. Source relational failures stop dependent comparisons before joins can multiply duplicate identities. SQL uses integer `SUM`/`COALESCE`; no `TOTAL`, floating casts or implicit numeric conversion is used. Inserts have explicit integer/text constraints, use bound parameters, and temporary SQL storage stays in memory.
+
+Reports carry input-byte SHA256, pack/manifest content digests, every verified section digest, fixture digest, scope/bounds and ordered `{id,status,detail}` results (`MATCHED`, `MISMATCH`, `NOT_CHECKED`). Totals appear only when all required checks pass. They are `SIMULATED`, `LOCAL_ONLY`, `SYNTHETIC_UNADOPTED`, with `funds_executed:false`; stage7 and external assurance stay `NOT_BOUND`. A rehashed balanced but incorrect projection, duplicate source event or broken claim total can pass hash verification and fail these SQL checks. Hash-consistent fabricated facts can also pass: this is a second local arithmetic expression, without source authentication, authenticated completeness, independent external assurance or production accounting adoption.
+
+## repayment-recovery-journeys (SIMULATED)
+
+`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
+existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
+advisory CLEAR and a separate explicit close. N4-sim records human default at the
+adopted eligibility day, bounded recovery, write-off at default day plus the adopted
+90-day delay (one-day-early refusal), and late recovery. Independent integer/Fraction
+oracles check allocations, carry, residual claim and the interest stop day. Reserve
+absorption is zero with `NOT_BOUND`; F04 stays DEFAULTED/NOTED after default.
+
+Pins: `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`.
+Both file-workspace restarts preserve recorded posting receipts, N3's linked F04
+receipt, original journals and both digests. Explicit bounded duplicate and conflicting
+identity probes produce no second economic effect; older no-retry assertions remain.
+Both verify V3 manifests, read-only workspace audits and complete facts chains with
+page limit 3, plus truncation/tamper refusal using existing offline verifiers.
+N4's `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT` uses ScenarioReplaySource and the
+existing recovery distribution helper. The disposable settlement book is closed before
+the ordinary server reopens immutable `READ_ONLY_FIXTURE` inputs for audit/export.
+That cut describes the reopened fixture context; it does not attest persistence of the
+disposable settlement book or authenticated recovery cash. `funds_executed`,
+`integrated` and `qualification_claimed` remain false. COA payment postings and
+allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
 
 ### Recovery posting desk (SIMULATED)
 
 `#desk-recovery` consumes the existing `/api/overlay` recovery block for the
-selected DEFAULTED case. It displays server source references, quote references,
+selected DEFAULTED case, including disposable books that cannot produce a
+portfolio snapshot. The overlay must match the current F04 state and any
+validated portfolio cut. It displays server source references, quote references,
 available and quoted amounts, waterfall steps, default and write-off eligibility
 days, loss and residual claim values, and recorded allocations / waterfall traces.
 `writeoff_sim_day` is the eligibility day; completed write-offs are identified by
 recorded WRITEOFF entries. Before a trace exists only server quote steps are
-shown. Null values stay unavailable. Missing, malformed, stale-cut or NOT_BOUND
-recovery data clears drafts and disables posting. Reserve accounting remains
+shown. Null values stay unavailable. A case marked `DEFAULT_DAY_UNKNOWN` must
+have an empty quote list. Missing, malformed, stale-cut or NOT_BOUND recovery
+data clears drafts and disables posting. Reserve accounting remains
 `NOT_BOUND`, `reserve_step_version: UNBUILT_V1`.
 
 The organizer sends existing `post_recovery` and `post_writeoff` command shapes
@@ -684,9 +750,11 @@ POST. Lost or invalid responses preserve UNKNOWN and block all writes across
 reload. The existing result button looks up `/api/overlay?operation_id=...` and
 validates its smaller receipt core independently of the POST envelope, including
 operation, advance, logical day, entry kind and normalized command (approvals,
-source, quote, decline reason). Refresh cannot clear pending operations. Absent,
-malformed, mismatched and old-instance receipts remain UNKNOWN; no automatic
-resubmission occurs. Existing explicit restart acknowledgement remains available.
+source, quote, decline reason). Once a matching receipt clears the pending
+operation, the confirmed posting stays visible even if the follow-up state
+refresh fails. Refresh alone cannot clear pending operations. Absent, malformed,
+mismatched and old-instance receipts remain UNKNOWN without automatic
+resubmission. Existing explicit restart acknowledgement remains available.
 Auditor access is read-only; observer access, including a pending reload and
 result lookup, sends no protected requests.
 
@@ -770,7 +838,7 @@ read-only inputs. No workspace import is provided.
 
 `python3 scripts/sim_journeys.py --journey N5-sim --check` checks the deterministic
 `tests/golden/journey_n5_sim.json` pin; the full `--check` includes it in the existing
-nine-stage ladder's `integrated-journeys` stage (seven Capital-local journeys).
+nine-stage ladder's `integrated-journeys` stage (nine Capital-local journeys).
 Two separate `ScenarioReplaySource` / `PinnedFsmProducer` / loopback server books
 exercise slice recourse before advance recovery and the reverse. Existing HTTP
 commands open slices, record refund-driven impairment, default the synthetic

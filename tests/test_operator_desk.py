@@ -55,7 +55,7 @@ class OperatorDeskStaticTests(unittest.TestCase):
         block = desk_block()
         for needle in ('/api/overlay/commands', "op:'advance_day'", "'/api/overlay'", '/api/export/manifest',
                        '/api/preview/', '/api/underwrite/', 'close_ready', 'proposals',
-                       'permissionReason', 'aria-disabled', '/api/risk/covenants', 'covenant.reasons',
+                       'permissionReason', 'aria-disabled', '/api/portfolio/snapshot?instance_id=', 'covenant.reasons',
                        "covenant.status!=='CLEAR'", 'WATCH', 'BREACH'):
             self.assertTrue(needle in block, needle)
         self.assertIn("navigator.locks.request('kix-capital-writer'", APP_JS)
@@ -91,7 +91,7 @@ class OperatorDeskStaticTests(unittest.TestCase):
         block = desk_block()
         for needle in ("deskPostRecovery('post_recovery')", "deskPostRecovery('post_writeoff')",
                        'source_ref:{...quote.source_ref}', 'quote_ref:quote.quote_ref',
-                       'at_sim_day:deskData.overlay.sim_day', 'approvals', 'setoff_declined_reason',
+                       'at_sim_day:deskData.recoveryOverlay.sim_day', 'approvals', 'setoff_declined_reason',
                        'RECOVERY_DRAFT_CHANGED', 'validateRecoveryReceipt(op,original,false)',
                        'sameRecoveryValue(entry.command,command)', 'reserve_step_version',
                        "e.entry_kind==='WRITEOFF'", 'overlay.overlay_state_digest'):

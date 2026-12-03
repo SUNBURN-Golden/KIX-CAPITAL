@@ -103,6 +103,7 @@ for (const width of [1280, 375]) test(`recovery, explicit write-off, then late r
     await open(page);
     const original = await manifest(request);
     let view = await overlay(request);
+    await expect(page.locator('#desk-cash-status')).toContainText('IMMUTABLE_FIXTURES_REQUIRED');
     await compareFacts(page, view);
     await expect(page.locator('#desk-recovery-status')).toContainText('reserve_binding=NOT_BOUND');
     await expect(page.locator('#desk-recovery-source')).toHaveValue('');
@@ -124,14 +125,19 @@ for (const width of [1280, 375]) test(`recovery, explicit write-off, then late r
     await expect(page.locator('#desk-recovery-entries')).toContainText(JSON.stringify(first.body.entry.allocation, null, 2).split('\n')[1].trim());
     await expect(page.locator('#desk-recovery-amount')).toHaveValue('');
     await expect(page.locator('#desk-recovery-approval-a')).not.toBeChecked();
-    await page.locator('#desk-days').fill('90');
-    await page.locator('#desk-advance').click();
-    await expect(page.locator('#desk-clock')).toContainText('sim_day 100');
+    // Move the disposable book to its write-off date using the existing clock command.
+    await expect(page.locator('#desk-advance')).toBeDisabled();
+    const tick = await raw(request, {op: 'advance_day', operation_id: 'setup-writeoff-day', from_sim_day: view.sim_day, to_sim_day: 100, reason: 'SIMULATED test setup'});
+    expect(tick.ok()).toBe(true);
+    view = await overlay(request);
+    expect(recoveryRow(view).writeoff_eligible).toBe(true);
+    await page.locator('#desk-refresh').click();
     await expect(page.locator('#desk-refresh')).toBeEnabled();
+    await compareFacts(page, view);
     await page.locator('#desk-recovery-decline').fill('SIMULATED_DECLINED');
     const wo = await submit(page, 'post_writeoff');
     expect(wo.status).toBe(200);
-    expect(seen.posts[2]).toEqual({instance_id: view.instance_id, operation_id: wo.body.operation_id, op: 'post_writeoff', advance_ref: 'sim-recovery', at_sim_day: 100, approvals: [], setoff_declined_reason: 'SIMULATED_DECLINED'});
+    expect(seen.posts[1]).toEqual({instance_id: view.instance_id, operation_id: wo.body.operation_id, op: 'post_writeoff', advance_ref: 'sim-recovery', at_sim_day: 100, approvals: [], setoff_declined_reason: 'SIMULATED_DECLINED'});
     await expect(page.locator('#desk-recovery-facts')).toContainText('recorded WRITEOFFtrue');
     await expect(page.locator('#desk-recovery-entries')).toContainText('"waterfall_trace"');
     await expect(page.locator('#desk-recovery-entries')).toContainText('UNBUILT_V1');
@@ -155,6 +161,7 @@ for (const width of [1280, 375]) test(`recovery, explicit write-off, then late r
     fs.mkdirSync(path.join(root, 'test-results/recovery-posting-desk'), {recursive: true});
     await page.screenshot({path: path.join(root, `test-results/recovery-posting-desk/lifecycle-${width}.png`), fullPage: true});
     expect(seen.errors).toEqual([]);
+    expect(seen.posts.map(body => body.op)).toEqual(['post_recovery', 'post_writeoff', 'post_recovery']);
   });
 });
 
@@ -263,6 +270,37 @@ for (const op of ['post_recovery', 'post_writeoff']) for (const delivered of [fa
   });
 });
 
+test('a confirmed recovery stays visible when the follow-up state request fails', async ({page, request}) => {
+  await withServer('normal', async () => {
+    const seen = watch(page);
+    await open(page);
+    await fillRecovery(page, await overlay(request));
+    await page.locator('#desk-recovery-approval-a').check();
+    await page.route('**/api/overlay/commands', async route => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort();
+    });
+    await page.locator('#desk-recovery-post').click();
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    await expect(page.locator('#recover')).toBeEnabled();
+    const original = JSON.parse(await pending(page));
+
+    await page.route('**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}), {times: 1});
+    const lookup = page.waitForResponse(response => response.url() === `${base}/api/overlay?operation_id=${original.operation_id}`);
+    const refresh = page.waitForResponse(response => response.url() === `${base}/api/state`);
+    await page.locator('#recover').click();
+    expect((await (await lookup).json()).operation.operation_id).toBe(original.operation_id);
+    expect((await refresh).status()).toBe(503);
+    await expect(page.locator('#notice')).toHaveText('SIMULATED · 원 오버레이 요청이 서버에 반영되어 있습니다. 현재 상태를 조회하지 못했습니다.');
+    await expect(page.locator('#recovery')).toBeHidden();
+    await expect(page.locator('#desk-recovery-post')).toBeEnabled();
+    expect(await pending(page)).toBeNull();
+    expect(seen.posts).toEqual([original]);
+    expect((await overlay(request)).recovery.entries.map(entry => entry.entry_id)).toEqual([original.operation_id]);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
 test('auditor reads recovery data; observer initial, switch and pending reload send no protected requests', async ({page, request}) => {
   await withServer('eligible', async () => {
     const seen = watch(page);
@@ -315,7 +353,7 @@ for (const scenario of ['unavailable', 'unanchored', 'no-sources']) test(`${scen
 test('missing, malformed and incompatible recovery snapshots clear drafted source, amount and labels', async ({page}) => {
   await withServer('normal', async () => {
     await open(page);
-    for (const change of ['missing', 'malformed', 'incompatible', 'malformed-entry']) {
+    for (const change of ['missing', 'malformed', 'incompatible', 'malformed-entry', 'unanchored-with-quotes']) {
       await page.unroute('**/api/overlay');
       await page.locator('#desk-refresh').click();
       await expect(page.locator('#desk-refresh')).toBeEnabled();
@@ -328,12 +366,14 @@ test('missing, malformed and incompatible recovery snapshots clear drafted sourc
         if (change === 'malformed') body.recovery.advances[0].claim_krw = null;
         if (change === 'incompatible') body.recovery.advances[0].quotes[0].state_digest = 'old-cut';
         if (change === 'malformed-entry') body.recovery.entries = [null];
+        if (change === 'unanchored-with-quotes') Object.assign(recoveryRow(body), {default_day_status: 'DEFAULT_DAY_UNKNOWN', quotes: [null]});
         await route.fulfill({response, json: body});
       });
       await page.locator('#desk-refresh').click();
       await expect(page.locator('#desk-refresh')).toBeEnabled();
       await expect(page.locator('#desk-recovery-status')).toContainText('unavailable or incompatible');
       await expect(page.locator('#desk-recovery-controls')).toBeHidden();
+      await expect(page.locator('#desk-recovery-quotes tr')).toHaveCount(0);
       await expect(page.locator('#desk-recovery-source option')).toHaveCount(0);
       await expect(page.locator('#desk-recovery-amount')).toHaveValue('');
       await expect(page.locator('#desk-recovery-approval-a')).not.toBeChecked();
