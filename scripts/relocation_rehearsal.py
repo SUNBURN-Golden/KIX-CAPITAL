@@ -31,7 +31,7 @@ from scripts import build_release, smoke_release as release
 from scripts.seed_overlay_slices import APPROVALS
 from capital import overlay
 from capital.audit import CHECK_ORDER, audit_workspace_bytes
-from capital.keyset import DEV_KEYSET_NAME, load_dev_keyset
+from capital.keyset import DEV_KEYSET_ALG, DEV_KEYSET_NAME, load_dev_keyset
 from capital.store import FILE_NAME, LOCK_NAME, canonical_bytes
 from capital.verify import verify_manifest
 
@@ -153,6 +153,10 @@ def evidence(server, pyz, state, bodies, keyset):
     manifest = release._json(port, 'GET', '/api/export/manifest')
     verified = verify_manifest(manifest, keyset=keyset)
     require(verified['ok'], 'MANIFEST_INVALID')
+    expected_signature = ((DEV_KEYSET_ALG, 'VERIFIED_DEV_ONLY_INTEGRITY') if keyset is not None
+                          else ('UNSIGNED', 'NOT_BOUND'))
+    require((manifest['signature']['alg'], verified['signature']) == expected_signature,
+            'MANIFEST_SIGNATURE_MODE_MISMATCH')
     require(manifest['status'] == 'COMPLETE', 'MANIFEST_INCOMPLETE')
     sections = {name: section['body'] for name, section in manifest['sections'].items()}
     recon = release._json(port, 'GET', '/api/reconciliation')
@@ -302,8 +306,8 @@ def insecure_keyset(pyz, root, cwd, env):
     path = directory / DEV_KEYSET_NAME
     before = path.read_bytes()
     path.chmod(0o644)
-    result = subprocess.run([sys.executable, '-B', os.fspath(pyz), '--workspace', os.fspath(directory),
-                             '--port', '0', '--dev-keyset'], cwd=cwd, env=env,
+    command = release._zipapp_command(pyz, '--workspace', os.fspath(directory), '--port', '0', '--dev-keyset')
+    result = subprocess.run(command, cwd=cwd, env=env,
                             capture_output=True, timeout=30, check=False)
     require(result.returncode == 2 and b'SIGNATURE_KEYSET_MODE' in result.stderr,
             'INSECURE_KEYSET_ACCEPTED')
@@ -389,7 +393,8 @@ def run_case(pyz, case, root):
     result = dict(case=case, status='PASSED', checks=dict(
         writer_stopped_before_capture=True, capture_audit='MATCHED', final_audit='MATCHED',
         actual_directory_move=True, old_path_absent=True, unrelated_cwd=True,
-        pythonpath_removed=True, explicit_runtime_inputs_only=True,
+        pythonpath_removed=True, interpreter_isolated=True, site_initialization_disabled=True,
+        explicit_runtime_inputs_only=True,
         bundled_policy_provenance='MATCHED', stable_business_evidence='MATCHED',
         replay_economic_effects='UNCHANGED', source_capture_unchanged=True, children_reaped=True,
         keyset_mode='0600' if signed else 'NOT_STAGED', insecure_keyset=keyset_check),

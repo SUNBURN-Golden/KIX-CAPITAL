@@ -85,6 +85,11 @@ def _child_env() -> dict[str, str]:
     return env
 
 
+def _zipapp_command(pyz: Path, *args: str) -> list[str]:
+    # Isolated mode still runs site unless explicitly disabled.
+    return [sys.executable, '-I', '-S', '-B', os.fspath(pyz), *args]
+
+
 def _drain(stream, sink) -> None:
     try:
         for line in stream:
@@ -94,7 +99,7 @@ def _drain(stream, sink) -> None:
 
 
 def _start(pyz: Path, workdir: Path, cwd: Path, env: dict[str, str], *, dev_keyset=False) -> _Server:
-    command = [sys.executable, '-B', os.fspath(pyz), '--port', '0', '--workspace', os.fspath(workdir)]
+    command = _zipapp_command(pyz, '--port', '0', '--workspace', os.fspath(workdir))
     if dev_keyset:
         command.append('--dev-keyset')
     proc = subprocess.Popen(
@@ -277,7 +282,7 @@ def smoke(pyz, workdir) -> list[str]:
         cwd = Path(cwd_name)
         try:
             version_proc = subprocess.run(
-                [sys.executable, '-B', os.fspath(pyz), '--version'],
+                _zipapp_command(pyz, '--version'),
                 cwd=cwd,
                 env=env,
                 capture_output=True,

@@ -58,15 +58,18 @@ class RelocationTests(unittest.TestCase):
         with patch.object(rehearsal.release, '_start', side_effect=observed_start), \
              patch.object(rehearsal, 'evidence', side_effect=observed_evidence), \
              patch.object(rehearsal, 'audit', side_effect=observed_audit), \
+             patch.object(rehearsal.subprocess, 'run', wraps=subprocess.run) as run, \
              patch.dict(os.environ, {'PYTHONPATH': '/SIMULATED-checkout-must-not-be-used'}):
             cls.report = rehearsal.rehearse()
+        cls.permission_probes = [call for call in run.call_args_list if '--dev-keyset' in call.args[0]]
 
     def test_both_modes_complete_independently(self):
         self.assertEqual([c['case'] for c in self.report['cases']], list(rehearsal.CASES))
         for case in self.report['cases']:
             self.assertEqual(case['status'], 'PASSED', case)
             for key in ('writer_stopped_before_capture', 'actual_directory_move', 'old_path_absent',
-                        'source_capture_unchanged', 'children_reaped', 'explicit_runtime_inputs_only'):
+                        'source_capture_unchanged', 'children_reaped', 'explicit_runtime_inputs_only',
+                        'interpreter_isolated', 'site_initialization_disabled'):
                 self.assertIs(case['checks'][key], True)
             self.assertEqual(case['checks']['capture_audit'], 'MATCHED')
             self.assertEqual(case['checks']['final_audit'], 'MATCHED')
@@ -103,9 +106,12 @@ class RelocationTests(unittest.TestCase):
             self.assertFalse(pyz.exists())
         self.assertTrue(all(server.proc.poll() is not None for server in self.servers))
         self.assertTrue(all(not thread.is_alive() for server in self.servers for thread in server.threads))
-        self.assertTrue(all(server.proc.args[1] == '-B' for server in self.servers))
-        self.assertTrue(all(('--dev-keyset' in server.proc.args) == start[4]
-                            for server, start in zip(self.servers, self.starts)))
+        for server, (pyz, _, _, _, signed, _) in zip(self.servers, self.starts):
+            self.assertEqual(server.proc.args[:5], [sys.executable, '-I', '-S', '-B', str(pyz)])
+            self.assertEqual('--dev-keyset' in server.proc.args, signed)
+        probe, = self.permission_probes
+        self.assertEqual(probe.args[0][:4], [sys.executable, '-I', '-S', '-B'])
+        self.assertNotIn('PYTHONPATH', probe.kwargs['env'])
 
     def test_old_sessions_fenced_and_first_results_retained(self):
         for case in self.report['cases']:
@@ -200,6 +206,19 @@ class RelocationTests(unittest.TestCase):
 
 
 class CliAndFailureTests(unittest.TestCase):
+    def test_dev_keyset_cli_fails_if_runtime_exports_unsigned_manifest(self):
+        start = rehearsal.release._start
+
+        def start_unsigned(pyz, workspace, cwd, env, *, dev_keyset):
+            return start(pyz, workspace, cwd, env)
+
+        with patch.object(rehearsal.release, '_start', side_effect=start_unsigned), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(rehearsal.main(['--case', 'dev-keyset']), 1)
+        self.assertEqual(json.loads(output.getvalue())['cases'], [{
+            'case': 'dev-keyset', 'status': 'FAILED', 'failure_code': 'MANIFEST_SIGNATURE_MODE_MISMATCH',
+        }])
+
     def test_cli_runs_selected_cases_from_unrelated_cwd(self):
         with tempfile.TemporaryDirectory() as cwd:
             for case in rehearsal.CASES:
