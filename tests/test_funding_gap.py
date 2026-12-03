@@ -325,6 +325,24 @@ class FundingGapTests(unittest.TestCase):
         self.assert_unavailable(funding_gap.report_workspace(self.workspace, self.schedule_path),
                                 'INVALID_INPUT', 'UNEXPECTED_OR_MISSING_FIELDS')
 
+    def test_unresolved_source_still_validates_release_schedule(self):
+        source = {**vectors.source('CLAIM', 'sim-missing', amount=1), 'budget_krw': 1}
+        release, = source['releases']
+        cases = (
+            ([{**source, 'releases': [{**release, 'amount_krw': 2}]}], 'RELEASES_EXCEED_SOURCE_BUDGET'),
+            ([{**source, 'releases': [release, {**release, 'base_available_sim_day': 61}]}],
+             'CONFLICTING_RELEASE'),
+            ([source, {**source, 'releases': [{**release, 'release_id': 'second'}]}],
+             'RELEASES_EXCEED_SOURCE_BUDGET'),
+            ([{**source, 'releases': [{**release, 'release_offset_krw': 1}]}],
+             'RELEASE_PORTION_EXCEEDS_SOURCE_BUDGET'),
+        )
+        for sources, reason in cases:
+            with self.subTest(reason=reason):
+                self.assert_unavailable(self.report(sources=sources), 'INVALID_INPUT', reason)
+        self.assert_unavailable(self.report(sources=[{**source, 'releases': [release, release]}, source]),
+                                'UNEVALUATED', 'CLAIM_ALIAS_UNRESOLVED')
+
     def test_local_regular_schedule_size_and_strict_decoding(self):
         self.write()
         raw = self.schedule_path.read_bytes()
@@ -418,6 +436,24 @@ class FundingGapTests(unittest.TestCase):
                 self.assert_unavailable(report, 'UNEVALUATED', reason)
                 self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
 
+    def test_audited_coupled_repayment_requires_its_overlay_posting(self):
+        service = vectors.book()
+        vectors.draw(service)
+        tick(service, 0, 17)
+        payment = overlay_action(service, 'post_repayment', 'partial-pay', amount_krw=333)
+        self.assertEqual(payment['allocation']['interest_krw'], 32)
+        envelope = vectors.document(service)
+        repay_key = payment['f04']['operation_id']
+        repayment, = [row for row in envelope['payload']['journal'] if row['idempotency_key'] == repay_key]
+        self.assertEqual(repayment['body']['amount'], 301)
+        entries = [row for row in envelope['overlay']['journal'] if row['kind'] != overlay.KIND_REPAYMENT]
+        altered = {**envelope, 'overlay': overlay.build_section(entries)}
+
+        report = self.report(altered)
+        self.assertTrue(report['audit']['ok'], report['audit'])
+        self.assert_unavailable(report, 'UNEVALUATED', 'COUPLED_REPAYMENT_POSTING_MISSING')
+        self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
+
     def test_unselected_closed_advance_needs_verified_accrual_and_payment_to_release_source(self):
         service = vectors.book()
         vectors.draw(service)
@@ -469,7 +505,7 @@ class FundingGapTests(unittest.TestCase):
         service = vectors.book()
         vectors.draw(service)
         tick(service, 0, 17)
-        command(service, 'repay', 'principal-only', amount=301, sequence=1)
+        command(service, 'repay', 'rp-principal-only', amount=301, sequence=1)
         tick(service, 17, 31)
         envelope = vectors.document(service)
         report = self.report(envelope)

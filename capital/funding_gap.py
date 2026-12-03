@@ -24,6 +24,7 @@ GAP_ITEMS = (
 )
 DUE_KINDS = (forecast.LEG_PRINCIPAL, forecast.LEG_INTEREST)
 LABEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', re.ASCII)
+COUPLED_REPAYMENT_ID = re.compile(r'rp-[0-9a-f]{32}')
 BOUND_FIELDS = (
     'advances_min', 'advances_max', 'sources_min', 'sources_max', 'raw_event_rows_max',
     'horizon_days_default', 'horizon_days_min', 'horizon_days_max',
@@ -437,15 +438,28 @@ def _not_bound(report, row, reason):
         'reference', 'source_key', 'advance_id', 'obligation_id', 'lot_id', 'reason') if key in row})
 
 
-def _verify_release_portions(rows, budget):
+def _merge_releases(releases, rows):
+    for row in rows:
+        if releases.setdefault(row['release_id'], row) != row:
+            raise InvalidInput('CONFLICTING_RELEASE')
+
+
+def _scheduled_release_amount(rows, budget):
+    scheduled = sum(row['amount_krw'] for row in rows)
+    if scheduled > budget:
+        raise InvalidInput('RELEASES_EXCEED_SOURCE_BUDGET')
+    if any(row.get('release_offset_krw', 0) + row['amount_krw'] > budget for row in rows):
+        raise InvalidInput('RELEASE_PORTION_EXCEEDS_SOURCE_BUDGET')
+    return scheduled
+
+
+def _verify_release_portions(rows):
     portions = []
     for row in rows:
         start = row.get('release_offset_krw')
         if start is None:
             continue
         stop = start + row['amount_krw']
-        if stop > budget:
-            raise InvalidInput('RELEASE_PORTION_EXCEEDS_SOURCE_BUDGET')
         if stop > start:
             portions.append((start, stop))
     portions.sort()
@@ -482,40 +496,44 @@ class SettlementSources:
         return self.evidence[key]
 
     def collect(self, schedule, report):
-        groups = {}
+        submissions = {}
         for spec in schedule['sources']:
-            reference = spec['reference']
+            ref = spec['reference']['kind'], spec['reference']['id']
+            identity = {field: spec[field] for field in ('basis', 'budget_krw', 'delay_days')}
+            terms, releases = submissions.setdefault(ref, (identity, {}))
+            if terms != identity:
+                raise InvalidInput('CONFLICTING_SOURCE_BUDGET_DELAY_OR_BASIS')
+            _merge_releases(releases, (
+                {**row, 'available_sim_day': row['base_available_sim_day'] + terms['delay_days']}
+                for row in spec['releases']))
+
+        groups = {}
+        for (kind, name), (terms, releases) in submissions.items():
+            _scheduled_release_amount(releases.values(), terms['budget_krw'])
+            reference = {'kind': kind, 'id': name}
             try:
                 entitlement = self.resolve(reference)
             except NotBound as exc:
-                row = {'reference': reference, 'basis': spec['basis']}
+                row = {'reference': reference, 'basis': terms['basis']}
                 _not_bound(report, row, str(exc))
                 report['sources'].append(row)
                 continue
             key = entitlement[0]
-            identity = {field: spec[field] for field in ('basis', 'budget_krw', 'delay_days')}
-            group = groups.setdefault(key, (identity, set(), {}, entitlement))
-            terms, refs, releases, _ = group
-            if terms != identity:
+            group_terms, refs, group_releases, _ = groups.setdefault(key, (terms, set(), {}, entitlement))
+            if group_terms != terms:
                 raise InvalidInput('CONFLICTING_SOURCE_BUDGET_DELAY_OR_BASIS')
-            refs.add((reference['kind'], reference['id']))
-            for release in spec['releases']:
-                release_id = release['release_id']
-                row = {**release, 'available_sim_day': release['base_available_sim_day'] + terms['delay_days']}
-                if releases.setdefault(release_id, row) != row:
-                    raise InvalidInput('CONFLICTING_RELEASE')
+            refs.add((kind, name))
+            _merge_releases(group_releases, releases.values())
         _integer(len(groups), self.bounds['sources_min'], self.bounds['sources_max'], 'UNIQUE_SOURCE_LIMIT')
         for key, (terms, refs, releases, entitlement) in sorted(groups.items()):
             rows = sorted(releases.values(), key=lambda row: (row['available_sim_day'], row['release_id']))
-            scheduled = sum(row['amount_krw'] for row in rows)
             budget = terms['budget_krw']
-            if scheduled > budget:
-                raise InvalidInput('RELEASES_EXCEED_SOURCE_BUDGET')
+            scheduled = _scheduled_release_amount(rows, budget)
             row = {'source_key': self.describe_key(key), **terms,
                    'references': [{'kind': kind, 'id': ref} for kind, ref in sorted(refs)],
                    'releases': rows, 'status': 'BOUND'}
             try:
-                _verify_release_portions(rows, budget)
+                _verify_release_portions(rows)
                 if terms['basis'] != 'PROSPECTIVE_PRE_SETOFF_ALLOCATION':
                     raise NotBound('PRE_SETOFF_ALLOCATION_UNVERIFIED')
                 evidence = self.verified(entitlement)
@@ -626,6 +644,10 @@ def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
     history = capture.interest_history[ref]
     linked = {entry['payload']['f04_operation_id']: entry for entry in history
               if entry['kind'] == overlay.KIND_REPAYMENT and entry['payload']['f04_operation_id'] is not None}
+    # The coupled F04 ID shape requires the overlay posting to verify allocation.
+    if any(COUPLED_REPAYMENT_ID.fullmatch(row['idempotency_key']) and row['idempotency_key'] not in linked
+           for _, _, row in repayments):
+        raise NotBound('COUPLED_REPAYMENT_POSTING_MISSING')
     moves = iter(repayments)
     previous, following = None, next(moves, None)
     for entry in history:
