@@ -10,9 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from capital import __version__
+from capital import agent_brief
 from capital.limits import MAX_REQUEST_BYTES
 from capital.auth import (
-    AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_WITHDRAW,
+    AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_QUERY_CASE, AGENT_WITHDRAW,
     COMMAND_SUBMIT, DEFAULT_ROLE, OVERLAY_COMMAND, PROVENANCE, ROLES, Principal,
     SESSION_BIND, LocalRoleAuthorizer, path_matches, permission_catalog, require, route_permission,
 )
@@ -64,6 +65,7 @@ POST_DISPATCH = (
     ('/api/overlay/commands', OVERLAY_COMMAND),
     ('/api/agent/query_grant', AGENT_QUERY),
     ('/api/agent/query_subject', AGENT_QUERY_SUBJECT),
+    ('/api/agent/query_case', AGENT_QUERY_CASE),
     ('/api/agent/propose_action', AGENT_PROPOSE),
     ('/api/agent/withdraw_proposal', AGENT_WITHDRAW),
     ('/api/agent/propose_grant_change', AGENT_PROPOSE_CHANGE),
@@ -203,7 +205,7 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
             self._pending_reply = (status, data, content_type)
 
-        def _send_reply(self, status, data, content_type):
+        def _send_reply(self, status, data, content_type='application/json; charset=utf-8'):
             self.send_response(status)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
@@ -447,6 +449,8 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             self.connection.settimeout(3)
             try:
                 raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ApiError('INVALID_JSON')
                 return json.loads(raw, object_pairs_hook=strict_object,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
             except (ValueError, UnicodeDecodeError, TimeoutError, RecursionError):
@@ -527,7 +531,37 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             finally:
                 self._observe(started, path, status, code, operation_id)
 
+        def _post_agent_case(self):
+            self.close_connection = True
+            try:
+                self.boundary(mutate=True)
+                principal = self.principal()
+                require(authorizer, principal, AGENT_QUERY_CASE)
+                if self.path != '/api/agent/query_case':
+                    raise agent_brief.Unavailable()
+                body = self.read_json()
+                agent_brief.validate_request(body)
+            except Exception:
+                return self._send_reply(200, agent_brief.canonical(service.agent_brief_policy.denial()))
+
+            # Bypass the metrics path and release the serialized brief while
+            # the same lock still excludes revocation and period changes.
+            with service.lock:
+                try:
+                    result = service.agent_query_case(body, role=principal.role)
+                    data = agent_brief.canonical(result)
+                except Exception:
+                    data = agent_brief.canonical(service.agent_brief_policy.denial())
+                self._send_reply(200, data)
+
         def do_POST(self):
+            # Recognize the local tool before the shared boundary/observability path.
+            try:
+                case_route = self.request_route().path == '/api/agent/query_case'
+            except ApiError:
+                case_route = False
+            if case_route:
+                return self._post_agent_case()
             started = time.perf_counter()
             status = 500
             code = None
