@@ -693,6 +693,31 @@ Exactness: JSON parser callbacks reject decimal/exponent and non-finite tokens b
 
 Reports carry input-byte SHA256, pack/manifest content digests, every verified section digest, fixture digest, scope/bounds and ordered `{id,status,detail}` results (`MATCHED`, `MISMATCH`, `NOT_CHECKED`). Totals appear only when all required checks pass. They are `SIMULATED`, `LOCAL_ONLY`, `SYNTHETIC_UNADOPTED`, with `funds_executed:false`; stage7 and external assurance stay `NOT_BOUND`. A rehashed balanced but incorrect projection, duplicate source event or broken claim total can pass hash verification and fail these SQL checks. Hash-consistent fabricated facts can also pass: this is a second local arithmetic expression, without source authentication, authenticated completeness, independent external assurance or production accounting adoption.
 
+## repayment-recovery-journeys (SIMULATED)
+
+`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
+existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
+advisory CLEAR and a separate explicit close. N4-sim records human default at the
+adopted eligibility day, bounded recovery, write-off at default day plus the adopted
+90-day delay (one-day-early refusal), and late recovery. Independent integer/Fraction
+oracles check allocations, carry, residual claim and the interest stop day. Reserve
+absorption is zero with `NOT_BOUND`; F04 stays DEFAULTED/NOTED after default.
+
+Pins: `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`.
+Both file-workspace restarts preserve recorded posting receipts, N3's linked F04
+receipt, original journals and both digests. Explicit bounded duplicate and conflicting
+identity probes produce no second economic effect; older no-retry assertions remain.
+Both verify V3 manifests, read-only workspace audits and complete facts chains with
+page limit 3, plus truncation/tamper refusal using existing offline verifiers.
+N4's `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT` uses ScenarioReplaySource and the
+existing recovery distribution helper. The disposable settlement book is closed before
+the ordinary server reopens immutable `READ_ONLY_FIXTURE` inputs for audit/export.
+That cut describes the reopened fixture context; it does not attest persistence of the
+disposable settlement book or authenticated recovery cash. `funds_executed`,
+`integrated` and `qualification_claimed` remain false. COA payment postings and
+allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
 ### Bounded facts collector CLI
 
 `scripts/collect_facts.py` is a Python-stdlib GET client for an already-running
@@ -768,7 +793,7 @@ read-only inputs. No workspace import is provided.
 
 `python3 scripts/sim_journeys.py --journey N5-sim --check` checks the deterministic
 `tests/golden/journey_n5_sim.json` pin; the full `--check` includes it in the existing
-nine-stage ladder's `integrated-journeys` stage (seven Capital-local journeys).
+nine-stage ladder's `integrated-journeys` stage (nine Capital-local journeys).
 Two separate `ScenarioReplaySource` / `PinnedFsmProducer` / loopback server books
 exercise slice recourse before advance recovery and the reverse. Existing HTTP
 commands open slices, record refund-driven impairment, default the synthetic
