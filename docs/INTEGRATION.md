@@ -405,7 +405,7 @@ Every bound draw reads the immutable settlement view and does not call settlemen
 
 Command, recovery and session acknowledgment share the same Web Lock; pending deletion compares the current operation and instance identity so late callbacks cannot erase a newer request. Accepted receipts also validate the inner F04 case, prohibited-effect flags and replay match.
 
-Browser writes persist the pending request **before** one POST and use a Web Lock to avoid same-origin overlapping tabs. Only an identity-bound receipt clears pending. Invalid response/network loss holds UNKNOWN across reload. Storage unavailable/corrupt or Web Locks unavailable disables new writes. Server restart produces a new instance; old requests cannot affect it. A stale tab that still holds the previous instance receives `SESSION_CHANGED` on receipt lookup and keeps UNKNOWN. Explicit new-session acknowledgment discards the UI pending request but never replays it and does not claim the old outcome known. When the restarted process loaded `LOCAL_FILE_WORKSPACE`, that acknowledgment says the workspace was restored rather than calling the book empty. No automatic polling/retry.
+Browser writes persist the pending request **before** one POST and use a Web Lock to avoid same-origin overlapping tabs. An identity-bound receipt resolves UNKNOWN. Invalid responses and network loss keep the command pending across reloads. Unavailable or corrupt storage and unavailable Web Locks each disable new writes. F04 receipt lookup requires `receipt:read`; overlay lookup requires `projection:read`. A server restart creates a new instance. F04 lookup with the previous instance returns `SESSION_CHANGED` and keeps UNKNOWN. For legacy F04, clock, recovery and write-off commands, explicit new-session acknowledgment releases the browser write block and leaves the old outcome UNKNOWN. When the restarted process loaded `LOCAL_FILE_WORKSPACE`, the acknowledgment identifies the restored workspace. For `post_repayment`, the write block stays in place until explicit lookup finds a matching receipt, including after restart. The browser never polls or resends pending commands.
 
 The idempotency fingerprint is `operation_id`, `op`, `advance_id`, and `args`. It does not include `instance_id`, `role`, `role_provenance`, `asset`, or observability counters. `asset` can carry only the one accepted value, so leaving it out of the fingerprint cannot hide a conflict, and replaying a stored operation with or without it returns the stored receipt. Repeating that command on the new instance returns the stored receipt with `transport_duplicate=true`, the original inner `instance_id`, and the original role label. A different payload for the same `operation_id` is `IDEMPOTENCY_CONFLICT`. Authorization still requires the current `instance_id`.
 
@@ -878,6 +878,7 @@ this panel. close_gate is advisory and does not alter close policy or cause
 automatic close. Auditors see read-only server records; observers receive no
 repayment reads or controls, and agent tokens cannot submit payments. No new
 endpoints, money movement, payment verification or financial formulas are added.
+
 ## Offline SQL projection cross-check
 
 `python3 -m capital.sql_audit FILE` reads an evidence pack once and prints one deterministic `KIX_CAPITAL_SQL_AUDIT_V1` JSON report. Public Python entry points are `audit_bytes(raw: bytes) -> dict`, `audit_path(path) -> dict`, and `main(argv=None) -> int`. Exit codes: 0 all required checks matched; 1 unreadable, malformed, unsupported or semantically mismatched input; 2 CLI argument misuse. There are no database, key or output-file arguments. Inputs and their directories remain unchanged; the connection is always closed.
@@ -916,6 +917,51 @@ That cut describes the reopened fixture context; it does not attest persistence 
 disposable settlement book or authenticated recovery cash. `funds_executed`,
 `integrated` and `qualification_claimed` remain false. COA payment postings and
 allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
+### Recovery posting desk (SIMULATED)
+
+`#desk-recovery` consumes the existing `/api/overlay` recovery block for the
+selected DEFAULTED case, including disposable books that cannot produce a
+portfolio snapshot. The overlay must match the current F04 state and any
+validated portfolio cut. It displays server source references, quote references,
+available and quoted amounts, waterfall steps, default and write-off eligibility
+days, loss and residual claim values, and recorded allocations / waterfall traces.
+`writeoff_sim_day` is the eligibility day; completed write-offs are identified by
+recorded WRITEOFF entries. Before a trace exists only server quote steps are
+shown. Null values stay unavailable. A case marked `DEFAULT_DAY_UNKNOWN` must
+have an empty quote list. Missing, malformed, stale-cut or NOT_BOUND recovery
+data clears drafts and disables posting. Reserve accounting remains
+`NOT_BOUND`, `reserve_step_version: UNBUILT_V1`.
+
+The organizer sends existing `post_recovery` and `post_writeoff` command shapes
+through `/api/overlay/commands`; no route or permission changes. Recovery copies
+`source_ref` and `quote_ref` unchanged; write-off has no quote field. Both carry
+explicit `approvals`, including `[]`. The initially unselected `sim-approver-a`
+and `sim-approver-b` checkboxes are SIMULATED controls, identity/authentication
+NOT_BOUND, not authenticated second-person approval. A set-off decline reason
+is sent only when explicitly entered. The browser checks integer/label syntax;
+allocation, limits, waterfall order, approval thresholds and policy refusals
+remain server-owned. There is no repayment entry, acceleration control, automatic
+posting, policy change, real collection, reserve or COA posting in this panel.
+
+Drafts are scoped to instance, case, overlay digest and quote identity. Posting
+persists the entire original command under the existing writer lock before one
+POST. Lost or invalid responses preserve UNKNOWN and block all writes across
+reload. The existing result button looks up `/api/overlay?operation_id=...` and
+validates its smaller receipt core independently of the POST envelope, including
+operation, advance, logical day, entry kind and normalized command (approvals,
+source, quote, decline reason). Once a matching receipt clears the pending
+operation, the confirmed posting stays visible even if the follow-up state
+refresh fails. Refresh alone cannot clear pending operations. Absent, malformed,
+mismatched and old-instance receipts remain UNKNOWN without automatic
+resubmission. Existing explicit restart acknowledgement remains available.
+Auditor access is read-only; observer access, including a pending reload and
+result lookup, sends no protected requests.
+
+`tests/browser/support/recovery_server.py` uses stdlib `make_server`,
+`PinnedFsmProducer` and `ScenarioReplaySource` to seed isolated disposable
+SIMULATED books without adding routes. Browser coverage and actual builder
+commands/results are recorded in [VALIDATION.md](VALIDATION.md).
 
 ### Bounded facts collector CLI
 

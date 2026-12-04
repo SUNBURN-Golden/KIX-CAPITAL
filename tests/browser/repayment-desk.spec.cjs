@@ -177,17 +177,37 @@ for (const delivered of [false, true]) test(`lost repayment response, delivered=
     await page.locator('#desk-refresh').click();
     await expect(page.locator('#desk-refresh')).toBeEnabled();
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey)).toEqual(original);
+    const lookups = [];
+    page.on('request', request => {
+      const {pathname, searchParams} = new URL(request.url());
+      if (pathname.startsWith('/api/operations/') || pathname === '/api/overlay' && searchParams.has('operation_id')) lookups.push(request.url());
+    });
+    if (delivered) {
+      await page.locator('#role').selectOption('observer');
+      await expect(page.locator('#desk-forbidden')).toBeVisible();
+      await expect(page.locator('#role')).toBeEnabled();
+      await expect(page.locator('#recover')).toBeDisabled();
+      await page.locator('#recover').dispatchEvent('click');
+      await expect(page.locator('#role')).toBeEnabled();
+      expect(lookups).toEqual([]);
+      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey)).toEqual(original);
+      await page.locator('#role').selectOption('auditor');
+      await expect(page.locator('#role-status')).toContainText('auditor');
+      await expect(page.locator('#desk-payment-controls')).toBeHidden();
+    }
     await page.locator('#recover').click();
+    const lookupPath = `/api/overlay?operation_id=${original.operation_id}`;
     if (delivered) {
       await expect(page.locator('#recovery')).toBeHidden();
       await expect(page.locator('#desk-payment-receipt-note')).toContainText('entry_no=');
-      const lookup = await json(request, base, `/api/overlay?operation_id=${original.operation_id}`);
+      const lookup = await json(request, base, lookupPath);
       expect(JSON.parse(await page.locator('#desk-payment-receipt').textContent())).toEqual(lookup.operation);
     } else {
       await expect(page.locator('#notice')).toContainText('UNKNOWN');
       await expect(page.locator('#recovery')).toBeVisible();
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), pendingKey)).toEqual(original);
     }
+    expect(lookups).toEqual([base + lookupPath]);
     expect(seen.posts).toHaveLength(1);
   });
 });
@@ -265,7 +285,7 @@ test('a state refresh failure after lookup preserves the recovered repayment rec
     await expect(page.locator('#recover')).toBeEnabled();
     await page.route('**/api/state', route => route.abort('failed'));
     await page.locator('#recover').click();
-    await expect(page.locator('#notice')).toContainText('원 요청 결과를 확인했으나 현재 상태를 조회하지 못했습니다.');
+    await expect(page.locator('#notice')).toHaveText('원 상환 기록을 찾았습니다. 재전송하지 않았습니다. SIMULATED · UNVERIFIED_ASSERTED 현재 상태를 조회하지 못했습니다.');
     await expect(page.locator('#notice')).not.toContainText('UNKNOWN');
     await expect(page.locator('#recovery')).toBeHidden();
     await expect(page.locator('#desk-payment-receipt')).toContainText('sim:refresh-failure');
