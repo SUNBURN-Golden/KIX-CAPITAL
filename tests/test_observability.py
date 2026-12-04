@@ -11,7 +11,7 @@ from unittest.mock import patch
 from http.client import HTTPConnection
 from pathlib import Path
 
-from capital import margin, overlay
+from capital import margin
 from capital.auth import OP_ORDER
 from capital.export import SECTION_IDS
 from capital.observability import (
@@ -372,20 +372,20 @@ class ObservabilityHttpTests(unittest.TestCase):
                        'approver_label', *(entry['approver_label'] for entry in APPROVALS)):
             self.assertNotIn(marker, metrics)
 
-    def test_escaping_slice_fold_error_is_counted_and_preserved(self):
+    def test_generated_overlay_id_collisions_are_conflicts(self):
         self.start(producer=PinnedFsmProducer(fixtures=margin.ScenarioReplaySource()))
         service = self.server.service
         fact = fact_payload(sim_day=0, effective_sim_day=0, captured_sim_day=0)
-        self.overlay_attempt(fact_command(service, 'slice-a:terms', fact, at_sim_day=0),
-                             ('record_external_fact', 'NEW_SUCCESS'))
+        for operation_id in ('slice-a', 'obs-tick'):
+            self.overlay_attempt(fact_command(service, f'{operation_id}:terms', fact, at_sim_day=0),
+                                 ('record_external_fact', 'NEW_SUCCESS'))
+        workspace = service.storage.load()
         entries = json.dumps(service.overlay_entries)
-        expected = self.metrics()['counters']['overlay_commands']
-        with self.assertRaisesRegex(overlay.OverlayError, '^conflicting overlay_id$') as caught:
-            service.overlay_command(self.slice_registration())
-        self.assertIs(type(caught.exception), overlay.OverlayError)
-        expected['register_slice']['REFUSAL'] += 1
-        self.assertEqual(self.metrics()['counters']['overlay_commands'], expected)
-        self.assertEqual(json.dumps(service.overlay_entries), entries)
+        for body in (self.slice_registration(), self.clock_body('obs-tick', 0, 1)):
+            with self.subTest(op=body['op']):
+                self.overlay_attempt(body, (body['op'], 'CONFLICT'), status=409, error='IDEMPOTENCY_CONFLICT')
+                self.assertEqual(service.storage.load(), workspace)
+                self.assertEqual(json.dumps(service.overlay_entries), entries)
 
     def test_external_fact_replay_and_conflict_after_tick(self):
         self.start()
@@ -493,18 +493,29 @@ class ObservabilityHttpTests(unittest.TestCase):
                     service.machine.export_journal(), json.dumps(service.receipts), json.dumps(service.overlay_entries))
                 data = service.storage.path.read_bytes()
                 legacy = self.metrics()['counters']['commands']
+                real_unlink = os.unlink
 
-                def fail_save(payload, *, overlay):
+                def fail_replace(source, target):
+                    self.assertEqual(target, service.storage.path)
+                    payload = json.loads(source.read_bytes())['payload']
                     if op == 'post_repayment':
                         self.assertEqual(len(payload['journal']), len(journal) + 1)
                         self.assertEqual(payload['journal'][-1]['op'], 'repay')
                         self.assertIn(payload['journal'][-1]['idempotency_key'], payload['receipts'])
-                    raise WorkspaceError('WORKSPACE_WRITE_FAILED')
+                    raise PermissionError('SIMULATED workspace replace failure')
 
-                with patch.object(service.storage, 'save', side_effect=fail_save) as save:
+                def fail_cleanup(path):
+                    if replace.called and path == replace.call_args.args[0]:
+                        raise PermissionError('SIMULATED workspace cleanup failure')
+                    return real_unlink(path)
+
+                with (patch('capital.store.os.replace', side_effect=fail_replace) as replace,
+                      patch('capital.store.os.unlink', side_effect=fail_cleanup) as unlink):
                     self.overlay_attempt(body, (op, 'PERSISTENCE_FAILURE'), status=503, error='WORKSPACE_WRITE_FAILED')
                     self.overlay_attempt(body, (op, 'REFUSAL'), status=503, error='WORKSPACE_WRITE_FAILED')
-                save.assert_called_once()
+                replace.assert_called_once()
+                self.assertEqual(unlink.call_count, 2)
+                unlink.assert_called_with(replace.call_args.args[0])
                 self.assertEqual(service.machine.export_journal(), journal)
                 self.assertEqual(json.dumps(service.receipts), receipts)
                 self.assertEqual(json.dumps(service.overlay_entries), entries)

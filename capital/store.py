@@ -306,6 +306,7 @@ class FileWorkspace(StoragePort):
                     pass
             try:
                 os.unlink(tmp)
-            except FileNotFoundError:
+            except OSError:
+                # Cleanup is best effort. Callers need the original write failure.
                 pass
             raise WorkspaceError('WORKSPACE_WRITE_FAILED') from exc

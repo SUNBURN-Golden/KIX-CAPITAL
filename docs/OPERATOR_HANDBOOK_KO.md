@@ -202,7 +202,7 @@ CAP-02와 CAP-03의 잠정 값은 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`�
 | `uptime_seconds` | 이 프로세스의 observability 객체가 살아 있는 초. | 호스트 가동 시간, 무중단. |
 | `workspace.status`와 health의 `workspace_status` | 로컬 작업공간 상태. `ACTIVE`가 아니면 health는 `degraded`다. path는 넣지 않는다. | 파일 무결성 그 자체. 그 판단은 기존 workspace 코드가 한다. |
 
-`advance_day`에 상각 지시를 넣어도 시계 명령 한 건으로 센다. 원금이 포함된 `post_repayment`도 오버레이 명령 한 건이며, 여기서 파생된 F04 receipt는 `counters.commands`를 증가시키지 않는다. 저장 실패로 이미 degraded 상태에 들어간 작업공간에 다시 보내면 `REFUSAL`이다. 사례 ID, 금액, 토큰, 승인 라벨, 본문은 오버레이 카운터에 담지 않는다.
+`advance_day`에 상각 지시를 넣어도 시계 명령 한 건으로 센다. 원금이 포함된 `post_repayment`도 오버레이 명령 한 건이며, 여기서 파생된 F04 receipt는 `counters.commands`를 증가시키지 않는다. 생성할 오버레이 항목 ID가 이미 있으면 `409 IDEMPOTENCY_CONFLICT`로 응답하고 `CONFLICT`를 센다. 저장 중 임시 파일 삭제까지 실패하면 첫 저장 실패를 기준으로 `PERSISTENCE_FAILURE`를 센다. 이미 degraded 상태에 들어간 작업공간에 다시 보내면 `REFUSAL`이다. 사례 ID, 금액, 토큰, 승인 라벨, 본문은 오버레이 카운터에 담지 않는다.
 
 예를 들어 시계를 한 번 전진시키고 같은 요청을 재전송하면 `advance_day.NEW_SUCCESS`와 `advance_day.REPLAY`가 각각 1이다. 같은 파일 작업공간을 열어 서버를 재시작하면 모두 0이다. 새 instance ID와 로컬 토큰으로 같은 명령을 보내면 `REPLAY`만 1이 된다.
 
