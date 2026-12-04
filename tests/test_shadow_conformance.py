@@ -1,4 +1,5 @@
 """Run the local ShadowPolicyPort replacement gate and its negative controls."""
+from copy import deepcopy
 import hashlib
 import importlib.util
 import json
@@ -155,6 +156,17 @@ class ShadowVectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) args\[0\]\.obligations:.*replaced'):
             conformance.run_shadow_vectors(self.faulty('refund', replace_obligations))
 
+    def test_rejects_reordering_input_keys(self):
+        def reorder_gross(operation):
+            def refund(vector):
+                result = operation(vector)
+                vector['gross'] = vector.pop('gross')
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) args\[0\]: dictionary key order changed'):
+            conformance.run_shadow_vectors(self.faulty('refund', reorder_gross))
+
     def test_rejects_sharing_only_the_nested_cumulative_lines(self):
         def shared_lines(operation):
             lines = None
@@ -187,6 +199,24 @@ class ShadowVectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) repeated result\.cumulative\.lines: shares'):
             conformance.run_shadow_vectors(self.faulty('refund', replace_previous_lines))
 
+    def test_rejects_reusing_lines_removed_from_the_first_result(self):
+        def reuse_previous_lines(operation):
+            previous = None
+
+            def refund(vector):
+                nonlocal previous
+                result = operation(vector)
+                if previous is not None and result.get('cumulative') is not None:
+                    lines = previous['cumulative']['lines']
+                    previous['cumulative']['lines'] = deepcopy(lines)
+                    result['cumulative']['lines'] = lines
+                previous = result
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) repeated result\.cumulative\.lines: shares'):
+            conformance.run_shadow_vectors(self.faulty('refund', reuse_previous_lines))
+
     def test_rejects_sharing_a_nested_container_with_input(self):
         def share_bounds(result, vector):
             if 'registry_check' in result:
@@ -217,6 +247,17 @@ class ShadowVectorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) result\.funds_executed:'):
             conformance.run_shadow_vectors(self.corrupt_envelope('refund', promote))
+
+    def test_rejects_allocating_uc2_before_uc1(self):
+        def prioritize_refunds(result, vector):
+            if result['status'] == 'SHADOW_COMPUTED':
+                cash = vector['undistributed_cash']
+                outstanding = sum(row['outstanding'] for row in vector['obligations'])
+                result['shadow_uc2'] = min(cash, vector['refund_outstanding'])
+                result['shadow_uc1'] = min(cash - result['shadow_uc2'], outstanding)
+
+        with self.assertRaisesRegex(AssertionError, r'^partition-uc1-before-uc2 \(residual_partition\) result\.shadow_uc1: expected 100, got 80'):
+            conformance.run_shadow_vectors(self.corrupt_envelope('residual_partition', prioritize_refunds))
 
     def test_requires_each_digest_on_success_and_every_failure_status(self):
         cases = {

@@ -49,24 +49,26 @@ def _note_digest(filename):
     return _digest(json.loads(block))
 
 
-def _assert_equal(expected, actual, path):
+def _assert_equal(expected, actual, path, *, check_key_order=False):
     if type(actual) is not type(expected):
         raise AssertionError(f'{path}: expected {type(expected).__name__}, got {type(actual).__name__}')
     if isinstance(expected, dict):
         for key, value in expected.items():
             if key not in actual:
                 raise AssertionError(f'{path}.{key}: missing field')
-            _assert_equal(value, actual[key], f'{path}.{key}')
+            _assert_equal(value, actual[key], f'{path}.{key}', check_key_order=check_key_order)
         for key in actual:
             if type(key) is not str:
                 raise AssertionError(f'{path}[{key!r}]: expected a str key, got {type(key).__name__}')
             if key not in expected:
                 raise AssertionError(f'{path}.{key}: unexpected field')
+        if check_key_order and tuple(expected) != tuple(actual):
+            raise AssertionError(f'{path}: dictionary key order changed')
     elif isinstance(expected, (list, tuple)):
         if len(expected) != len(actual):
             raise AssertionError(f'{path}: expected length {len(expected)}, got {len(actual)}')
         for i, (expected_item, actual_item) in enumerate(zip(expected, actual)):
-            _assert_equal(expected_item, actual_item, f'{path}[{i}]')
+            _assert_equal(expected_item, actual_item, f'{path}[{i}]', check_key_order=check_key_order)
     elif expected != actual:
         raise AssertionError(f'{path}: expected {expected!r}, got {actual!r}')
 
@@ -84,10 +86,12 @@ def _mutable_containers(value, path):
 
 
 def _assert_detached(result, path, earlier):
-    references = {id(container): location for location, container in _mutable_containers(result, path)}
-    for identity, location in references.items():
+    references = {}
+    for location, container in _mutable_containers(result, path):
+        identity = id(container)
         if identity in earlier:
-            raise AssertionError(f'{location}: shares a mutable container with {earlier[identity]}')
+            raise AssertionError(f'{location}: shares a mutable container with {earlier[identity][0]}')
+        references[identity] = (location, container)
     return references
 
 
@@ -106,7 +110,7 @@ def _call(method, args, error):
             raise AssertionError('exception: expected ShadowInconsistent')
         return result
     finally:
-        _assert_equal(snapshot, args, 'args')
+        _assert_equal(snapshot, args, 'args', check_key_order=True)
         for path, container in _mutable_containers(args, 'args'):
             if container is not containers[path]:
                 raise AssertionError(f'{path}: mutable container was replaced')
@@ -165,14 +169,15 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
         _assert_envelope(expected, first)
     else:
         _assert_equal(expected, first, 'result')
-    inputs = {id(container): path for path, container in _mutable_containers(args, 'args')}
-    _assert_detached(first, 'result', inputs)
+    inputs = {id(container): (path, container) for path, container in _mutable_containers(args, 'args')}
+    # Keep the original containers alive even if the repeat rewires the first result.
+    original_first = _assert_detached(first, 'result', inputs)
     snapshot = copy.deepcopy(first)
     second = _call(operation, args, None)
     _assert_equal(snapshot, first, 'first result after repeat')
     _assert_equal(snapshot, second, 'repeated result')
-    first_paths = _assert_detached(first, 'first result after repeat', inputs)
-    _assert_detached(second, 'repeated result', {**inputs, **first_paths})
+    live_first = _assert_detached(first, 'first result after repeat', inputs)
+    _assert_detached(second, 'repeated result', {**inputs, **original_first, **live_first})
 
 
 def run_shadow_vectors(factory: Callable[[str], ShadowPolicyPort]) -> tuple[str, ...]:

@@ -493,6 +493,16 @@
       "pg_adjustment_outstanding": 25,
       "obligations": [{"face": 150, "distributed": 50, "cancelled_unpaid": 0, "outstanding": 100}]
     },
+    "partition-uc1-before-uc2": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 160,
+      "undistributed_cash": 110,
+      "refund_outstanding": 30,
+      "reclassified": true,
+      "pg_adjustment_outstanding": 25,
+      "obligations": [{"face": 150, "distributed": 50, "cancelled_unpaid": 0, "outstanding": 100}]
+    },
     "partition-uc4-overpayment": {
       "vector_id": "sim-partition",
       "input_source": "READ_ONLY_FIXTURE",
@@ -1234,6 +1244,18 @@
       "shadow_uc3": 20,
       "shadow_uc4": 0
     },
+    "partition-uc1-before-uc2": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "shadow_uc1": 100,
+      "shadow_uc2": 10,
+      "shadow_uc3": 0,
+      "shadow_uc4": 0
+    },
     "partition-uc4-overpayment": {
       "status": "SHADOW_COMPUTED",
       "detail": null,
@@ -1452,6 +1474,13 @@
       "method": "residual_partition",
       "args": ["partition-uc1-uc2-uc3"],
       "expected": "partition-uc1-uc2-uc3"
+    },
+    {
+      "id": "partition-uc1-before-uc2",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-uc1-before-uc2"],
+      "expected": "partition-uc1-before-uc2"
     },
     {
       "id": "partition-uc4-overpayment",

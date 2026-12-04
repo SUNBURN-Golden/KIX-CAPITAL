@@ -17,6 +17,30 @@ DEV_ONLY `--dev-keyset`은 로컬 shared-HMAC 다중 kid·명시적 retirement �
 `KEY_RETIRED`는 제공된 keyset snapshot 기준이며 운영 폐기 정책이 아닙니다.
 CAP-15 stage7 인증 export, external key, authentication은 계속 NOT_BOUND입니다.
 
+## workspace-relocation-rehearsal
+
+`scripts/relocation_rehearsal.py` / `tests/test_relocation_rehearsal.py`는 임시 zipapp과
+합성 workspace를 만들고 writer 종료 후 감사한 바이트를 별도 보존한다. 실제 디렉터리를
+다른 runtime root로 이동하며 이전 경로 부재를 검증한다. 체크아웃과 무관한 cwd에서
+`PYTHONPATH` 없이 zipapp을 실행하고 번들 정책 출처를 검증한다. 라이브 workspace
+인수는 없으며 rehearsal 쓰기는 모두 자동 삭제되는 임시 디렉터리 안에 한정한다.
+
+상환 원금 1000을 포함한 메모, default anchor/write-off, 별도 claim의 slice 등록/open
+이력을 실제 명령으로 만든다. 기존 정책 reader가 정한 자격일·quote·journal index와
+합성 승인 label을 사용한다. 이동 전후 F04/overlay digest·journal·최초 receipt·statement
+합계·reconciliation·검증된 manifest content_digest를 비교하고 session 변경은 분리한다.
+이전 token/instance를 거절하며 동일 operation_id 재제출의 최초 결과 및 경제 효과
+중복 부재를 검증한다. 잘린/체크섬 손상/재봉인된 F04 link 손상 사본은 fail-closed다.
+
+기본 명령 `python3 scripts/relocation_rehearsal.py`는 unsigned 및 `--case dev-keyset`
+경우를 별도로 실행한다 (`--case unsigned`도 지원). 합성 DEV_ONLY keyset은 로딩 전에
+정확히 0600으로 staging하며 보고서·zipapp에 넣지 않는다. mode 0644 거절도 검사한다.
+JSON 형식은 `KIX_CAPITAL_RELOCATION_REHEARSAL_V1`, `SIMULATED`,
+`LOCAL_FILE_WORKSPACE`, `funds_executed: false`다. 실제 검증 결과는
+`docs/VALIDATION.md`를 참조한다. backup service·live snapshot copy·자동 복구·DR 인증·
+cross-host fencing은 구현 범위 밖이다. CAP-11/stage5와 stage7/authentication은
+계속 `NOT_BOUND`이며 실제 자금·PG·은행·KYC·provider 호출은 없다.
+
 ## portfolio-aging-migrations
 
 `capital/portfolio_migrations.py` / `tests/test_portfolio_migrations.py`:
@@ -130,6 +154,8 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 | CAP-19 | AI 운영·권한·최소공개 | 로컬 합성 역할(organizer/auditor/observer/agent)을 서버가 강제하고 receipt에 표시. agent는 SIMULATED QUERY/PROPOSE 픽스처만 호출하고 제안은 HUMAN_PENDING이며 effects_executed는 false. 계정·비밀번호·개인정보 없음. `tests/agent_claims.json`과 `scripts/agent_claims_check.py`가 초안 `e2a029d`의 클레임을 이 SIMULATED agent lane에 대조한다(`CLAIM_CONFORMANCE`; 결과는 SIMULATED이고, upstream 인용 드리프트 검사는 프로토콜 체크아웃 없이는 `SKIPPED`이며 통과가 아니다) | NOT_BOUND: AgentGrant/ActionPermit, 실제 IdP·KYC·자격증명, 현재 근거·권한·비밀 분리. SIMULATED 레인은 실권한 아님 |
 | CAP-20 | 접근성·통합 수용 | 실제 browser 정상/거절/UNKNOWN/reload, mobile, keyboard, screenshot, 운영 데스크 `#desk`(sim_day 제어·사례 타임라인·서버 사유 다음 작업)의 organizer/auditor/observer 데스크톱·375px 검증(`tests/browser/operator-desk.spec.cjs`); 현금 사다리의 snapshot 일관성·지연 응답·별도 현금 흐름·상환 없는 만기 통과 검증(`tests/browser/portfolio-cashflow-desk.spec.cjs`, `tests/test_portfolio_cashflow_desk.py`); `tests/vectors/uc3_replay.json` 및 `scripts/uc3_replay.py --check`는 UC3 경계일·중복·충돌·역행·용량 거절과 제안/보류 보존의 결정적 SIMULATED CLI 증거를 제공. integrated-journeys의 아홉 SIMULATED 여정(N3-sim/N4-sim/N5-sim 포함); 사람 수용·upstream 자격 아님 (`tests/test_sim_journeys.py`, `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`) | SIMULATED(자동검증만); 사용자 수용 PENDING, full T01→T06/서비스 qualification 미실행 |
 
+`recovery-posting-desk`는 CAP-04/10의 기존 `recovery` 읽기 모델과 `post_recovery`/`post_writeoff`를 `#desk`에 연결합니다. 서버의 source/quote·가용 금액·waterfall·상각 적격일·잔여 청구액을 그대로 표시하고 브라우저에서 금융 산술을 하지 않습니다. CAP-19: organizer만 기록하며 직접 선택한 합성 승인 라벨은 SIMULATED controls / identity·authentication NOT_BOUND로서 인증된 2인 승인이 아닙니다. auditor는 읽기 전용이고 observer는 receipt 조회도 금지합니다. CAP-20: `tests/browser/recovery-posting-desk.spec.cjs`가 상각 전 회수·명시적 상각·상각 후 회수, 서버 거절, UNKNOWN/reload/원 receipt 조회, 역할, 키보드, 375px·데스크톱을 검증합니다. 준비금 기장은 NOT_BOUND / UNBUILT_V1이며 상환·가속 UI, 새 경로·금융조건·정책·실제 추심은 추가하지 않습니다.
+
 ## Finance 후보 8개를 유지하는 후속 위치
 
 `fin-ledger-contract`(계약), `fin-double-entry-projection`, `fin-multi-payee-refund-proof`, `fin-observation-reconciliation`, `fin-credit-exposure-reconciliation`, `fin-consistent-accounting-export`, `fin-catalogue-read-model`, `fin-finance-closeout`의 정확한 이름/선행은 upstream `FINANCE_PENDING_NODES.json`이 정본이다. 이 PR에서 노드를 adopt/DONE으로 바꾸거나 분모를 줄이지 않는다. Capital 시뮬레이션·참조 pin·문서 매핑은 그 실행 영수증을 대신하지 않는다. 후보 node ID가 개정되면 원 정의와 digest를 함께 대조한다.
@@ -148,6 +174,16 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 
 어댑터 정체성의 로컬 CLAIM_CONFORMANCE: `tests/adapter_identity_claims.json`과 `python3 scripts/adapter_identity_claims_check.py --execute` (SIMULATED, facade analogue, method divergence 명시). 운영 절차는 [adapter-identity-claims](OPERATOR_HANDBOOK_KO.md#adapter-identity-claims)를 참조한다. 체크아웃 없는 drift는 SKIPPED다.
 
+### Interest accrual trace — CAP-01 / CAP-04
+
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`는 dossier와 같은
+`projection:read` 권한으로 기록된 이자 구간과 상환·회수 증거를 설명한다.
+CAP-01: 원금·금리·기간·정확한 분수·누적 내림·잔여 이월 및 저장된 상환 배분을
+F04/overlay digest에 연결한다. CAP-04: 가속·부도 anchor·상각 적격일의 이자 중지와
+상각 전 이자 회수, 상각 후 residual claim 회수를 구분한다. 모두 `SIMULATED`,
+지급 증거는 `UNVERIFIED_ASSERTED`이며 실자금·실제 회수·새 금융 조건이 아니다.
+결합 누락은 숫자 없는 `NOT_BOUND`, 미인출은 `NOT_APPLICABLE / NOT_DRAWN`이다.
+기존 fold만 사용하고 dossier/export/명령/COA/Protocol/Commerce는 변경하지 않는다.
 `sql-projection-crosscheck`의 추가 로컬 증적: `python3 -m capital.sql_audit FILE`은 먼저 evidence pack 해시를 검증한 다음 stdlib SQLite `:memory:`에서 별도로 표현한 SQL로 원금·청구 액면·수취인 액면·환불 보존과 V1 차변/대변을 비교한다. CAP-12는 KRW의 정확한 정수·10^12 개별 금액 한도와 signed-int64 사전 예산 검증, CAP-13은 `SIMULATION_FIXED_V1`의 거래 헤더(빈 거래 포함)·기장·계정 합계 비교, CAP-14는 해시를 다시 맞춘 산술 오류·중복 source event를 구분하는 테스트, CAP-15는 입력/pack/manifest/section digest와 검사별 결과를 추가한다. V2/V3를 지원하되 V3 오버레이는 해시만 확인하고 회계 검사는 `NOT_CHECKED`다. 결과는 `SIMULATED / LOCAL_ONLY / SYNTHETIC_UNADOPTED`, `funds_executed:false`이며 기존 upstream·stage5/6/7 차단점은 그대로다. 원관측 인증·독립 외부 보증·제공자 인증 완전성·운영 회계 채택을 주장하지 않는다. 영속 DB·COA 지급/상각·세무 처리·실제 자금 실행은 범위 밖이다.
 - portfolio-cashflow-desk (CAP-01/CAP-20): snapshot-backed `#desk` cash ladder, unscheduled legs, server-owned covenant reasons and linked advance details. Settlement cash, principal and contract interest remain separate; no spendable balance, new financial terms, repayment posting or provider integration. Existing clock/refresh/role/CSP boundaries apply.
 
