@@ -9,7 +9,7 @@ import stat
 import sys
 
 from capital.export import ExportError
-from capital.keyset import load_dev_keyset
+from capital.keyset import load_dev_keyset, open_nofollow
 from capital.strict_json import loads
 from capital.verify import verify_manifest
 
@@ -21,33 +21,17 @@ _KID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123
 
 
 def _open_regular(path):
-    """Walk components through pinned directory descriptors; never follow links."""
-    if (not all(hasattr(os, name) for name in ('O_NOFOLLOW', 'O_NONBLOCK', 'O_DIRECTORY'))
-            or os.open not in os.supports_dir_fd):
-        raise ExportError('INVENTORY_SECURE_OPEN_UNSUPPORTED')
-    # Do not normalize away components (notably symlink/..) before checking them.
-    parts = path.split('/')
-    directory = os.open('/' if path.startswith('/') else '.',
-                        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        for component in parts[:-1]:
-            if not component:
-                continue
-            child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-                            | os.O_NONBLOCK, dir_fd=directory)
-            os.close(directory)
-            directory = child
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                     dir_fd=directory)
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ExportError('INVENTORY_INPUT_NOT_REGULAR')
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
-    finally:
-        os.close(directory)
+        fd = open_nofollow(path)
+    except NotImplementedError:
+        raise ExportError('INVENTORY_SECURE_OPEN_UNSUPPORTED') from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ExportError('INVENTORY_INPUT_NOT_REGULAR')
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def _read_manifest(path, remaining):
@@ -95,10 +79,11 @@ def _metadata(document):
 
 
 def _safe_report_text(value, key_material):
-    if value is not None:
-        folded = value.lower()
-        if any(hex_key in folded or raw_key in value for hex_key, raw_key in key_material):
-            return None
+    if value is None or key_material is None:
+        return None
+    folded = value.lower()
+    if any(hex_key in folded or raw_key in value for hex_key, raw_key in key_material):
+        return None
     return value
 
 
@@ -137,8 +122,10 @@ def inventory_manifests(paths, *, keyset_file):
         snapshot = load_dev_keyset(keyset_file, create=False)
     except ExportError as exc:
         keyset_error = exc.code
-    key_material = []
+    # If the loader rejects the snapshot, reflected text cannot be checked for keys.
+    key_material = None
     if snapshot is not None:
+        key_material = []
         for entry in snapshot['keys']:
             hex_key = entry['key_hex']
             key_material.append((hex_key, os.fsdecode(bytes.fromhex(hex_key))))

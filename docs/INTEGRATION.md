@@ -294,8 +294,9 @@ private snapshot or its closed `SIGNATURE_KEYSET_*` error for the entire batch.
 Replacing, retiring or deleting the on-disk snapshot cannot change later rows;
 a subsequent invocation observes the new file. No signer is constructed.
 
-Manifest reads walk every component using directory descriptors with no-follow
-flags, then require a regular file and read bounded bytes from that descriptor.
+Snapshot and manifest reads walk every component using directory descriptors
+with no-follow flags, then require a regular file and read bounded bytes from
+that descriptor. A refused snapshot symlink returns `SIGNATURE_KEYSET_UNREADABLE`.
 Secure-open support is mandatory. Limits are 8 MiB per manifest, 64 MiB aggregate
 manifest bytes and 128 JSON container levels; strict JSON rejects duplicate keys,
 invalid UTF-8 and non-JSON constants. Size checks include a one-byte growth probe.
@@ -322,9 +323,10 @@ links), `INVENTORY_INPUT_NOT_REGULAR`, `INVENTORY_SECURE_OPEN_UNSUPPORTED`,
 `INVENTORY_DOCUMENT_INVALID`, `INVENTORY_MANIFEST_BYTES_LIMIT`,
 `INVENTORY_TOTAL_BYTES_LIMIT`, and `INVENTORY_SKIPPED_TOTAL_BYTES_LIMIT`.
 No exception text, key material, signature values or document bodies are emitted.
-`path`, `content_digest` and `kid` are null if they contain a loaded snapshot key
-in hex (regardless of case) or as filesystem text. The `index` still identifies
-the original input, and verification uses the unredacted document and snapshot.
+`path`, `content_digest` and `kid` are null if the snapshot failed to load, or if
+the field contains a loaded snapshot key in hex (regardless of case) or as
+filesystem text. The `index` still identifies the original input, and verification
+uses the original document and the snapshot or its error.
 
 `summary.requested` includes duplicates, `verified` counts completed verifier
 calls including negative outcomes, `failed` counts all unsuccessful non-skipped

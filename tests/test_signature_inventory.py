@@ -354,6 +354,27 @@ class SignatureInventoryTests(unittest.TestCase):
             self.assertEqual(self.audit()['keyset_error'], 'SIGNATURE_KEYSET_INVALID')
             self.assertEqual(self.keyset.read_bytes(), raw)
 
+    def test_cli_refuses_symlinked_snapshot_components(self):
+        file_link = self.directory / 'linked-snapshot.json'
+        file_link.symlink_to(self.keyset)
+        subdirectory = self.directory / 'snapshots'
+        subdirectory.mkdir()
+        (subdirectory / self.keyset.name).hardlink_to(self.keyset)
+        dir_link = self.directory / 'linked-directory'
+        dir_link.symlink_to(subdirectory, target_is_directory=True)
+
+        paths = (file_link, dir_link / self.keyset.name, dir_link / '..' / self.keyset.name)
+        for path in paths:
+            with self.subTest(path=path):
+                proc = self.cli('--keyset-file', path, self.active)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(proc.stderr, '')
+                report = json.loads(proc.stdout)
+                self.assertEqual(report['keyset_error'], 'SIGNATURE_KEYSET_UNREADABLE')
+                self.assertEqual(report['files'][0]['verification']['reason'],
+                                 'SIGNATURE_KEYSET_UNREADABLE')
+                self.assertFalse(report['summary']['all_valid'])
+
     def test_cli_determinism_exit_codes_and_no_disclosure(self):
         args = ['--keyset-file', self.keyset, self.active, self.active]
         first, second = self.cli(*args), self.cli(*args)
@@ -414,6 +435,24 @@ class SignatureInventoryTests(unittest.TestCase):
             self.assertEqual(proc.stdout, '')
             self.assertIn('INVENTORY_ARGUMENTS_INVALID', proc.stderr)
             self.assertFalse(key_hex in proc.stderr, 'synthetic key material appeared in a CLI error')
+
+        self.keyset.chmod(0o644)
+        proc = self.cli('--keyset-file', self.keyset, good, bad)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stderr, '')
+        self.assertFalse(any(key in proc.stdout.lower() for key in (key_hex, key_text)),
+                         'synthetic key material appeared after snapshot rejection')
+        report = json.loads(proc.stdout)
+        self.assertEqual(report['keyset_error'], 'SIGNATURE_KEYSET_MODE')
+        self.assertFalse(report['summary']['all_valid'])
+        first, second = report['files']
+        self.assertEqual(first['verification']['reason'], 'SIGNATURE_KEYSET_MODE')
+        self.assertEqual(second['verification']['reason'], 'CONTENT_DIGEST_MISMATCH')
+        for index, row in enumerate(report['files'], 1):
+            self.assertEqual(row['index'], index)
+            self.assertIsNone(row['path'])
+            self.assertIsNone(row['content_digest'])
+            self.assertIsNone(row['kid'])
 
     def test_no_input_mutation_success_or_failure(self):
         good = self.save(self.active.read_bytes(), 'good.json')

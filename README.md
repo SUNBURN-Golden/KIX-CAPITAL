@@ -198,11 +198,14 @@ validity or a production revocation policy. This is DEV_ONLY local integrity;
 `authentication: NOT_BOUND`, `stage7_authenticated_export: false`, and
 `funds_executed: false` apply to every report.
 Limits are 1–100 explicit paths, 8 MiB per manifest, 64 MiB aggregate manifest bytes,
-128 JSON container levels and the existing 65,536-byte keyset limit. Manifest
-symlinks (including directory components) and nonregular files are refused.
+128 JSON container levels and the existing 65,536-byte keyset limit. Both the
+snapshot and manifests must be regular files reached without symlinks in any
+path component.
 One deterministic JSON line preserves input order and contains declared digest,
 kid, input errors and existing verifier outcomes. Report fields containing
 loaded key material are set to null while verification uses the original inputs.
+When the snapshot fails to load, `path`, `content_digest`, and `kid` are null
+and the input order identifies each row.
 The audit is read-only. Exit 0 means every content check passed with a loaded
 snapshot. Unsigned results still have signature `NOT_BOUND`. Exit 1 means a
 failed or incomplete audit. Exit 2 means argument misuse. See the
