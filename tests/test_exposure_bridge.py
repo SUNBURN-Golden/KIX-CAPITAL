@@ -362,6 +362,51 @@ class ExposureBridgeTests(unittest.TestCase):
         self.assertTrue({'offer', 'draw', 'repay'} <= {ref['kind'] for ref in check['references']})
         self.assertEqual(self.path.read_bytes(), raw)
 
+    def test_resealed_closed_posting_requires_exact_interest_arithmetic(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day10', 0, 10)
+        self.assertEqual(run(service, 'repay', 'sim-a', 'principal',
+                             amount=90000, sequence=1)['outcome'], 'ACCEPTED')
+        self.assertEqual(run(service, 'close', 'sim-a', 'close')['outcome'], 'ACCEPTED')
+        self.assert_amounts(self.row(service), {'closed_unpaid_interest_krw': 172,
+                                               'closed_unpaid_default_interest_krw': 0})
+
+        posting = next(e['payload'] for e in service.overlay_entries if e['kind'] == overlay.KIND_INTEREST)
+        self.assertEqual((posting['default_days'], posting['cumulative_default_exact']), (0, '0/1'))
+        original = posting.copy()
+        cases = (
+            ('default accrual with zero days',
+             {'cumulative_default_exact': '1/1', 'posted_default_krw': 1}),
+            ('changed exact with the same floor', {'cumulative_contract_exact': '172/1'}),
+            ('consistent amounts for a false day split',
+             {'contractual_days': 9, 'default_days': 1,
+              'cumulative_contract_exact': '11340/73', 'posted_contract_krw': 155,
+              'cumulative_default_exact': '1800/73', 'posted_default_krw': 24}),
+        )
+        for label, changes in cases:
+            with self.subTest(label=label):
+                posting.update(original)
+                posting.update(changes)
+                raw = self.capture(service)
+                result = self.cli('--workspace', str(self.directory))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertTrue(report['source']['audit']['ok'])
+                self.assertEqual(report['status'], 'INCOMPLETE')
+                row, = report['rows']
+                self.assert_amounts(row, {'f04_exposure_krw': 0})
+                for bucket, posted in (('interest', 'posted_contract_krw'),
+                                       ('default_interest', 'posted_default_krw')):
+                    field = f'closed_unpaid_{bucket}_krw'
+                    self.assertIsNone(row['amounts'][field])
+                    check = self.checks(row)[field]
+                    self.assertEqual((check['status'], check['reason'], check['observed_krw']),
+                                     ('NOT_CHECKED', 'ACCRUAL_ARITHMETIC_DIFFERS', posting[posted]))
+                    ids = {ref['entry_id'] for ref in check['references']}
+                    self.assertTrue({'day10', 'day10:interest:sim-a'} <= ids)
+                self.assertEqual(self.path.read_bytes(), raw)
+
     def test_closed_postings_use_the_f04_principal_before_each_tick(self):
         service = self.service()
         draw_book(service)

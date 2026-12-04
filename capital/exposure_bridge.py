@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict, deque
 import copy
+from fractions import Fraction
 import hashlib
 from pathlib import Path
 import sys
@@ -89,7 +90,39 @@ def _interest(entries):
     return contract, default, refs
 
 
-def _interest_evidence(row, entries, balances, clocks, terms, *, stop, anchor=None):
+def _interest_arithmetic(postings, ordinary_basis):
+    cumulative = dict.fromkeys(('contract', 'default'), Fraction(0))
+    for payload in postings:
+        witness = payload.get('recovery_witness')
+        if witness is not None:
+            denominator, minimum = witness['denominator'], 0
+        elif ordinary_basis is not None:
+            denominator, minimum = ordinary_basis
+        else:
+            return 'TERMS_BINDING_NOT_BOUND'
+
+        draw = payload['draw_day']
+        start = payload['from_day'] - draw
+        end = payload['to_day'] - draw
+        before = max(start, minimum) if start > 0 else 0
+        after = max(end, minimum)
+        term = max(0, payload['maturity_day'] - draw)
+        contract_days = min(after, term) - min(before, term)
+        default_days = after - before - contract_days
+        if (payload['contractual_days'], payload['default_days']) != (contract_days, default_days):
+            return 'ACCRUAL_ARITHMETIC_DIFFERS'
+        for bucket, days in (('contract', contract_days), ('default', default_days)):
+            prior = cumulative[bucket]
+            exact = prior + Fraction(payload['principal'] * days * payload[f'{bucket}_bps'], denominator)
+            delta = overlay.floor(exact) - overlay.floor(prior)
+            if (overlay.parse_exact(payload[f'cumulative_{bucket}_exact']) != exact
+                    or payload[f'posted_{bucket}_krw'] != delta):
+                return 'ACCRUAL_ARITHMETIC_DIFFERS'
+            cumulative[bucket] = exact
+    return None
+
+
+def _interest_evidence(row, entries, balances, clocks, terms, ordinary_basis, *, stop, anchor=None):
     draw = next(ref for ref, _ in balances if ref['kind'] == 'draw')
     anchor_ref, anchor_payload = anchor if anchor is not None else (None, None)
     f04_steps = deque(balances)
@@ -127,9 +160,9 @@ def _interest_evidence(row, entries, balances, clocks, terms, *, stop, anchor=No
             expected.append((length, day, draw_day, start, end, principal))
             clock_refs.append(clock)
             start = end
+    postings = [(ref, payload) for ref, payload in entries if ref['kind'] == overlay.KIND_INTEREST]
     posted = [(ref['after_journal_index'], ref['sim_day'], p['draw_day'], p['from_day'], p['to_day'],
-               p['principal'])
-              for ref, p in entries if ref['kind'] == overlay.KIND_INTEREST]
+               p['principal']) for ref, p in postings]
 
     if draw_clock is not None:
         clock_refs.insert(0, draw_clock)
@@ -142,14 +175,14 @@ def _interest_evidence(row, entries, balances, clocks, terms, *, stop, anchor=No
     terms_at_draw = terms is not None and terms['after_journal_index'] <= draw['index']
     if posted != expected or (not expected and (draw_clock is None or not terms_at_draw)):
         return 'ACCRUAL_NOT_BOUND', refs
-    return ('TERMS_BINDING_NOT_BOUND' if terms is None else None), refs
+    return _interest_arithmetic((payload for _, payload in postings), ordinary_basis), refs
 
 
-def _closed_checks(row, gate, entries, terms, balances, clocks):
+def _closed_checks(row, gate, entries, terms, balances, clocks, ordinary_basis):
     contract, default, refs = _interest(entries)
     # An accepted close requires zero F04 principal. The final repay stopped accrual.
     stop, _ = balances[-1]
-    missing, coverage_refs = _interest_evidence(row, entries, balances, clocks, terms, stop=stop)
+    missing, coverage_refs = _interest_evidence(row, entries, balances, clocks, terms, ordinary_basis, stop=stop)
     refs = coverage_refs + refs
     _check(row, 'closed_unpaid_interest_krw', None if missing else contract,
            gate['interest_due_krw'], refs, missing=missing)
@@ -179,7 +212,7 @@ def _writeoff_checks(row, writeoff, late_entries, opening, missing, opening_refs
     _check(row, 'recovery_claim_krw', running, pos['claim_krw'], refs, missing=missing)
 
 
-def _recovery_checks(row, entries, balances, defaults, terms, clocks):
+def _recovery_checks(row, entries, balances, defaults, terms, clocks, ordinary_basis):
     values = row['fold_values']
     anchor = values['anchor']
     stamped_anchor = next((item for item in entries if item[0]['kind'] == 'default_anchor'), None)
@@ -234,7 +267,7 @@ def _recovery_checks(row, entries, balances, defaults, terms, clocks):
     stop = writeoff[0] if writeoff is not None else None
     if stop is None and remaining_principal == 0:
         stop = early[-1][0]  # The final allocated recovery cleared principal.
-    missing, coverage_refs = _interest_evidence(row, before, balances, clocks, terms,
+    missing, coverage_refs = _interest_evidence(row, before, balances, clocks, terms, ordinary_basis,
                                                 stop=stop, anchor=stamped_anchor)
     contract, default, interest_refs = _interest(before)
     interest_refs = coverage_refs + [ref for ref in interest_refs if ref != stop]
@@ -271,6 +304,14 @@ def _compose(service, state, journal, entries):
         elif entry['kind'] in (overlay.KIND_INTEREST, 'default_anchor', 'RECOVERY', 'WRITEOFF'):
             by_advance[payload['advance_id']].append((ref, payload))
 
+    ordinary_basis = None
+    binding = state['terms_binding']
+    if binding is not None and binding['terms_version'] == service.terms.version:
+        denominator = service.terms.ledger_denominator()
+        if denominator is not None:
+            minimum = service.terms.items['interest_rate']['value']['min_interest_days']
+            ordinary_basis = denominator, minimum
+
     rows = []
     for advance in sorted(f04):
         case = service.machine.view(advance)
@@ -289,9 +330,9 @@ def _compose(service, state, journal, entries):
                'references': [ref for ref, _ in f04[advance]] + overlay_refs}
         balances, defaults = _f04_checks(row, f04[advance], exposure)
         if phase == 'DEFAULTED':
-            _recovery_checks(row, advance_entries, balances, defaults, terms, clocks)
+            _recovery_checks(row, advance_entries, balances, defaults, terms, clocks, ordinary_basis)
         elif phase == 'CLOSED':
-            _closed_checks(row, gate, advance_entries, terms, balances, clocks)
+            _closed_checks(row, gate, advance_entries, terms, balances, clocks, ordinary_basis)
         row['references'].sort(key=lambda ref: (ref['journal'], ref['index']))
         row['status'] = 'INCOMPLETE' if row['reasons'] else 'COMPLETE'
         rows.append(row)

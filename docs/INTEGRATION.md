@@ -1544,6 +1544,15 @@ eligibility day must have a posting ending on that day. Missing terms yield
 `TERMS_BINDING_NOT_BOUND`.
 Missing postings, gaps in the required spans, or a principal mismatch yield
 `ACCRUAL_NOT_BOUND`.
+The bridge checks the day split at the recorded maturity and independently
+recomputes each bucket's cumulative exact accrual from the recorded principal
+and basis-point rate. Each entry's posted delta must equal the difference of
+successive cumulative floors. For ordinary postings the day-count denominator
+and minimum days come from the adopted terms matching the recorded version.
+Recovery-witness postings use the stamped denominator and elapsed days.
+Unavailable matching terms for an ordinary posting yield
+`TERMS_BINDING_NOT_BOUND`. Inconsistent day splits, fractions or deltas yield
+`ACCRUAL_ARITHMETIC_DIFFERS` and leave dependent checks `NOT_CHECKED`.
 Only checks with supporting evidence publish amounts, so
 an unsupported interest bucket or writeoff opening cannot publish a claim
 based on raw fold defaults. Independently verified principal and other rows

@@ -775,11 +775,12 @@ that claim as a single amount. The report also checks unpaid interest on CLOSED
 advances separately. The measures overlap, so portfolio coverage reports counts.
 
 Interest checks require a posting with the journal-derived principal for each
-applicable clock tick, up to the recovery cutoff. With terms and the clock
-already bound at draw, a same-day payoff with no applicable tick verifies zero
-interest. Exit 0
-means `COMPLETE`. Exit 1 means `INCOMPLETE` (such as a missing default anchor
-or a gap in accrual, with unverified amounts shown as null) or
+applicable clock tick, up to the recovery cutoff. The bridge recalculates the
+day split, exact cumulative accrual and rounded posting delta before verifying
+interest. With terms and the clock already bound at draw, a same-day payoff
+with no applicable tick verifies zero interest. Exit 0 means `COMPLETE`.
+Exit 1 means `INCOMPLETE` (such as a missing default anchor or inconsistent
+accrual, with unverified amounts shown as null) or
 `AUDIT_FAILED` (rows null). Exit 2 means argument misuse. Authentication, actual
 payments and financial recognition are `NOT_BOUND`. See the [integration
 contract](docs/INTEGRATION.md#exposure-basis-bridge) and [operator handbook](docs/OPERATOR_HANDBOOK_KO.md#exposure-basis-bridge).
