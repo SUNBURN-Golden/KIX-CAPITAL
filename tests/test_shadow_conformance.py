@@ -143,6 +143,18 @@ class ShadowVectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, r'^divide-zero-weight \(divide\) args\[1\]: expected length'):
             conformance.run_shadow_vectors(self.faulty('divide', mutate_on_error))
 
+    def test_rejects_replacing_an_input_list_with_an_equal_copy(self):
+        def replace_obligations(operation):
+            def refund(vector):
+                result = operation(vector)
+                if 'obligations' in vector:
+                    vector['obligations'] = vector['obligations'].copy()
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) args\[0\]\.obligations:.*replaced'):
+            conformance.run_shadow_vectors(self.faulty('refund', replace_obligations))
+
     def test_rejects_sharing_only_the_nested_cumulative_lines(self):
         def shared_lines(operation):
             lines = None
@@ -158,6 +170,22 @@ class ShadowVectorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) repeated result\.cumulative\.lines: shares'):
             conformance.run_shadow_vectors(self.faulty('refund', shared_lines))
+
+    def test_rejects_replacing_first_result_lines_with_second_result_lines(self):
+        def replace_previous_lines(operation):
+            previous = None
+
+            def refund(vector):
+                nonlocal previous
+                result = operation(vector)
+                if previous is not None and result.get('cumulative') is not None:
+                    previous['cumulative']['lines'] = result['cumulative']['lines']
+                previous = result
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) repeated result\.cumulative\.lines: shares'):
+            conformance.run_shadow_vectors(self.faulty('refund', replace_previous_lines))
 
     def test_rejects_sharing_a_nested_container_with_input(self):
         def share_bounds(result, vector):

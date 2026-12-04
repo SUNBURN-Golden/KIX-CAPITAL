@@ -71,19 +71,20 @@ def _assert_equal(expected, actual, path):
         raise AssertionError(f'{path}: expected {expected!r}, got {actual!r}')
 
 
-def _mutable_paths(value, path):
+def _mutable_containers(value, path):
     if isinstance(value, (dict, list)):
-        yield id(value), path
+        yield path, value
     if isinstance(value, dict):
         for key, item in value.items():
-            yield from _mutable_paths(item, f'{path}.{key}')
+            location = f'{path}.{key}' if key.isidentifier() else f'{path}[{key!r}]'
+            yield from _mutable_containers(item, location)
     elif isinstance(value, (list, tuple)):
         for i, item in enumerate(value):
-            yield from _mutable_paths(item, f'{path}[{i}]')
+            yield from _mutable_containers(item, f'{path}[{i}]')
 
 
 def _assert_detached(result, path, earlier):
-    references = dict(_mutable_paths(result, path))
+    references = {id(container): location for location, container in _mutable_containers(result, path)}
     for identity, location in references.items():
         if identity in earlier:
             raise AssertionError(f'{location}: shares a mutable container with {earlier[identity]}')
@@ -92,6 +93,7 @@ def _assert_detached(result, path, earlier):
 
 def _call(method, args, error):
     snapshot = copy.deepcopy(args)
+    containers = dict(_mutable_containers(args, 'args'))
     try:
         result = method(*args)
     except Exception as exc:
@@ -105,6 +107,9 @@ def _call(method, args, error):
         return result
     finally:
         _assert_equal(snapshot, args, 'args')
+        for path, container in _mutable_containers(args, 'args'):
+            if container is not containers[path]:
+                raise AssertionError(f'{path}: mutable container was replaced')
 
 
 def _assert_envelope(expected, actual):
@@ -160,12 +165,13 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
         _assert_envelope(expected, first)
     else:
         _assert_equal(expected, first, 'result')
-    inputs = dict(_mutable_paths(args, 'args'))
-    first_paths = _assert_detached(first, 'result', inputs)
+    inputs = {id(container): path for path, container in _mutable_containers(args, 'args')}
+    _assert_detached(first, 'result', inputs)
     snapshot = copy.deepcopy(first)
     second = _call(operation, args, None)
     _assert_equal(snapshot, first, 'first result after repeat')
     _assert_equal(snapshot, second, 'repeated result')
+    first_paths = _assert_detached(first, 'first result after repeat', inputs)
     _assert_detached(second, 'repeated result', {**inputs, **first_paths})
 
 
