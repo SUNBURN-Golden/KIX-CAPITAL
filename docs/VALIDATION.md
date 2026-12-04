@@ -1,5 +1,192 @@
 # Validation scope
 
+## Workspace relocation rehearsal — interpreter isolation review
+
+The local merge of `origin/main` at `9cb7d13` is staged. The launcher uses
+`-I -S -B` for the packaged smoke test, relocation runtimes, corrupt copies,
+and keyset permission probe. A disposable Python 3.12 virtual environment
+ran its `.pth` and `sitecustomize` hooks in a control process. The packaged
+smoke test and both SIMULATED relocation cases skipped both hooks.
+
+All 14 focused tests passed. The CLI reports `NOT_BOUND` for the unsigned
+manifest and `VERIFIED_DEV_ONLY_INTEGRITY` for the DEV_ONLY keyset manifest.
+The regression test drops the runtime keyset flag and verifies that the CLI
+exits 1 with `MANIFEST_SIGNATURE_MODE_MISMATCH`.
+
+All 123 Chromium tests passed with the tracked Playwright configuration. The
+run used a private loopback namespace because host port 8765 was occupied.
+The two release builds matched byte for byte, and all 11 smoke checks passed.
+
+The first full Python run had one checkout-byte comparison failure when a
+concurrent check created bytecode caches. The affected test passed separately
+with default Python settings. The full Python 3.12.15 run with
+`PYTHONDONTWRITEBYTECODE=1` passed all 1,777 tests. The eight pinned F04 tests,
+docs surface check, Python compilation, and JavaScript syntax check also passed.
+
+## Workspace relocation rehearsal — PR fix round 2
+
+The staged merge uses `origin/main` at `3b92675`. The supplied CI tail
+shows a missing `build/acceptance-evidence.json`. With an empty browser cache
+and Ubuntu 26.04 selected, Playwright 1.58.2 exits 1 during Chromium setup.
+The Ubuntu 24.04 dry run resolves the dependency and browser install plan.
+Main's `4b0c8b4` selects `ubuntu-24.04` for both Chromium jobs. The workflow
+installs Chromium with its system dependencies, runs the full acceptance
+ladder, and requires its evidence artifact.
+
+The merge follows main's adopted vendor repin to `8ba7f6c`. The five
+`7481b0e` hashes verify against the original manifest at branch head
+`a35580f`. The merged manifest and all 69 reference files match
+`origin/main` byte for byte and pass SHA256 verification. The legacy export
+also matches `origin/main` byte for byte.
+
+The first local acceptance run wrote its evidence and recorded one browser
+fixture startup failure (`ECONNREFUSED` on port 8951). The standalone browser
+suite passed all 113 tests and produced 57 screenshots. The affected test also
+passed eight focused repetitions. Browser runs used disposable checkouts and
+private loopback namespaces.
+
+| Local check | Observed result |
+| --- | --- |
+| `python3 scripts/acceptance.py` on Python 3.12.15 | The rerun passed all nine stages, including 1,656 unit tests and 113 Chromium tests. `build/acceptance-evidence.json` recorded `ok: true`. |
+| Relocation CLI and focused suite | Both SIMULATED cases passed with six preserved receipts, 11 command replays, seven matching reconciliation checks, and three corrupt-copy refusals per case. All 13 focused tests passed. |
+| Release and pinned F04 | Two zipapps matched byte for byte, all 11 packaged smoke checks passed, and all eight vendored F04 tests passed. |
+| Documentation, compilation, and syntax | Docs surface, workspace/manifest/pack vector checks, Python compilation, and JavaScript syntax passed. |
+
+## Workspace relocation rehearsal — conflict-fix round 1
+
+2026-11-09. Resolved the supervisor-started merge of incoming main `5405d9e`
+into feature parent `aa8972d` without committing the merge. The four conflicted
+documents (`README.md`, `docs/CAPITAL_REQUIREMENTS_KO.md`, `docs/INTEGRATION.md`
+and this file) retain both relocation sections and the incoming portfolio
+migration, event-stress, residual-obligation and other integration evidence.
+Every incoming-main line in these four documents was verified to remain in order.
+The merged code, fixtures and tests needed no further integration fixes.
+All runtime evidence below is local SIMULATED / LOCAL_FILE_WORKSPACE;
+`funds_executed: false`, authentication and stage5/stage7 remain NOT_BOUND.
+
+| Command/check actually run | Observed result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1,429 tests passed in 486.396s, including all 13 relocation tests |
+| `python3 scripts/relocation_rehearsal.py` | Exit 0; unsigned and DEV_ONLY-keyset cases PASSED; actual directory moves, stable business evidence, original receipts, session fences, first-result replay, source capture preservation and all three corrupt-copy refusals pass |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 7 passed |
+| `python3 -m compileall -q capital` | Exit 0 |
+| `node --check capital/static/app.js` | Exit 0 |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 276 artifacts, 9 stages |
+| `python3 scripts/workspace_vectors.py --check` | Exit 0; 6 files match |
+| `python3 scripts/manifest_vectors.py --check` | Exit 0; 19 files match |
+| `python3 scripts/pack_vectors.py --check` | Exit 0; 9 files match |
+| `python3 scripts/event_stress_vectors.py --check` | Exit 0; 3 synthetic cases match |
+| `python3 scripts/observation_triage_vectors.py --check` | Exit 0; SIMULATED vectors pass; applied=false, funds_executed=false, NOT_BOUND |
+| `npm run test:browser` | Exit 1 before tests: a pre-existing listener occupies a default loopback port (`Errno 98`) |
+| `npm run test:browser -- --config /tmp/kix-relocation-conflict-browser-np406svu/playwright.config.cjs` | Exit 0; all 76 Chromium tests passed in 2.3m; all four temporary server ports closed afterward |
+| SHA256 and starting-HEAD byte comparison | All five vendor reference pins match; those files, vendor manifest, `capital/export.py` and historical root `DECISION_REQUIRED.md` remain unchanged (8 files) |
+| `git diff --check`; `git diff --cached --check` | Exit 0 |
+| `git diff --name-only --diff-filter=U`; conflict-marker scan | No unresolved paths or conflict markers |
+
+The temporary browser configuration imports the tracked config and preserves its
+tests, projects, workers, assertions, retries and timeouts. It changes only the
+four loopback ports/base URLs, absolute cwd/test paths and disposable workspace,
+output and report directories. That temporary tree was removed after the run;
+no unrelated listener was stopped. No test or CI requirement was weakened.
+The historical root decision note was neither edited nor removed. Vendor,
+legacy export, `.aiops/`, Protocol and Commerce were not changed. No external
+post, commit, push, rebase, reset or merge abort was performed.
+
+Logs: `/tmp/kix-relocation-conflict-unit.log`,
+`/tmp/kix-relocation-conflict-browser.log`,
+`/tmp/kix-relocation-conflict-browser-remapped.log`.
+The sanitized rehearsal report is `/tmp/kix-relocation-conflict-report.json`.
+
+## Workspace relocation rehearsal
+
+2026-11-03, branch `agent/capital-workspace-relocation-rehearsal`. All new evidence is
+SIMULATED and LOCAL_FILE_WORKSPACE; `funds_executed: false`. No real provider,
+payment, authentication, deployment or upstream qualification is claimed.
+
+The harness completed separate unsigned and DEV_ONLY-keyset cases. Each populated
+book has 6 F04 journal entries, 10 overlay entries, 6 original F04 receipts and 11
+submitted commands replayed after a physical directory move. Required repayment,
+default anchor, write-off and slice propose/open history is present. The statement
+shows synthetic principal repaid 1000 and outstanding 59000 from a 60000 draw.
+All seven live/offline reconciliation checks match before and after relocation;
+complete internal evidence and workspace bytes remain unchanged after replay.
+Old token/instance fences, first-result receipts and both idempotency-conflict routes
+pass. All three corrupt copies fail closed without byte changes. Synthetic keysets
+are staged at exact 0600 before loading; mode 0644 fails without repair. All writer
+processes are reaped, the preserved capture is unchanged and temporary trees are removed.
+
+| Command actually run | Result |
+| --- | --- |
+| `python3 scripts/relocation_rehearsal.py` | Exit 0; unsigned and dev-keyset PASSED |
+| `python3 scripts/relocation_rehearsal.py --case unsigned` / `--case dev-keyset` | Exit 0 each, through real CLI subprocess tests from unrelated cwd |
+| `python3 -m unittest discover -s tests -p 'test_relocation_rehearsal.py' -v` | Exit 0; 13 passed, final focused run 27.332s |
+| `python3 -m unittest discover -s tests -p 'test_coverage.py' -v` | Exit 0; 7 passed after restoring the guarded pin-scope header placement |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, 9 stages |
+| `python3 scripts/workspace_vectors.py --check` | Exit 0; 6 files match |
+| `python3 scripts/manifest_vectors.py --check` | Exit 0; 19 files match |
+| `python3 -m unittest discover -s tests -v` | First run: 1,315 tests in 388.036s, one requirements-header placement failure; corrected. Final rerun: exit 0; all 1,315 passed in 489.828s |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 7 passed |
+| `python3 -m compileall -q capital` | Exit 0 |
+| `node --check capital/static/app.js` | Exit 0 |
+| `npm ci` | Exit 0; 3 packages installed, 0 vulnerabilities |
+| `npm run test:browser` | Exit 1 at startup: existing unrelated service occupies a default loopback port (`Errno 98`) |
+| `npm run test:browser -- --config /tmp/kix-relocation-browser-023xxax_/playwright.config.cjs` | Exit 0; all 76 Chromium tests passed in 2.9m |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared references only |
+| `python3 scripts/upstream_claims_check.py --execute` | Exit 0; 87/87 local claims passed |
+| `python3 scripts/agent_claims_check.py --execute` | Exit 0; 94/94 local claims passed |
+| `python3 scripts/read_model_claims_check.py --execute` | Exit 0; 39/39 local claims passed |
+| `python3 scripts/ce1_claims_check.py --execute` | Exit 0; 49/49 local claims passed |
+| `python3 scripts/adapter_identity_claims_check.py --execute` | Exit 0; 30/30 local claims passed |
+| `python3 scripts/lifecycle_claims_check.py --execute` | Exit 0; 12/12 local claims passed; optional upstream drift check SKIPPED |
+| `python3 scripts/readiness_claims_check.py --execute` | Exit 0; 11 passed, 2 existing documented divergences, no failures; optional drift check SKIPPED |
+| `python3 scripts/build_release.py --out /tmp/kix-relocation-package-ci-m6pyls_9/dist` (and `dist2`) | Exit 0 twice; temporary outputs |
+| `cmp /tmp/kix-relocation-package-ci-m6pyls_9/dist/capital-0.2.0.pyz /tmp/kix-relocation-package-ci-m6pyls_9/dist2/capital-0.2.0.pyz` | Exit 0; byte-identical |
+| `python3 scripts/smoke_release.py /tmp/kix-relocation-package-ci-m6pyls_9/dist/capital-0.2.0.pyz` | Exit 0; all 11 release smoke checks passed |
+| `python3 scripts/seed_demo.py` | Exit 0; existing golden matches |
+| `python3 scripts/sim_journeys.py --check` | Exit 0; all six SIMULATED journeys passed (22/38/35/33/16/18 steps) |
+| Python SHA256/`git show HEAD:path` byte comparison | Exit 0; all five vendor pins match; five references, vendor manifest and `capital/export.py` byte-identical to starting HEAD |
+| `git diff --exit-code HEAD -- capital/vendor/ capital/export.py .aiops/ docs/decisions/` | Exit 0 |
+| `git diff --check` | Exit 0 |
+
+The local CI counterparts were executed individually, including storage/crash tests
+inside full discovery; the nine-stage `scripts/acceptance.py` wrapper was not invoked.
+No tests, CI requirements or assertions were weakened. The temporary browser config
+requires the tracked config and preserves all projects, tests, assertions, retries and
+timeouts. It remaps only four loopback ports and supplies absolute test, output and
+server cwd paths. The config/output tree was removed; all four remapped server ports
+were checked closed after Playwright exited. No unrelated server was stopped.
+
+Implementation runs first caught harness assumptions about document paths, current
+policy-envelope session IDs, recovery POST versus lookup labels, valid mutation shapes
+for corrupt-copy probes and archive-entry versus source-text keyset exclusion. Those
+were corrected before the passing focused run. A first full run caught the newly
+inserted requirements heading interrupting the guarded pin-scope header; the section
+was moved below the original header and its focused guard passes. Full rerun results
+are recorded above. These were implementation/documentation fixes, not relaxed checks.
+
+Plan adjustments: slice face is derived from the current quote maximum using the
+existing one-fifth synthetic sizing pattern, avoiding private service-policy access.
+The existing recovery POST memo label is checked against the original POST separately
+from the exact recorded lookup core. Browser verification uses temporary free loopback
+ports due to local contention. No consequential product decision was needed.
+CAP-11/stage5 durable transactions and stage7 authenticated export remain NOT_BOUND.
+No backup service, live copying, automatic repair, DR certification or cross-host
+fencing is implemented. Recovery coverage is default/write-off history, not cash recovery.
+No commit, push, PR, issue operation, external post, Protocol/Commerce or `.aiops/`
+change was performed.
+An inherited tracked root `DECISION_REQUIRED.md` describes an older portfolio-history
+integration baseline. It remains byte-identical to starting HEAD; the current full
+suite, including the baseline byte guard it cites, passes. It is not a new decision
+request from this node. A supplementary final integrity probe first failed because it
+incorrectly asserted that this inherited file was absent. Rechecking its HEAD bytes
+and all protected files passed (eight files, including the inherited note); no product
+code, test or decision note was changed to resolve that probe.
+
+Local logs: `/tmp/kix-relocation-focused.log`, `/tmp/kix-relocation-coverage.log`,
+`/tmp/kix-relocation-unit.log`, `/tmp/kix-relocation-unit-rerun.log`,
+`/tmp/kix-relocation-browser.log`, `/tmp/kix-relocation-browser-remapped.log`,
+`/tmp/kix-relocation-ci-extra.log`. The sanitized CLI report is
+`/tmp/kix-relocation-report.json`; all rehearsal runtime inputs were temporary.
 ## observation-http-fake — supervisor conflict-fix round 1
 
 2026-11-08. Resolved the in-progress merge of `origin/main` into
@@ -6284,6 +6471,68 @@ all five declared SHA256 values, and assert an empty `git diff HEAD` for
 `git diff --check`: exit 0. The final `python3 scripts/docs_surface.py --check`
 after this record is updated also exits 0 (36 routes, 273 artifacts, nine stages).
 All test-started servers were stopped; no long job is left running.
+## interest-accrual-trace (2026-11-02)
+
+Implemented `GET /api/cases/{advance_id}/interest-trace?instance_id=` as a detached
+SIMULATED report under the dossier's existing `projection:read` boundary. The
+complete overlay fold (bounded by the F04 journal length) remains authoritative.
+Segments explain recorded cumulative-fraction differences and cumulative-floor
+postings; no accrual writer or second interest engine runs during reads. Stored
+repayment and recovery witnesses, resolved F04 receipts, acceleration/default/
+write-off context, separate payment/adjustment totals, and F04/overlay digest
+bindings are retained. Missing bindings produce explicit number-free computed
+blocks. Tests cover same-day operations, sub-won carry, partial repayment,
+acceleration (jumped/daily), default, accrual stop before late write-off posting,
+post-write-off residual recovery, deduplication/conflicts/dangling indices,
+read detachment, restart digest stability, persistence prohibition, unchanged
+workspace/dossier/export bytes, lock serialization, HTTP roles and strict queries.
+
+No financial terms, commands, UI or COA behavior changed. No commit, push, GitHub
+operation, external provider, credentials, deployment or paid service was used.
+
+Commands actually run during this implementation (logs retained in
+`build/interest-trace/`; these are local verification results over SIMULATED data):
+
+| Command | Result |
+|---|---|
+| `PYTHONPATH=tests python3 -m unittest test_interest_trace -v` | Initial run: 14 tests, two fixture setup errors (`UNKNOWN_PROPOSAL`, `REPAYMENT_TERMS_NOT_BOUND`). Fixed by creating the proposal through the existing agent fixture API and binding the clock before same-day draw/payment. Rerun: 14 passed in 1.907s.  Final rerun with the old-clock duplicate regression: 15 passed in 1.982s. |
+| `PYTHONPATH=tests python3 -m unittest test_interest_trace test_overlay test_repayment_posting test_recovery test_dossier test_facade_contract test_auth_matrix test_finance_vectors test_docs_surface -v` | 262 passed in 26.362s.  Final rerun after duplicate-clock hardening: 263 passed in 27.743s. |
+| `python3 scripts/auth_matrix.py --write` | Exit 0; regenerated authorization vectors and both generated documentation blocks. |
+| `python3 scripts/finance_vectors.py --write` | Exit 0; refreshed 37 GET API routes / 49 total facade routes; 101866 bytes. |
+| `python3 scripts/pack_vectors.py --write` | Exit 0; refreshed nine existing pack vectors for authorization evidence changes. |
+| `python3 scripts/auth_matrix.py --check` | Exit 0; generated and served catalog match. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; 101866 bytes match. |
+| `python3 scripts/pack_vectors.py --check` | Exit 0; nine files match. |
+| `python3 scripts/dossier_vectors.py --check` | Exit 0; all six existing dossiers byte-identical. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 dispatcher routes, 273 artifacts, nine stages. |
+| `python3 -m unittest discover -s tests -v` | Initial full run: 1316 passed in 340.572s. Final rerun after duplicate-clock hardening: **1317 passed in 316.901s**, exit 0. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Seven passed in 0.002s. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `npm ci --offline --ignore-scripts --no-audit --no-fund` | Exit 0; three pinned local cached packages installed; no network/package changes. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; all 76 browser tests passed in 2.3m using available Chromium. Playwright stopped all four loopback servers. |
+| `git diff --check` | Exit 0. |
+| Inline Python `hashlib.sha256` check against the initial protected-file snapshot and `capital/vendor/manifest.json` | All five vendored reference hashes match the locked manifest; manifest, `capital/export.py`, `capital/overlay.py`, all tracked vendor and `.aiops/` bytes unchanged. |
+| `git diff --exit-code -- capital/vendor/ capital/export.py capital/overlay.py .aiops/` | Exit 0; protected tracked files unchanged. |
+
+Design deviations: derived report objects and accrual/repayment payloads use
+closed response schemas. Raw recovery/context payloads follow the dossier's
+opaque recorded-evidence schema convention and the authoritative semantic fold
+validates them; the reader does not introduce a second policy schema. The
+handbook's regenerated authorization block is byte-identical because the prefix
+permission catalog and error-code set are unchanged. Browser verification uses
+an isolated loopback network namespace with the repository Playwright configuration
+unchanged, avoiding host ports owned by unrelated processes.
+
+Final review aligned recovery link validation with the fold's identical-ID
+deduplication. A repeated old clock after a later default must not move the
+logical day seen by the link reader. A dedicated regression now checks unchanged
+segments, payments, events, totals and overlay digest for that history. Focused
+tests and vector/documentation/syntax/protected-byte checks were rerun after this
+change.
+
+Final process inspection found no remaining Capital server or worktree Playwright
+process. All requested checks passed; no product decision or STOP condition arose.
 ## repayment-recovery-journeys — local builder validation (2026-10-31)
 
 Implemented on `agent/capital-repayment-recovery-journeys`, starting at
@@ -7479,6 +7728,50 @@ remain under ignored `build/event-stress-merge-verification/`. No unrelated
 listener was stopped. No external post, real financial execution, deployment,
 Protocol/Commerce edit or protected-path modification was performed.
 
+## interest-accrual-trace — conflict-fix round 1 (2026-11-08)
+
+Resolved the supervisor-started merge of `origin/main` at
+`ec5d237c8dd1b17f9802689306667587583ff895` into
+`agent/capital-interest-accrual-trace`. Both documentation additions survive:
+the interest trace and main's event-stress, residual, portfolio migration and
+upstream re-pin verification sections. Regenerated the finance vector and all
+nine evidence-pack vectors from the combined producers rather than selecting
+one parent's digests. Against the branch's finance vector, only the incoming
+closeout evidence changes; against main's, only the interest-trace facade
+catalog changes. The clean pack combines main's decision rows with the branch's
+authorization edges/probes and recomputes their hashes. No implementation or
+test changes were needed beyond the automatic merge.
+
+All results below are local checks over SIMULATED / READ_ONLY_FIXTURE data,
+not evidence of actual financial execution or upstream adoption. Logs are
+retained under ignored `build/interest-trace-merge-verification/`.
+
+| Command / check | Observed result |
+|---|---|
+| `python3 scripts/finance_vectors.py --write`; `python3 scripts/pack_vectors.py --write` | Exit 0; combined finance vector 101868 bytes, nine pack vectors regenerated. |
+| `PYTHONPATH=tests python3 -m unittest test_interest_trace test_dossier test_facade_contract test_auth_matrix test_finance_vectors test_docs_surface -v` | Exit 0; 143 tests passed in 19.973s. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1417 tests passed in 473.835s, including incoming feature tests and the legacy byte guards. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven tests passed in 0.001s. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| `python3 scripts/auth_matrix.py --check`; `python3 scripts/finance_vectors.py --check`; `python3 scripts/pack_vectors.py --check`; `python3 scripts/dossier_vectors.py --check` | All exit 0; combined authorization/finance/pack evidence matches, all six dossier vectors unchanged. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 dispatcher routes, 274 artifacts, nine stages. |
+| `npm run test:browser` | Exit 1 at server startup because a configured loopback port was occupied; existing listener left untouched. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Final serial run exit 0; all 76 passed in 1.9m using available Chromium 145.0.7632.6 and the unchanged tracked configuration/assertions. |
+| SHA256 and byte comparisons against initial snapshot, `HEAD`, and `MERGE_HEAD` | All five manifest-locked vendor files, manifest, legacy export, `.aiops/`, and historical root `DECISION_REQUIRED.md` unchanged. |
+| `git ls-files -u`; tracked-file marker scan; `git diff --check`; `git diff --cached --check` | No unmerged entries or conflict markers; whitespace checks pass. |
+
+The first isolated browser run overlapped the full unit suite: 71 passed and
+five failed. The lifecycle test timed out waiting for its close button, which
+is present in its failure snapshot; its unclosed reservation then caused four
+later draw refusals (`ADVANCE_EXCEEDS_OPEN_FACE`). A complete rerun after the
+unit suite finished used fresh servers and passed all 76 tests without code,
+test, timeout or configuration changes. Both logs are retained; the initial
+failed run is not represented as passing.
+
+All twelve conflict paths are staged. The merge remains uncommitted for the
+supervisor. No abort, commit, push, rebase, reset, external post, paid service,
+provider call, deployment, real money movement or Protocol/Commerce edit was
+performed. No new product decision was required.
 ## Observation triage CLI — conflict-fix round 1 (2026-11-08)
 
 Resolved the six conflicts from the supervisor's merge of `origin/main` into

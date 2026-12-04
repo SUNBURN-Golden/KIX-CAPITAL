@@ -60,7 +60,6 @@ class OperatorDeskStaticTests(unittest.TestCase):
             self.assertTrue(needle in block, needle)
         self.assertIn("navigator.locks.request('kix-capital-writer'", APP_JS)
         self.assertEqual(APP_JS.count("navigator.locks.request('kix-capital-writer'"), 2)
-        self.assertIn("original.op==='advance_day'", APP_JS)
         self.assertIn('operation_id=', APP_JS)
 
     def test_auditor_panel_is_text_only_and_has_no_command_callbacks(self):
@@ -103,13 +102,22 @@ class OperatorDeskStaticTests(unittest.TestCase):
         self.assertNotIn("op:'record_acceleration'", block)
         self.assertNotIn("op:'post_repayment'", block)
 
-    def test_overlay_lookup_is_permission_gated_and_preserves_pending_identity(self):
+    def test_receipt_lookups_use_endpoint_permissions_and_preserve_pending_identity(self):
+        routing = APP_JS[APP_JS.index('function receiptLookup('):APP_JS.index('function fence(')]
+        self.assertIn("const overlay=['advance_day','post_recovery','post_writeoff'].includes(op);", routing)
+        self.assertIn("return {overlay,permission:overlay?'projection:read':'receipt:read'};", routing)
+        self.assertIn("storageBlocked||!can(receiptLookup(pending.op).permission)", APP_JS)
         lookup = APP_JS[APP_JS.index("$('recover').onclick="):APP_JS.index("$('new-session').onclick=")]
-        self.assertLess(lookup.index("!can('projection:read')"), lookup.index('await request('))
-        self.assertIn('encodeURIComponent(original.operation_id)', lookup)
+        self.assertIn('const {overlay,permission}=receiptLookup(original.op);', lookup)
+        self.assertLess(lookup.index('if(!can(permission))'), lookup.index('await request('))
         self.assertNotIn("method:'POST'", lookup)
-        self.assertIn('clearMatching(original)', lookup)
-        self.assertIn("storageBlocked||!can('projection:read')", APP_JS)
+        overlay, legacy = lookup.split('}else{', maxsplit=1)
+        self.assertIn('if(overlay){', overlay)
+        self.assertIn('`/api/overlay?operation_id=${encodeURIComponent(original.operation_id)}`', overlay)
+        self.assertIn('`/api/operations/${encodeURIComponent(original.operation_id)}'
+                      '?instance_id=${encodeURIComponent(original.instance_id)}`', legacy)
+        for branch in (overlay, legacy):
+            self.assertIn('clearMatching(original)', branch)
 
 
 if __name__ == '__main__':

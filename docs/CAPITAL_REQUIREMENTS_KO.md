@@ -17,6 +17,30 @@ DEV_ONLY `--dev-keyset`은 로컬 shared-HMAC 다중 kid·명시적 retirement �
 `KEY_RETIRED`는 제공된 keyset snapshot 기준이며 운영 폐기 정책이 아닙니다.
 CAP-15 stage7 인증 export, external key, authentication은 계속 NOT_BOUND입니다.
 
+## workspace-relocation-rehearsal
+
+`scripts/relocation_rehearsal.py` / `tests/test_relocation_rehearsal.py`는 임시 zipapp과
+합성 workspace를 만들고 writer 종료 후 감사한 바이트를 별도 보존한다. 실제 디렉터리를
+다른 runtime root로 이동하며 이전 경로 부재를 검증한다. 체크아웃과 무관한 cwd에서
+`PYTHONPATH` 없이 zipapp을 실행하고 번들 정책 출처를 검증한다. 라이브 workspace
+인수는 없으며 rehearsal 쓰기는 모두 자동 삭제되는 임시 디렉터리 안에 한정한다.
+
+상환 원금 1000을 포함한 메모, default anchor/write-off, 별도 claim의 slice 등록/open
+이력을 실제 명령으로 만든다. 기존 정책 reader가 정한 자격일·quote·journal index와
+합성 승인 label을 사용한다. 이동 전후 F04/overlay digest·journal·최초 receipt·statement
+합계·reconciliation·검증된 manifest content_digest를 비교하고 session 변경은 분리한다.
+이전 token/instance를 거절하며 동일 operation_id 재제출의 최초 결과 및 경제 효과
+중복 부재를 검증한다. 잘린/체크섬 손상/재봉인된 F04 link 손상 사본은 fail-closed다.
+
+기본 명령 `python3 scripts/relocation_rehearsal.py`는 unsigned 및 `--case dev-keyset`
+경우를 별도로 실행한다 (`--case unsigned`도 지원). 합성 DEV_ONLY keyset은 로딩 전에
+정확히 0600으로 staging하며 보고서·zipapp에 넣지 않는다. mode 0644 거절도 검사한다.
+JSON 형식은 `KIX_CAPITAL_RELOCATION_REHEARSAL_V1`, `SIMULATED`,
+`LOCAL_FILE_WORKSPACE`, `funds_executed: false`다. 실제 검증 결과는
+`docs/VALIDATION.md`를 참조한다. backup service·live snapshot copy·자동 복구·DR 인증·
+cross-host fencing은 구현 범위 밖이다. CAP-11/stage5와 stage7/authentication은
+계속 `NOT_BOUND`이며 실제 자금·PG·은행·KYC·provider 호출은 없다.
+
 ## portfolio-aging-migrations
 
 `capital/portfolio_migrations.py` / `tests/test_portfolio_migrations.py`:
@@ -150,6 +174,16 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 
 어댑터 정체성의 로컬 CLAIM_CONFORMANCE: `tests/adapter_identity_claims.json`과 `python3 scripts/adapter_identity_claims_check.py --execute` (SIMULATED, facade analogue, method divergence 명시). 운영 절차는 [adapter-identity-claims](OPERATOR_HANDBOOK_KO.md#adapter-identity-claims)를 참조한다. 체크아웃 없는 drift는 SKIPPED다.
 
+### Interest accrual trace — CAP-01 / CAP-04
+
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`는 dossier와 같은
+`projection:read` 권한으로 기록된 이자 구간과 상환·회수 증거를 설명한다.
+CAP-01: 원금·금리·기간·정확한 분수·누적 내림·잔여 이월 및 저장된 상환 배분을
+F04/overlay digest에 연결한다. CAP-04: 가속·부도 anchor·상각 적격일의 이자 중지와
+상각 전 이자 회수, 상각 후 residual claim 회수를 구분한다. 모두 `SIMULATED`,
+지급 증거는 `UNVERIFIED_ASSERTED`이며 실자금·실제 회수·새 금융 조건이 아니다.
+결합 누락은 숫자 없는 `NOT_BOUND`, 미인출은 `NOT_APPLICABLE / NOT_DRAWN`이다.
+기존 fold만 사용하고 dossier/export/명령/COA/Protocol/Commerce는 변경하지 않는다.
 `sql-projection-crosscheck`의 추가 로컬 증적: `python3 -m capital.sql_audit FILE`은 먼저 evidence pack 해시를 검증한 다음 stdlib SQLite `:memory:`에서 별도로 표현한 SQL로 원금·청구 액면·수취인 액면·환불 보존과 V1 차변/대변을 비교한다. CAP-12는 KRW의 정확한 정수·10^12 개별 금액 한도와 signed-int64 사전 예산 검증, CAP-13은 `SIMULATION_FIXED_V1`의 거래 헤더(빈 거래 포함)·기장·계정 합계 비교, CAP-14는 해시를 다시 맞춘 산술 오류·중복 source event를 구분하는 테스트, CAP-15는 입력/pack/manifest/section digest와 검사별 결과를 추가한다. V2/V3를 지원하되 V3 오버레이는 해시만 확인하고 회계 검사는 `NOT_CHECKED`다. 결과는 `SIMULATED / LOCAL_ONLY / SYNTHETIC_UNADOPTED`, `funds_executed:false`이며 기존 upstream·stage5/6/7 차단점은 그대로다. 원관측 인증·독립 외부 보증·제공자 인증 완전성·운영 회계 채택을 주장하지 않는다. 영속 DB·COA 지급/상각·세무 처리·실제 자금 실행은 범위 밖이다.
 - portfolio-cashflow-desk (CAP-01/CAP-20): snapshot-backed `#desk` cash ladder, unscheduled legs, server-owned covenant reasons and linked advance details. Settlement cash, principal and contract interest remain separate; no spendable balance, new financial terms, repayment posting or provider integration. Existing clock/refresh/role/CSP boundaries apply.
 

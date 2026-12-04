@@ -270,7 +270,40 @@ for (const op of ['post_recovery', 'post_writeoff']) for (const delivered of [fa
   });
 });
 
-test('a confirmed recovery stays visible when the follow-up state request fails', async ({page, request}) => {
+for (const [outcome, scenario, message] of [
+  ['refused', 'high', '요청 거절: TWO_PERSON_REQUIRED'],
+  ['accepted', 'normal', 'post_recovery · SIMULATED 기록 반영'],
+  ['unknown', 'normal', '요청 결과 UNKNOWN'],
+]) test(`recovery POST result (${outcome}) stays visible when the state refresh fails`, async ({page, request}) => {
+  await withServer(scenario, async () => {
+    const seen = watch(page);
+    await open(page);
+    const view = await overlay(request);
+    if (outcome === 'refused') await fillRecovery(page, view, '50000001', 'demo-alpha-arena');
+    else await fillRecovery(page, view);
+    if (outcome === 'unknown') await page.route('**/api/overlay/commands', route => route.abort());
+    await page.route('**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}), {times: 1});
+    const refresh = page.waitForResponse(response => response.url() === `${base}/api/state`);
+    await page.locator('#desk-recovery-post').click();
+    expect((await refresh).status()).toBe(503);
+    const notice = page.locator('#notice');
+    await expect(notice).toContainText('현재 상태를 조회하지 못했습니다.');
+    await expect(notice).toContainText(message);
+    expect(seen.posts).toHaveLength(1);
+    if (outcome === 'unknown') {
+      expect(JSON.parse(await pending(page))).toEqual(seen.posts[0]);
+      await expect(page.locator('#recover')).toBeEnabled();
+      await expect(page.locator('#desk-recovery-writeoff')).toBeDisabled();
+    } else {
+      expect(await pending(page)).toBeNull();
+      await expect(page.locator('#recovery')).toBeHidden();
+    }
+    expect((await overlay(request)).recovery.entries.map(entry => entry.entry_id)).toEqual(outcome === 'accepted' ? [seen.posts[0].operation_id] : []);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
+test('a confirmed recovery receipt lookup stays visible when the follow-up state request fails', async ({page, request}) => {
   await withServer('normal', async () => {
     const seen = watch(page);
     await open(page);
@@ -319,7 +352,8 @@ test('auditor reads recovery data; observer initial, switch and pending reload s
     await role(page, 'observer');
     await expect(page.locator('#desk-forbidden')).toBeVisible();
     await expect(page.locator('#recover')).toBeDisabled();
-    await page.locator('#recover').click({force: true});
+    await page.locator('#recover').dispatchEvent('click');
+    await expect(page.locator('#role')).toBeEnabled();
     await page.reload();
     await expect(page.locator('#role-status')).toContainText('observer');
     await expect(page.locator('#role')).toBeEnabled();
@@ -328,6 +362,40 @@ test('auditor reads recovery data; observer initial, switch and pending reload s
     const protectedGets = seen.gets.filter(url => url.startsWith('/api/') && !url.startsWith('/api/state') && !url.startsWith('/api/readiness') && !url.startsWith('/api/scenarios'));
     expect(protectedGets).toEqual([]);
     expect(seen.posts).toEqual([]);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
+test('observer resolves a pending legacy F04 command through receipt:read', async ({page}) => {
+  await withServer('normal', async () => {
+    const seen = watch(page);
+    await page.goto(base);
+    const offer = page.getByRole('button', {name: '모의 제안 생성'});
+    await expect(page.locator('#notice')).toContainText('합성 데이터');
+    await page.locator('#fixture').selectOption('sim-pending');
+    await page.route('**/api/commands', async route => {
+      expect((await (await route.fetch()).json()).outcome).toBe('ACCEPTED');
+      await route.abort();
+    });
+    await offer.click();
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    await expect(page.locator('#recover')).toBeEnabled();
+    const original = JSON.parse(await pending(page));
+
+    await role(page, 'observer');
+    await expect(page.locator('#recover')).toBeEnabled();
+    await expect(offer).toBeDisabled();
+    const receiptPath = `/api/operations/${encodeURIComponent(original.operation_id)}?instance_id=${encodeURIComponent(original.instance_id)}`;
+    const lookup = page.waitForResponse(response => response.url() === `${base}${receiptPath}`);
+    await page.locator('#recover').click();
+    const receipt = await (await lookup).json();
+    expect(receipt).toMatchObject({operation_id: original.operation_id, instance_id: original.instance_id, outcome: 'ACCEPTED'});
+    await expect(page.locator('#notice')).toContainText('모의 기록을 반영했습니다.');
+    await expect(page.locator('#recovery')).toBeHidden();
+    await expect(offer).toBeDisabled();
+    expect(await pending(page)).toBeNull();
+    expect(seen.gets.filter(url => url.startsWith('/api/operations/') || url.startsWith('/api/overlay?operation_id='))).toEqual([receiptPath]);
+    expect(seen.posts).toEqual([original]);
     expect(seen.errors).toEqual([]);
   });
 });
