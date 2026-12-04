@@ -411,6 +411,28 @@ class ResidualReviewTests(unittest.TestCase):
                 for reason in report['reasons']:
                     self.assertIn(reason, page.root.text)
 
+    def test_audit_failed_cli_displays_lone_surrogates_in_metadata(self):
+        _, s = self.service()
+        self.capture(s)
+        document = json.loads(self.path.read_bytes())
+        document['saved_at'] = '저장<&>\ud800 / \udfff'
+        document['payload']['state_digest'] = 'tampered'
+        raw = json.dumps(document, ensure_ascii=True).encode('ascii')
+        self.path.write_bytes(raw)
+
+        result = self.cli('--workspace', str(self.directory))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(result.stdout, result.stderr.decode('utf-8'))
+        self.assertEqual(result.stderr, b'')
+        page = Page(result.stdout.decode('utf-8'))
+        self.assertEqual(page.find('h2')[0].text, 'Report status: AUDIT_FAILED')
+        self.assertIn('Workspace audit or in-memory restore failed.', page.root.text)
+        self.assertIn('WORKSPACE_UNREADABLE', page.root.text)
+        fields = [field.text for field in page.find('dd')]
+        self.assertIn('payload_sha256', fields)
+        self.assertIn(r'저장<&>\ud800 / \udfff', fields)
+        self.assertEqual(self.path.read_bytes(), raw)
+
     def test_inactive_restore_cli_failure_does_not_show_empty_population(self):
         _, s = self.service()
         closed(s)

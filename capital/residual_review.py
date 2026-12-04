@@ -60,7 +60,9 @@ def _text(value):
         value = 'true'
     elif value is False:
         value = 'false'
-    return escape(str(value), quote=True)
+    # JSON can carry lone surrogates in audit metadata. Show them as literal escapes.
+    text = str(value).encode('utf-8', errors='backslashreplace').decode('utf-8')
+    return escape(text, quote=True)
 
 
 def _structure(value):

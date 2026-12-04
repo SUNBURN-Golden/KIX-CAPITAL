@@ -1195,6 +1195,7 @@ COMPLETE는 선언된 recorded population의 감사·대사만 뜻한다. 이후
 먼저 읽는다. 추심·면제·cash-release controls·실제 금융 계산·PDF 의존성은 없다.
 원본 바이트와 모드·디렉터리 목록은 변경하지 않는다. 스크립트·외부 리소스 없이
 native tables/details만 사용하며 식별자와 이유 문자열은 literal text로 표시한다.
+감사 메타데이터에 고립된 서로게이트가 있으면 `\ud800`처럼 이스케이프 표기로 표시한다.
 
 <!-- /handbook-section -->
 
