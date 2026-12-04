@@ -9525,3 +9525,37 @@ Chromium tests. Regenerating the standalone closeout and finance vector pack
 from the final evidence reproduced both staged files byte for byte. The
 `SIMULATED` evidence is in
 `build/repayment-recovery-round2-verify.9DMOtc/acceptance.json`.
+
+## Workspace boundary isolation (2026-12-04 KST)
+
+The builder fast-forwarded from `449e73b` to `origin/main` at `9cb7d13`.
+The new stdlib harness starts two loopback services in one interpreter with
+the default local authorizer. It checks colliding case, operation and proposal
+IDs, full original receipts, one-sided restart and independent manifest
+verification. The inputs are `SIMULATED` commands, `READ_ONLY_FIXTURE`
+settlement data and separate mode-0600 `DEV_ONLY` keysets. The existing
+runtime passed the harness.
+
+| Command | Result |
+| --- | --- |
+| `git merge --ff-only origin/main` | Fast-forwarded five commits to `9cb7d13`. |
+| `python3 -m unittest discover -s tests -p test_workspace_isolation.py -v` | First run exposed an incorrect expected workspace kind in the test. Corrected it to `LOCAL_FILE_WORKSPACE`. Both cases passed on the final run. |
+| `python3 -m unittest discover -s tests -p test_coa_candidate.py -v` | 37 passed, including the legacy export and golden byte guards. |
+| `python3 scripts/docs_surface.py --check` | Passed for 38 routes, 277 artifacts and nine stages. |
+| `git diff --exit-code origin/main -- capital/export.py capital/vendor` | Exit 0. The legacy export and full vendor tree match the baseline byte for byte. |
+| `TMPDIR=/dev/shm python3 -m unittest discover -s tests -v` | Stopped the first run after switching the harness to the default authorizer. The final run passed all 1,765 tests in 481.049 seconds. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Eight pinned mock tests passed. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Both passed. |
+| `npm run test:browser` | 123 Chromium tests passed in 3.6 minutes. The listener check after Playwright teardown was empty. |
+| `python3 scripts/build_release.py --out build/workspace-boundary-isolation/package-a` and `python3 scripts/build_release.py --out build/workspace-boundary-isolation/package-b` | Both builds succeeded. |
+| `cmp build/workspace-boundary-isolation/package-a/capital-0.2.0.pyz build/workspace-boundary-isolation/package-b/capital-0.2.0.pyz` | Exit 0. Both packages are byte-identical. |
+| `python3 scripts/smoke_release.py build/workspace-boundary-isolation/package-a/capital-0.2.0.pyz` | All 11 smoke checks passed. |
+
+The browser command ran with `TMPDIR=/dev/shm` inside
+`unshare --user --map-root-user --net --pid --fork --kill-child`. The shell
+enabled loopback with `ip link set lo up` and ran `ss -ltnH` after Playwright.
+The worktree used cached Playwright 1.58.2 and Chromium revision 1208.
+
+Unit discovery and Chromium reported zero skipped tests. The unit suite
+exercised the expected citation skip responses for commands run without a
+Protocol checkout. Verification logs are under `build/workspace-boundary-isolation/`.

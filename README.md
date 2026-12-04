@@ -231,6 +231,13 @@ python3 -m capital.server --workspace ./var/capital-workspace
 # state/export의 durable 값은 LOCAL_FILE_WORKSPACE 입니다. stage5 내구 거래가 아닙니다.
 ```
 
+Two loopback services in one Python process keep their `SIMULATED` histories,
+receipts and proposals independent, even when identifiers match. Use distinct
+`--workspace` directories for file-backed services. Reopening one workspace
+restores its journal and receipts and issues a fresh local session. A separate
+mode-0600 `DEV_ONLY` keyset per workspace provides shared-HMAC integrity.
+Identity and authentication remain `NOT_BOUND`. [Local workspace contract](docs/INTEGRATION.md#opt-in-local-file-workspace)
+
 ## 로컬 아티팩트
 
 0.2.0은 [번들링 결정](docs/decisions/CAPITAL_ARTIFACT_BUNDLING.md)에 따라 최상위 `docs/decisions/*.md` 전부, `docs/CAP_COVERAGE.md`, `scripts/decision_ledger.py`만 런타임 입력으로 추가합니다. 각 파일의 원본 바이트 SHA256은 `RELEASE-MANIFEST.json`에 있습니다. 테스트·keyset·workspace는 포함하지 않습니다. `.pyz`는 빌드 시점 노트 바이트를 서빙하며 이후 체크아웃 편집을 추적하지 않습니다.
