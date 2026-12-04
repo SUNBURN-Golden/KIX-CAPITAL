@@ -1483,9 +1483,12 @@ results. The report validates the loaded underwriting policy before examining
 any case. It requires adopted underwriting inputs, usable caps and decision
 threshold, exactly one of each U1–U6 check in the note, and a borrowing-base
 advance rate for every tier defined in the interest policy. A captured slice
-registry also requires its slice policy. Missing required evidence makes the
-report `INCOMPLETE` with `POLICY_EVIDENCE_NOT_BOUND` and produces the existing
-number-free `NOT_BOUND` underwriting record for each affected case. An audit
+registry also requires its slice policy. Each case needs a payee mapping for its
+beneficiary. Active slices need a payee mapping for their beneficiaries because
+they contribute to every case's portfolio concentration check. Missing required
+evidence makes the report `INCOMPLETE` with `POLICY_EVIDENCE_NOT_BOUND` and
+produces the existing number-free `NOT_BOUND` underwriting record for each
+affected case. The separate F04 previews remain available. An audit
 failure produces `AUDIT_FAILED`. A restoration, reader or invariant failure
 produces `INCOMPLETE`. Both suppress conclusions
 with `cases: null`, with stable reasons and the underlying audit result;

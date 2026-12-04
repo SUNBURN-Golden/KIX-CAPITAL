@@ -92,8 +92,12 @@ def _inventory(service, document, source):
     journal = service.machine.export_journal()
     state = overlay.fold(service.overlay_entries, len(journal))
     policy = service.terms.status()
-    policy_bound = service.underwriting.has_complete_policy() and (
-        service.slice_policy is not None or not slices.registry(state))
+    slice_registry = slices.registry(state)
+    # Active slice exposure contributes to every case's portfolio concentration.
+    slice_policy_bound = not slice_registry or (service.slice_policy is not None and all(
+        service.underwriting.has_payee_mapping(row['beneficiary_role'])
+        for row in slice_registry.values() if row['status'] in slices.ACTIVE))
+    policy_bound = service.underwriting.has_complete_policy() and slice_policy_bound
     source.update({
         'restored_state_digest': state_digest,
         'recorded_sim_day': state['sim_day'],
@@ -116,7 +120,8 @@ def _inventory(service, document, source):
             continue
         preview = service.preview_draw(advance_id, service.instance_id)
         _require_cut(service, original, preview['observed_state_digest'])
-        record = _underwrite(service, advance_id, state['sim_day'], policy_bound)
+        case_policy_bound = policy_bound and service.underwriting.has_payee_mapping(case['beneficiary_role'])
+        record = _underwrite(service, advance_id, state['sim_day'], case_policy_bound)
         _require_cut(service, original, record['observed_state_digest'])
         incomplete = incomplete or record['status'] == 'NOT_BOUND'
         rows.append({

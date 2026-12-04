@@ -134,6 +134,11 @@ class DecisionNoteUnderwriting:
         return (len(checks) == len(_REQUIRED_CHECKS) and set(checks) == _REQUIRED_CHECKS
                 and all(_nonneg_int(rates.get(tier['id'])) for tier in interest['tiers']))
 
+    def has_payee_mapping(self, beneficiary_role):
+        """Check whether the adopted policy maps this beneficiary to payee lines."""
+        margin = self._value('additional_margin')
+        return margin is not None and beneficiary_role in margin['beneficiary_payee_map']
+
     def _gate(self, subject):
         if subject['commit_observed']:
             return _GATE_OBSERVED

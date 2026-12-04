@@ -329,6 +329,32 @@ class OriginationTests(unittest.TestCase):
                     for key in ('checks', 'borrowing_base', 'caps_remaining', 'proposal', 'inputs_digest'):
                         self.assertNotIn(key, record)
 
+    def test_adopted_note_missing_a_beneficiary_payee_mapping_is_incomplete(self):
+        for role, bound_cases in (('fixture-organizer', {'sim-slice-constrained'}),
+                                  ('demo-org-delta', set())):
+            with self.subTest(role=role):
+                def update(block):
+                    margin = block['entries']['additional_margin']['value']
+                    del margin['beneficiary_payee_map'][role]
+
+                note = write_note(self.directory, update)
+                with patch('capital.terms.default_note_path', return_value=note):
+                    code, report = self.cli_report()
+                self.assertTrue(report['source']['audit']['ok'])
+                self.assertEqual(report['source']['loaded_policy']['terms']['items']['additional_margin'], 'ADOPTED')
+                self.assertEqual((code, report['status'], report['reasons']),
+                                 (1, 'INCOMPLETE', ['POLICY_EVIDENCE_NOT_BOUND']))
+                rows = {row['advance_id']: row for row in report['cases']}
+                self.assertEqual(len(rows), 5)
+                self.assertEqual(rows['sim-ready']['fsm_preview']['outcome'], 'WOULD_ACCEPT')
+                self.assertEqual({aid for aid, row in rows.items() if row['underwriting']['status'] == 'BOUND'},
+                                 bound_cases)
+                for aid in rows.keys() - bound_cases:
+                    record = rows[aid]['underwriting']
+                    self.assertEqual(record['status'], 'NOT_BOUND')
+                    for key in ('checks', 'borrowing_base', 'caps_remaining', 'proposal', 'inputs_digest'):
+                        self.assertNotIn(key, record)
+
     def test_missing_slice_policy_alone_retains_unbound_records(self):
         with patch('capital.slices.load_policy', return_value=None):
             report = self.report()
