@@ -881,6 +881,51 @@ disposable settlement book or authenticated recovery cash. `funds_executed`,
 `integrated` and `qualification_claimed` remain false. COA payment postings and
 allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
 
+### Recovery posting desk (SIMULATED)
+
+`#desk-recovery` consumes the existing `/api/overlay` recovery block for the
+selected DEFAULTED case, including disposable books that cannot produce a
+portfolio snapshot. The overlay must match the current F04 state and any
+validated portfolio cut. It displays server source references, quote references,
+available and quoted amounts, waterfall steps, default and write-off eligibility
+days, loss and residual claim values, and recorded allocations / waterfall traces.
+`writeoff_sim_day` is the eligibility day; completed write-offs are identified by
+recorded WRITEOFF entries. Before a trace exists only server quote steps are
+shown. Null values stay unavailable. A case marked `DEFAULT_DAY_UNKNOWN` must
+have an empty quote list. Missing, malformed, stale-cut or NOT_BOUND recovery
+data clears drafts and disables posting. Reserve accounting remains
+`NOT_BOUND`, `reserve_step_version: UNBUILT_V1`.
+
+The organizer sends existing `post_recovery` and `post_writeoff` command shapes
+through `/api/overlay/commands`; no route or permission changes. Recovery copies
+`source_ref` and `quote_ref` unchanged; write-off has no quote field. Both carry
+explicit `approvals`, including `[]`. The initially unselected `sim-approver-a`
+and `sim-approver-b` checkboxes are SIMULATED controls, identity/authentication
+NOT_BOUND, not authenticated second-person approval. A set-off decline reason
+is sent only when explicitly entered. The browser checks integer/label syntax;
+allocation, limits, waterfall order, approval thresholds and policy refusals
+remain server-owned. There is no repayment entry, acceleration control, automatic
+posting, policy change, real collection, reserve or COA posting in this panel.
+
+Drafts are scoped to instance, case, overlay digest and quote identity. Posting
+persists the entire original command under the existing writer lock before one
+POST. Lost or invalid responses preserve UNKNOWN and block all writes across
+reload. The existing result button looks up `/api/overlay?operation_id=...` and
+validates its smaller receipt core independently of the POST envelope, including
+operation, advance, logical day, entry kind and normalized command (approvals,
+source, quote, decline reason). Once a matching receipt clears the pending
+operation, the confirmed posting stays visible even if the follow-up state
+refresh fails. Refresh alone cannot clear pending operations. Absent, malformed,
+mismatched and old-instance receipts remain UNKNOWN without automatic
+resubmission. Existing explicit restart acknowledgement remains available.
+Auditor access is read-only; observer access, including a pending reload and
+result lookup, sends no protected requests.
+
+`tests/browser/support/recovery_server.py` uses stdlib `make_server`,
+`PinnedFsmProducer` and `ScenarioReplaySource` to seed isolated disposable
+SIMULATED books without adding routes. Browser coverage and actual builder
+commands/results are recorded in [VALIDATION.md](VALIDATION.md).
+
 ### Bounded facts collector CLI
 
 `scripts/collect_facts.py` is a Python-stdlib GET client for an already-running
