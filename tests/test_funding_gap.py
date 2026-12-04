@@ -325,6 +325,23 @@ class FundingGapTests(unittest.TestCase):
         self.assert_unavailable(funding_gap.report_workspace(self.workspace, self.schedule_path),
                                 'INVALID_INPUT', 'UNEXPECTED_OR_MISSING_FIELDS')
 
+    def test_unsupported_beneficiary_does_not_hide_invalid_schedule(self):
+        beneficiary = {'beneficiary_id': 'demo-org-beta'}
+        self.assert_unavailable(self.report(**beneficiary), 'UNEVALUATED', 'BENEFICIARY_OUTSIDE_MODEL')
+        lot = {'lot_id': 'synthetic', 'kind': 'INDEPENDENT_SYNTHETIC_ENDOWMENT', 'amount_krw': 1}
+        cases = (
+            ({'horizon_days': 366}, 'HORIZON_OUT_OF_BOUNDS'),
+            ({'sources': [vectors.source(delay=-1)]}, 'DELAY_OUT_OF_BOUNDS'),
+            ({'sources': [vectors.source(day=0)]}, 'RELEASE_ON_OR_BEFORE_CUT'),
+            ({'sources': [vectors.source(amount=12_001)]}, 'RELEASES_EXCEED_SOURCE_BUDGET'),
+            ({'sources': [vectors.source(), vectors.source(day=61)]}, 'CONFLICTING_RELEASE'),
+            ({'opening_cash': opening(cut=1)}, 'OPENING_CASH_CUT_MISMATCH'),
+            ({'opening_cash': opening(lot, lot)}, 'DUPLICATE_OPENING_LOT_ID'),
+        )
+        for changes, reason in cases:
+            with self.subTest(reason=reason):
+                self.assert_unavailable(self.report(**beneficiary, **changes), 'INVALID_INPUT', reason)
+
     def test_unresolved_source_still_validates_release_schedule(self):
         source = {**vectors.source('CLAIM', 'sim-missing', amount=1), 'budget_krw': 1}
         release, = source['releases']
@@ -420,7 +437,8 @@ class FundingGapTests(unittest.TestCase):
         tick(service, 0, 17)
         overlay_action(service, 'post_repayment', 'partial-pay', amount_krw=333)
         envelope = vectors.document(service)
-        for reason in ('RECORDED_REPAYMENT_ALLOCATION_MISMATCH', 'RECORDED_REPAYMENT_POSITION_MISMATCH'):
+        for reason in ('RECORDED_REPAYMENT_ALLOCATION_MISMATCH', 'RECORDED_REPAYMENT_POSITION_MISMATCH',
+                       'RECORDED_REPAYMENT_F04_ID_MISMATCH'):
             with self.subTest(reason=reason):
                 entries = copy.deepcopy(envelope['overlay']['journal'])
                 payload = entries[-1]['payload']
@@ -428,13 +446,42 @@ class FundingGapTests(unittest.TestCase):
                     # Keeps the linked 301 KRW F04 repay and conserves cash, but skips 32 KRW of interest.
                     payload['amount_krw'] = 301
                     payload['allocation']['interest_krw'] = 0
-                else:
+                elif reason == 'RECORDED_REPAYMENT_POSITION_MISMATCH':
                     payload['witness']['principal_before_krw'] = 10_001
+                else:
+                    entries[-1]['overlay_id'] = 'unrelated-payment'
                 altered = {**envelope, 'overlay': overlay.build_section(entries)}
                 report = self.report(altered)
                 self.assertTrue(report['audit']['ok'], report['audit'])
                 self.assert_unavailable(report, 'UNEVALUATED', reason)
                 self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
+
+    def test_audited_repayment_link_must_use_id_derived_from_its_overlay_command(self):
+        service = vectors.book()
+        vectors.draw(service)
+        tick(service, 0, 17)
+        direct_id = 'direct-principal-only'
+        direct = command(service, 'repay', direct_id, amount=301, sequence=1)
+        envelope = vectors.document(service)
+        report = self.report(envelope, sources=[])
+        self.assertEqual(report['status'], EVALUATED, report['issues'])
+        self.assertEqual(dues(report), {'PRINCIPAL': 9_699, 'CONTRACT_INTEREST': 112})
+
+        entries = envelope['overlay']['journal']
+        terms = service.terms.ledger_terms(service.machine.view(ADVANCE), service.fixtures.view(ARENA)['claim'],
+                                           gate='MOCK_COMMIT_OBSERVED', draw_day=0)
+        # The amount, receipt, position and allocation agree, but this command did not issue the F04 repay.
+        posting = overlay.repayment_entry(
+            'unrelated-payment', overlay.fold(entries), journal_index=len(envelope['payload']['journal']),
+            advance_ref=ADVANCE, amount=333, denominator=terms['denominator'], principal_before=10_000,
+            terms_version=terms['terms_version'], f04=(direct_id, direct['result']['effect']['repay_id']),
+            split=service.terms.allocate(10_000, interest_due=32, default_interest_due=0, cash=333),
+        )
+        altered = {**envelope, 'overlay': overlay.build_section([*entries, posting])}
+        report = self.report(altered, sources=[])
+        self.assertTrue(report['audit']['ok'], report['audit'])
+        self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_REPAYMENT_F04_ID_MISMATCH')
+        self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
 
     def test_audited_coupled_repayment_requires_its_overlay_posting(self):
         service = vectors.book()

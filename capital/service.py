@@ -48,7 +48,6 @@ _REASON_MAX = 120  # a reason is a short note; the entry byte bound still applie
 _OVERLAY_TERMS = ('interest_rate', 'term', 'default_loss_treatment')
 _OVERLAY_ID = re.compile(r'[a-zA-Z0-9-]{1,80}\Z')
 _ADVANCE_REF = re.compile(r'sim-[a-zA-Z0-9-]{1,60}\Z')
-_F04_DOMAIN = 'KIX_CAPITAL_REPAY_F04_V1|'
 MAX_OPERATIONS = 500  # bounded local demo, not a financial limit
 OPS = {
     'offer': {'fixture_id', 'amount'}, 'approve': set(),
@@ -60,6 +59,11 @@ OPS = {
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
+
+
+def f04_repayment_operation_id(operation_id):
+    """Derive the F04 principal repay ID for an overlay command per the repayment decision."""
+    return 'rp-' + hashlib.sha256(f'KIX_CAPITAL_REPAY_F04_V1|{operation_id}'.encode()).hexdigest()[:32]
 
 
 def _release_producer(producer):
@@ -2181,7 +2185,7 @@ class CapitalService:
                 raise ApiError('REPAYMENT_PRODUCER_UNSUPPORTED', 409)
             if len(self.receipts) >= MAX_OPERATIONS:
                 raise ApiError('SIMULATION_CAPACITY', 409)
-            f04_id = 'rp-' + hashlib.sha256((_F04_DOMAIN + operation_id).encode()).hexdigest()[:32]
+            f04_id = f04_repayment_operation_id(operation_id)
             sequence = subject['case'].get('next_repayment_sequence')
             if type(sequence) is not int:
                 # A terminal F04 phase (DEFAULTED, CLOSED) exposes no sequence and takes no repay.

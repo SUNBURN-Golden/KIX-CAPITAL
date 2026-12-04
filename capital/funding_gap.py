@@ -11,6 +11,7 @@ from pathlib import Path
 from capital import audit, forecast, overlay, portfolio_snapshot, recovery, resources, shadow, slices, strict_json
 from capital.evidence import offline_service
 from capital.policy import DecisionNoteSettlementPolicy
+from capital.service import f04_repayment_operation_id
 from capital.store import FILE_NAME
 
 SCHEDULE_MAX_BYTES = 1024 * 1024
@@ -170,6 +171,7 @@ def _validate_opening(opening, bounds):
     _day(opening['as_of_sim_day'], bounds)
     total = _amount(opening['total_krw'], bounds)
     observed = 0
+    ids = set()
     for lot in opening['lots']:
         if type(lot) is dict and lot.get('kind') == 'SETTLEMENT_RECEIPT':
             _shape(lot, ('lot_id', 'kind', 'amount_krw', 'reference', 'received_offset_krw'))
@@ -179,7 +181,10 @@ def _validate_opening(opening, bounds):
             _shape(lot, ('lot_id', 'kind', 'amount_krw'))
             if lot['kind'] != 'INDEPENDENT_SYNTHETIC_ENDOWMENT':
                 raise InvalidInput('INVALID_OPENING_LOT_KIND')
-        _label(lot['lot_id'])
+        lot_id = _label(lot['lot_id'])
+        if lot_id in ids:
+            raise InvalidInput('DUPLICATE_OPENING_LOT_ID')
+        ids.add(lot_id)
         observed += _amount(lot['amount_krw'], bounds)
     if observed != total:
         raise InvalidInput('OPENING_CASH_TOTAL_MISMATCH')
@@ -207,8 +212,6 @@ def _validate_schedule(schedule, gap):
         raise InvalidInput('RAW_EVENT_ROW_LIMIT')
     selected = sorted({_label(ref) for ref in advances})
     _integer(len(selected), bounds['advances_min'], bounds['advances_max'], 'UNIQUE_ADVANCE_LIMIT')
-    if schedule['beneficiary_id'] != gap['cashflow_viewpoint']['beneficiary_id']:
-        raise NotBound('BENEFICIARY_OUTSIDE_MODEL')
     horizon = _integer(schedule.get('horizon_days', bounds['horizon_days_default']),
                        bounds['horizon_days_min'], bounds['horizon_days_max'], 'HORIZON_OUT_OF_BOUNDS')
     for source in sources:
@@ -453,6 +456,23 @@ def _scheduled_release_amount(rows, budget):
     return scheduled
 
 
+def _source_submissions(sources):
+    """Validate each submitted reference before resolving beneficiary entitlements."""
+    submissions = {}
+    for spec in sources:
+        ref = spec['reference']['kind'], spec['reference']['id']
+        identity = {field: spec[field] for field in ('basis', 'budget_krw', 'delay_days')}
+        terms, releases = submissions.setdefault(ref, (identity, {}))
+        if terms != identity:
+            raise InvalidInput('CONFLICTING_SOURCE_BUDGET_DELAY_OR_BASIS')
+        _merge_releases(releases, (
+            {**row, 'available_sim_day': row['base_available_sim_day'] + terms['delay_days']}
+            for row in spec['releases']))
+    for terms, releases in submissions.values():
+        _scheduled_release_amount(releases.values(), terms['budget_krw'])
+    return submissions
+
+
 def _verify_release_portions(rows):
     portions = []
     for row in rows:
@@ -495,21 +515,9 @@ class SettlementSources:
                 self.capture, entitlement, self.selected, self.end, self.residual, self.settlement, self.bounds)
         return self.evidence[key]
 
-    def collect(self, schedule, report):
-        submissions = {}
-        for spec in schedule['sources']:
-            ref = spec['reference']['kind'], spec['reference']['id']
-            identity = {field: spec[field] for field in ('basis', 'budget_krw', 'delay_days')}
-            terms, releases = submissions.setdefault(ref, (identity, {}))
-            if terms != identity:
-                raise InvalidInput('CONFLICTING_SOURCE_BUDGET_DELAY_OR_BASIS')
-            _merge_releases(releases, (
-                {**row, 'available_sim_day': row['base_available_sim_day'] + terms['delay_days']}
-                for row in spec['releases']))
-
+    def collect(self, submissions, report):
         groups = {}
         for (kind, name), (terms, releases) in submissions.items():
-            _scheduled_release_amount(releases.values(), terms['budget_krw'])
             reference = {'kind': kind, 'id': name}
             try:
                 entitlement = self.resolve(reference)
@@ -548,16 +556,11 @@ class SettlementSources:
     def opening_cash(self, spec, default, report):
         if spec is None:
             return {'origin': 'DEFAULT_ZERO', 'as_of_sim_day': self.capture.cut, 'total_krw': default, 'lots': []}
-        if spec['as_of_sim_day'] != self.capture.cut:
-            raise InvalidInput('OPENING_CASH_CUT_MISMATCH')
-        lots, ids, intervals = [], set(), defaultdict(list)
+        lots, intervals = [], defaultdict(list)
         independent = False
         for value in sorted(spec['lots'], key=lambda lot: lot['lot_id']):
             lot = {**value, 'status': 'BOUND'}
             lots.append(lot)
-            if lot['lot_id'] in ids:
-                raise InvalidInput('DUPLICATE_OPENING_LOT_ID')
-            ids.add(lot['lot_id'])
             if lot['kind'] == 'INDEPENDENT_SYNTHETIC_ENDOWMENT':
                 if independent:
                     _not_bound(report, lot, 'INDEPENDENT_ENDOWMENT_OVERLAP_UNVERIFIED')
@@ -642,8 +645,14 @@ def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
     subject = {'advance_id': ref, 'draw_day': draw_day, 'terms': {**terms, 'writeoff_day': None}}
     accrued_through = draw_day
     history = capture.interest_history[ref]
-    linked = {entry['payload']['f04_operation_id']: entry for entry in history
-              if entry['kind'] == overlay.KIND_REPAYMENT and entry['payload']['f04_operation_id'] is not None}
+    linked = {}
+    for entry in history:
+        if entry['kind'] != overlay.KIND_REPAYMENT or entry['payload']['f04_operation_id'] is None:
+            continue
+        f04_id = entry['payload']['f04_operation_id']
+        if f04_id != f04_repayment_operation_id(entry['overlay_id']):
+            raise NotBound('RECORDED_REPAYMENT_F04_ID_MISMATCH')
+        linked[f04_id] = entry
     # The coupled F04 ID shape requires the overlay posting to verify allocation.
     if any(COUPLED_REPAYMENT_ID.fullmatch(row['idempotency_key']) and row['idempotency_key'] not in linked
            for _, _, row in repayments):
@@ -858,6 +867,12 @@ def report_workspace(directory, schedule_path):
         if any(row['base_available_sim_day'] + source['delay_days'] <= capture.cut
                for source in schedule['sources'] for row in source['releases']):
             raise InvalidInput('RELEASE_ON_OR_BEFORE_CUT')
+        opening_spec = schedule.get('opening_cash')
+        if opening_spec is not None and opening_spec['as_of_sim_day'] != capture.cut:
+            raise InvalidInput('OPENING_CASH_CUT_MISMATCH')
+        submissions = _source_submissions(schedule['sources'])
+        if schedule['beneficiary_id'] != gap['cashflow_viewpoint']['beneficiary_id']:
+            raise NotBound('BENEFICIARY_OUTSIDE_MODEL')
         report['assumptions'] = {
             'as_of_sim_day': capture.cut, 'start_sim_day': capture.cut + 1,
             'end_sim_day': end, 'horizon_days': horizon, 'raw_event_rows': raw_rows,
@@ -870,8 +885,8 @@ def report_workspace(directory, schedule_path):
         }
         sources = SettlementSources(capture, schedule, selected, end, settlement, residual, bounds,
                                     gap['source_identity_and_budget'])
-        sources.collect(schedule, report)
-        opening = sources.opening_cash(schedule.get('opening_cash'), gap['opening_cash_assumption']['default_krw'], report)
+        sources.collect(submissions, report)
+        opening = sources.opening_cash(opening_spec, gap['opening_cash_assumption']['default_krw'], report)
         report.update(opening_cash=opening, opening_cash_origin=opening['origin'])
         _obligations(capture, selected, schedule['beneficiary_id'], end, bounds, report)
         if not report['issues']:
