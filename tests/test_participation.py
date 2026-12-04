@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from capital.participation import (
     canonical, load_participation_policy, replay_participation,
@@ -14,6 +15,7 @@ from capital.participation import (
 from capital.shadow import (
     FALSE_FLAGS, SHADOW_STATUSES, DecisionNoteShadow, ShadowPolicyPort,
 )
+from scripts import decision_ledger
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOW = ROOT / 'docs' / 'decisions' / 'CAPITAL_PARTICIPATION_WINDOW.md'
@@ -205,6 +207,26 @@ class BindingTests(unittest.TestCase):
                 '"ratio_bps_of_base": 2000', '"ratio_bps_of_base": "2000"', 1), encoding='utf-8')
             self.assertEqual(replay(simple_book(), settlement=settlement)['status'],
                              'SHADOW_NOT_BOUND')
+
+    def test_ledger_invalid_metadata_unbinds_window_and_settlement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for path, entry, parameter in (
+                    (WINDOW, 'adjustment_window_boundary', 'participation_path'),
+                    (SETTLEMENT, 'revenue_participation', 'path')):
+                with self.subTest(note=path.name):
+                    block, = decision_ledger.extract_blocks(path.read_text(encoding='utf-8'))
+                    block['entries'][entry]['cap_rows'] = 'CAP-01'
+                    override = Path(tmp) / path.name
+                    override.write_text(f'```capital-decision-v1\n{canonical(block)}\n```\n',
+                                        encoding='utf-8')
+                    errors, summary = decision_ledger.validate_note(override)
+                    self.assertEqual(summary['status'], 'INVALID')
+                    self.assertIn(f'{entry}: cap_rows must be a list', errors)
+                    result = DecisionNoteShadow(**{parameter: override}).participation_replay(simple_book())
+                    assert_envelope(self, result, 'SHADOW_NOT_BOUND')
+                    self.assertEqual(result['reasons'][0]['code'], 'DECISION_NOT_BOUND')
+                    self.assertEqual(integer_shadow_keys(result), [])
+                    self.assertNotIn('trace', result)
 
 
 class ReplayArithmeticTests(unittest.TestCase):
@@ -573,8 +595,55 @@ class CompositionTests(unittest.TestCase):
     def test_input_book_and_caller_state_are_untouched(self):
         value = simple_book()
         before = copy.deepcopy(value)
-        replay(value)
+        result = replay(value)
+        result['trace'][0]['input']['components'][0]['amount'] = 0
+        result['input_manifest']['claim_ids'].clear()
         self.assertEqual(value, before)
+
+    def test_raw_event_count_is_checked_before_copy(self):
+        value = simple_book()
+        shadow = DecisionNoteShadow()
+        value['events'] *= 256
+        accepted = shadow.participation_replay(value)
+        assert_envelope(self, accepted)
+        self.assertEqual(accepted['duplicate_diagnostics'], [{'event_id': 'o1', 'ignored_copies': 255}])
+        value['events'].append(value['events'][0])
+        with patch('capital.participation._copy_bounded_book') as copy_book:
+            result = shadow.participation_replay(value)
+        copy_book.assert_not_called()
+        assert_envelope(self, result, 'SHADOW_INCONSISTENT')
+        self.assertEqual((result['reasons'][0]['code'], result['reasons'][0]['path']),
+                         ('CAPACITY_EXCEEDED', 'events'))
+        self.assertNotIn('trace', result)
+
+    def test_byte_budget_counts_repeated_payloads_before_validation(self):
+        value = simple_book()
+        value['events'][0]['event_id'] = 'a' * 8192
+        value['events'] *= 256
+        with patch('capital.participation._validate') as validate:
+            result = DecisionNoteShadow().participation_replay(value)
+        validate.assert_not_called()
+        assert_envelope(self, result, 'SHADOW_INCONSISTENT')
+        self.assertEqual((result['reasons'][0]['code'], result['reasons'][0]['path']),
+                         ('CAPACITY_EXCEEDED', '$'))
+        self.assertNotIn('trace', result)
+
+    def test_byte_budget_includes_json_escapes_and_accepts_exact_limit(self):
+        value = simple_book()
+        value['manifest']['book_id'] = 'book"\\newline\n'
+        size = len(canonical(value).encode('utf-8'))
+        text = WINDOW.read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as tmp:
+            override = Path(tmp) / 'window.md'
+            for limit, status in ((size, 'SHADOW_COMPUTED'), (size - 1, 'SHADOW_INCONSISTENT')):
+                with self.subTest(limit=limit):
+                    override.write_text(text.replace('"max_input_bytes": 1048576',
+                                                     f'"max_input_bytes": {limit}', 1),
+                                        encoding='utf-8')
+                    result = DecisionNoteShadow(participation_path=override).participation_replay(value)
+                    assert_envelope(self, result, status)
+                    if limit < size:
+                        self.assertEqual(result['reasons'][0]['code'], 'CAPACITY_EXCEEDED')
 
     def test_determinism_and_reorder_invariance(self):
         c1, c2 = claim('c1', 10), claim('c2', 10)

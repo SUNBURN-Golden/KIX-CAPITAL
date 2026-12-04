@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 import sys
 
-from capital.resources import note_path, read_note, provenance
+from capital.resources import load_ledger, note_path, read_note, provenance
 
 BOOK_SCHEMA = 'capital-participation-book-v1'
 CLASSES = frozenset(('COUNTERPARTY_PROCEEDS', 'PROTECTED_LINES', 'PLATFORM_FEES',
@@ -137,22 +137,29 @@ def _int(value, low, high):
 
 def load_participation_policy(window_note=None, settlement_note=None):
     """Exclusive overrides, raw-byte provenance, and fail-closed semantic binding."""
-    window = read_note(note_path('CAPITAL_PARTICIPATION_WINDOW.md') if window_note is None
-                       else window_note, override=window_note is not None)
-    settlement = read_note(note_path('CAPITAL_SETTLEMENT_POLICY.md') if settlement_note is None
-                           else settlement_note, override=settlement_note is not None)
+    ledger = load_ledger()
+    window_name = 'CAPITAL_PARTICIPATION_WINDOW.md'
+    settlement_name = 'CAPITAL_SETTLEMENT_POLICY.md'
+    window = read_note(note_path(window_name) if window_note is None else window_note,
+                       override=window_note is not None, ledger=ledger)
+    settlement = read_note(note_path(settlement_name) if settlement_note is None else settlement_note,
+                           override=settlement_note is not None, ledger=ledger)
     source = {'window': provenance(window), 'settlement': provenance(settlement),
               'entry_paths': ['entries.' + key for key in _SEMANTICS],
               'terms_entry_path': 'entries.revenue_participation.value'}
     def unbound(reason):
         return ParticipationBinding('SHADOW_NOT_BOUND', reason, canonical(source))
     try:
-        for note, identity in ((window, 'participation-window-decision'),
-                               (settlement, 'settlement-policy-decision')):
+        for note, name, identity in (
+                (window, window_name, 'participation-window-decision'),
+                (settlement, settlement_name, 'settlement-policy-decision')):
             block = note['block']
             if (not block or block['decision_id'] != identity or
                     block['status'] != 'PROVISIONAL_PRODUCT_DECISION' or block['provisional'] is not True):
                 return unbound('missing or unusable decision')
+            errors, _ = ledger.validate_note_bytes(note['raw_bytes'], name)
+            if errors:
+                return unbound('invalid decision schema: ' + name)
         entries = window['block']['entries']
         values = {}
         for key, supported in _SEMANTICS.items():
@@ -229,6 +236,54 @@ def _list(value, path, maximum=None):
         _require(len(value) <= maximum, 'CAPACITY_EXCEEDED', path, 'too many entries before deduplication')
 
 
+def _copy_bounded_book(book, remaining):
+    """Copy JSON containers while charging their compact ASCII JSON byte size."""
+    def spend(size):
+        nonlocal remaining
+        remaining -= size
+        _require(remaining >= 0, 'CAPACITY_EXCEEDED', '$', 'canonical input exceeds byte limit')
+
+    def spend_string(value):
+        spend(len(value) + 2)  # One byte per character plus quotes, before escapes.
+        for offset in range(0, len(value), DEFAULT_BUFFER_SIZE):
+            chunk = value[offset:offset + DEFAULT_BUFFER_SIZE]
+            spend(len(canonical(chunk)) - len(chunk) - 2)
+
+    def copy(value):
+        kind = type(value)
+        if kind is dict:
+            result = {}
+            spend(2)  # Braces.
+            for key, item in value.items():
+                if type(key) is not str:
+                    raise TypeError('JSON object key must be a string')
+                spend(1 + bool(result))  # Colon and any preceding comma.
+                spend_string(key)
+                result[key] = copy(item)
+            return result
+        if kind in (list, tuple):
+            result = []
+            spend(2)  # Brackets.
+            for item in value:
+                spend(bool(result))  # Preceding comma.
+                result.append(copy(item))
+            return result
+        if kind is str:
+            spend_string(value)
+        elif kind is int:
+            # Check a lower bound before converting even an enormous integer.
+            minimum = (value.bit_length() + 3) // 4
+            spend(minimum)
+            spend(len(canonical(value)) - minimum)
+        elif value is None or kind in (bool, float):
+            spend(len(canonical(value)))
+        else:
+            raise TypeError('JSON value required')
+        return value
+
+    return copy(book)
+
+
 def _components(items, path, maximum=None):
     _list(items, path)
     _require(bool(items), 'INVALID_CLASSIFICATION', path, 'nonempty classified components required')
@@ -244,11 +299,8 @@ def _components(items, path, maximum=None):
     return result
 
 
-def _validate(book, binding):
-    limits = dict(zip(_BOUND_KEYS, binding.bounds))
+def _validate(book, binding, limits):
     maximum = limits['max_book_amount']
-    _require(len(canonical(book).encode('utf-8')) <= limits['max_input_bytes'],
-             'CAPACITY_EXCEEDED', '$', 'canonical input exceeds byte limit')
     _shape(book, 'schema manifest claims advances events', '$')
     _require(book['schema'] == BOOK_SCHEMA, 'INVALID_SCHEMA', 'schema', 'unsupported book version')
     m = book['manifest']
@@ -477,9 +529,14 @@ def replay_participation(book, *, binding):
     if binding.status != 'SHADOW_BOUND':
         return _envelope(binding, 'SHADOW_NOT_BOUND', [{'code': 'DECISION_NOT_BOUND', 'path': 'binding', 'detail': binding.reason}])
     try:
-        # JSON copy both enforces the JSON domain and protects caller-owned state.
-        book = json.loads(canonical(book))
-        m, claims, events, duplicates, maximum, input_digest = _validate(book, binding)
+        limits = dict(zip(_BOUND_KEYS, binding.bounds))
+        # Count repeated event references before copying can expand them.
+        events = book.get('events') if type(book) is dict else None
+        if type(events) in (list, tuple):
+            _require(len(events) <= limits['max_input_events'], 'CAPACITY_EXCEEDED', 'events',
+                     'too many entries before deduplication')
+        book = _copy_bounded_book(book, limits['max_input_bytes'])
+        m, claims, events, duplicates, maximum, input_digest = _validate(book, binding, limits)
         calculated = _fold(m, claims, events, binding, maximum)
         return dict(_envelope(binding, 'SHADOW_COMPUTED'), **calculated,
                     input_digest=input_digest, policy_version=binding.policy_version,

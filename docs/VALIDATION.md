@@ -7308,7 +7308,8 @@ Ephemeral logs: `/tmp/participation-merge-unit.log`,
 `/tmp/participation-merge-check-0.log` through
 `/tmp/participation-merge-check-9.log`, and `/tmp/participation-merge-fsm.log`.
 The failed default-port browser attempt is retained separately from the passing
-isolated run. The resolved merge is staged and left uncommitted for the
+isolated run. The resolved merge was staged and left uncommitted for the supervisor.
+
 ## facts-export-collector — conflict-fix round 1 (2026-11-06)
 
 Resolved the incoming-main merge in `README.md`, `docs/INTEGRATION.md`,
