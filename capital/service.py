@@ -1646,7 +1646,7 @@ class CapitalService:
             directive = {k: v for k, v in normalized.items() if k != 'op'} | {'operation_id': directive['operation_id']}
             if directive['operation_id'] == operation_id or directive['at_sim_day'] != to_day:
                 raise ApiError('INVALID_ARGUMENTS')
-        prior = overlay.operation_receipt(self.overlay_entries, operation_id)
+        prior = self._overlay_operation_receipt(self.overlay_entries, operation_id)
         if prior is not None:
             recorded_directive = next((e['payload'].get('tick_directive') for e in self.overlay_entries if e['overlay_id'] == operation_id), None)
             if directive != recorded_directive:
@@ -1742,7 +1742,7 @@ class CapitalService:
             raise ApiError(exc.code, 503) from exc
         self.overlay_entries = candidate
         self._machine_same(frozen)
-        receipt = overlay.operation_receipt(candidate, operation_id)
+        receipt = self._overlay_operation_receipt(candidate, operation_id)
         receipt.update(self._overlay_receipt_common(principal), transport_duplicate=False,
                        overlay_state_digest=overlay.state_digest(overlay.fold(candidate)))
         return receipt
@@ -1918,7 +1918,7 @@ class CapitalService:
             self._require_day(command['at_sim_day'])
             if 'expected_days' in command:
                 self._require_day(command['expected_days'])
-            prior = overlay.operation_receipt(self.overlay_entries, body['operation_id'])
+            prior = self._overlay_operation_receipt(self.overlay_entries, body['operation_id'])
             if prior is not None:
                 if prior.get('entry', {}).get('command') != command:
                     raise ApiError('IDEMPOTENCY_CONFLICT', 409)
@@ -2089,7 +2089,7 @@ class CapitalService:
 
     def _post_recovery_command(self, body, principal):
         command = self._validate_recovery_command(body, principal)
-        prior = overlay.operation_receipt(self.overlay_entries, body['operation_id'])
+        prior = self._overlay_operation_receipt(self.overlay_entries, body['operation_id'])
         if prior is not None:
             if prior.get('entry', {}).get('command') != command:
                 raise ApiError('IDEMPOTENCY_CONFLICT', 409)
@@ -2146,7 +2146,7 @@ class CapitalService:
             raise ApiError('INVALID_ARGUMENTS')
         if 'proposal_id' in body and not agent_ident(proposal):
             raise ApiError('INVALID_ARGUMENTS')
-        prior = overlay.operation_receipt(self.overlay_entries, operation_id)
+        prior = self._overlay_operation_receipt(self.overlay_entries, operation_id)
         if prior is not None:
             wanted = (overlay.COMMAND_REPAY, ref, day, amount, evidence, proposal)
             recorded = (prior['op'], prior.get('advance_ref'), prior.get('at_sim_day'), prior.get('amount_krw'),
@@ -2265,10 +2265,20 @@ class CapitalService:
             self.workspace_status = exc.code
             raise ApiError(exc.code, 503) from exc
         self.overlay_entries = candidate
-        receipt = overlay.operation_receipt(candidate, operation_id)
+        receipt = self._overlay_operation_receipt(candidate, operation_id)
         receipt.update(self._overlay_receipt_common(principal), f04_journal_written=part > 0, transport_duplicate=False,
                        overlay_state_digest=overlay.state_digest(overlay.fold(candidate)))
         return receipt
+
+    @staticmethod
+    def _overlay_operation_receipt(entries, operation_id):
+        """Limit a clock receipt's interest prefix to entries of the interest kind."""
+        if any(entry['overlay_id'] == operation_id and entry['kind'] == overlay.KIND_CLOCK
+               for entry in entries):
+            prefix = f'{operation_id}:interest:'
+            entries = [entry for entry in entries
+                       if entry['kind'] == overlay.KIND_INTEREST or not entry['overlay_id'].startswith(prefix)]
+        return overlay.operation_receipt(entries, operation_id)
 
     def _overlay_receipt_common(self, principal):
         return {'label': OVERLAY_LABEL, 'instance_id': self.instance_id, 'clock_source': overlay.CLOCK_SOURCE,
@@ -2447,7 +2457,7 @@ class CapitalService:
                                     'advances': recovery_rows, 'reserve_binding': 'NOT_BOUND',
                                     'reserve_step_version': 'UNBUILT_V1'}
                 if operation_id is not None:
-                    receipt = overlay.operation_receipt(self.overlay_entries, operation_id)
+                    receipt = self._overlay_operation_receipt(self.overlay_entries, operation_id)
                     body['operation'] = receipt if receipt is not None else {
                         'outcome': 'UNKNOWN', 'operation_id': operation_id, 'retry_authorized': False}
                 return self._terms_envelope(body)

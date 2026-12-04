@@ -387,6 +387,36 @@ class ObservabilityHttpTests(unittest.TestCase):
                 self.assertEqual(service.storage.load(), workspace)
                 self.assertEqual(json.dumps(service.overlay_entries), entries)
 
+    def test_clock_receipts_ignore_external_facts_with_interest_prefix(self):
+        for fact_day in (0, 7):
+            with self.subTest(fact_day=fact_day):
+                self.start()
+                try:
+                    service = self.server.service
+                    draw_book(service)
+                    operation_id = 'obs-interest-prefix'
+                    tick = self.clock_body(operation_id, 0, 7)
+                    fact = fact_command(
+                        service, f'{operation_id}:interest:sim-fact-only',
+                        fact_payload(sim_day=fact_day, effective_sim_day=fact_day, captured_sim_day=fact_day),
+                        at_sim_day=fact_day)
+                    if fact_day == 0:
+                        self.overlay_attempt(fact, ('record_external_fact', 'NEW_SUCCESS'))
+                    first = self.overlay_attempt(tick, ('advance_day', 'NEW_SUCCESS'))
+                    self.assertEqual([posting['advance_id'] for posting in first['postings']], ['sim-a'])
+                    if fact_day == 7:
+                        self.overlay_attempt(fact, ('record_external_fact', 'NEW_SUCCESS'))
+
+                    workspace = service.storage.load()
+                    replay = self.overlay_attempt(tick, ('advance_day', 'REPLAY'))
+                    self.assertEqual(replay['postings'], first['postings'])
+                    status, raw = self.request('GET', f'/api/overlay?operation_id={operation_id}')
+                    self.assertEqual(status, 200, raw)
+                    self.assertEqual(json.loads(raw)['operation']['postings'], first['postings'])
+                    self.assertEqual(service.storage.load(), workspace)
+                finally:
+                    self.stop()
+
     def test_external_fact_replay_and_conflict_after_tick(self):
         self.start()
         service = self.server.service
