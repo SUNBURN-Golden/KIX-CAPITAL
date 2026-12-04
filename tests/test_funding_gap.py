@@ -412,6 +412,22 @@ class FundingGapTests(unittest.TestCase):
             self.assert_unavailable(self.report(opening_cash=opening(first, {**second, 'received_offset_krw': 99})),
                                     'UNEVALUATED', 'OVERLAPPING_OPENING_RECEIPT_PORTIONS')
 
+            large_endowment = {**endowment, 'amount_krw': 1_000_000_000_000}
+            receipt = {**first, 'amount_krw': 1}
+            cash = opening(large_endowment, receipt)
+            report = self.report(opening_cash=cash)
+            self.assertEqual(report['status'], EVALUATED, report['issues'])
+            self.assertEqual(report['opening_cash']['total_krw'], 1_000_000_000_001)
+            self.assertEqual(day(report, 1)['opening_carry_krw'], 1_000_000_000_001)
+            self.assertEqual(day(report, 62)['closing_carry_krw'], 1_000_000_000_001)
+            self.assertEqual(report['opening_cash']['lots'][1]['recorded_distribution_krw'], 200)
+            self.assert_reconciles(report)
+            self.assert_unavailable(self.report(opening_cash={**cash, 'total_krw': large_endowment['amount_krw']}),
+                                    'INVALID_INPUT', 'OPENING_CASH_TOTAL_MISMATCH')
+            oversized_lot = {**large_endowment, 'amount_krw': 1_000_000_000_001}
+            self.assert_unavailable(self.report(opening_cash=opening(oversized_lot)),
+                                    'INVALID_INPUT', 'AMOUNT_OUT_OF_BOUNDS')
+
     def test_partial_repayment_preserves_fractional_carry_and_excludes_paid_interest(self):
         service = vectors.book()
         vectors.draw(service)
@@ -483,7 +499,7 @@ class FundingGapTests(unittest.TestCase):
         self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_REPAYMENT_F04_ID_MISMATCH')
         self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
 
-    def test_audited_coupled_repayment_requires_its_overlay_posting(self):
+    def test_coupled_id_shape_alone_cannot_prove_interest_was_paid(self):
         service = vectors.book()
         vectors.draw(service)
         tick(service, 0, 17)
@@ -493,13 +509,25 @@ class FundingGapTests(unittest.TestCase):
         repay_key = payment['f04']['operation_id']
         repayment, = [row for row in envelope['payload']['journal'] if row['idempotency_key'] == repay_key]
         self.assertEqual(repayment['body']['amount'], 301)
+        posted = self.report(envelope)
+        self.assertEqual(posted['status'], EVALUATED, posted['issues'])
+        self.assertEqual(dues(posted), {'PRINCIPAL': 9_699, 'CONTRACT_INTEREST': 80})
+
         entries = [row for row in envelope['overlay']['journal'] if row['kind'] != overlay.KIND_REPAYMENT]
         altered = {**envelope, 'overlay': overlay.build_section(entries)}
+        direct = vectors.book()
+        vectors.draw(direct)
+        tick(direct, 0, 17)
+        command(direct, 'repay', repay_key, amount=301, sequence=1)
+        # With the same caller-chosen ID, direct repayment leaves identical captured facts.
+        direct_envelope = vectors.document(direct)
+        self.assertEqual(altered, direct_envelope)
 
-        report = self.report(altered)
+        report = self.report(direct_envelope)
         self.assertTrue(report['audit']['ok'], report['audit'])
-        self.assert_unavailable(report, 'UNEVALUATED', 'COUPLED_REPAYMENT_POSTING_MISSING')
-        self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
+        self.assertEqual(report['status'], EVALUATED, report['issues'])
+        self.assertEqual(dues(report), {'PRINCIPAL': 9_699, 'CONTRACT_INTEREST': 112})
+        self.assert_reconciles(report)
 
     def test_unselected_closed_advance_needs_verified_accrual_and_payment_to_release_source(self):
         service = vectors.book()

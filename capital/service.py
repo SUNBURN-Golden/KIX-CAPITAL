@@ -10,7 +10,7 @@ import uuid
 
 from capital import __version__
 from capital.assets import declared as declared_assets, matches as asset_matches
-from capital import assets, coa, covenants, dossier, forecast, margin, overlay, portfolio_snapshot, recovery, risk, risk_whatif, shared_caps
+from capital import assets, coa, covenants, dossier, forecast, interest_trace, margin, overlay, portfolio_snapshot, recovery, risk, risk_whatif, shared_caps
 from capital.agent_lane import AgentLane, AgentLaneError, ident as agent_ident
 from capital.auth import (
     AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_WITHDRAW,
@@ -1492,23 +1492,23 @@ class CapitalService:
     def _overlay_not_bound(self, reason=TERMS_NOT_BOUND):
         return ApiError('NOT_BOUND', 400, {'reason': reason})
 
-    def _overlay_subjects(self, entries):
+    def _overlay_subjects(self, entries, *, advance_id=None):
         """One subject per drawn advance. Tier comes from the accepted draw receipt's gate."""
         draws = {}
         for index, row in enumerate(self.machine.export_journal()):
-            if row['op'] == 'draw':
+            if row['op'] == 'draw' and (advance_id is None or row['advance_id'] == advance_id):
                 draws[row['advance_id']] = (index, row['idempotency_key'])
         subjects = []
-        for advance_id in sorted(draws):
-            index, key = draws[advance_id]
-            case = self.machine.view(advance_id)
+        for ref in sorted(draws):
+            index, key = draws[ref]
+            case = self.machine.view(ref)
             try:
                 gate = self.receipts[key]['receipt']['result']['credit']['settlement_gate']
             except (KeyError, TypeError):
                 raise self._overlay_not_bound('draw receipt gate not found')
-            claim = self.fixtures.view(self.case_fixtures[advance_id])['claim']
+            claim = self.fixtures.view(self.case_fixtures[ref])['claim']
             draw_day = overlay.draw_day_for(entries, index)
-            subjects.append({'advance_id': advance_id, 'case': case, 'claim': claim, 'gate': gate,
+            subjects.append({'advance_id': ref, 'case': case, 'claim': claim, 'gate': gate,
                              'draw_day': draw_day, 'principal': case['outstanding_exposure']})
         return subjects
 
@@ -2249,6 +2249,15 @@ class CapitalService:
                 'actor': overlay.ACTOR, 'role': principal.role, 'role_provenance': ROLE_PROVENANCE,
                 'funds_executed': False, 'f04_journal_written': False, 'economic_finality_claimed': False}
 
+    @staticmethod
+    def _overlay_interest_due(state, advance_id):
+        gate = overlay.advance_gate(state, advance_id)
+        recovered = recovery.recovered(state, advance_id)
+        if recovered['writeoff_sim_day'] is not None:
+            return {'interest_due_krw': 0, 'default_interest_due_krw': 0}
+        return {'interest_due_krw': gate['interest_due_krw'] - recovered['paid_interest_krw'],
+                'default_interest_due_krw': gate['default_interest_due_krw'] - recovered['paid_default_krw']}
+
     def _overlay_row(self, subject, state, status):
         case, advance_id = subject['case'], subject['advance_id']
         recorded = state['advances'].get(advance_id)
@@ -2257,19 +2266,14 @@ class CapitalService:
         paid = state.get('repayment', {}).get('advances', {}).get(advance_id)
         paid_interest = paid['paid_interest_krw'] if paid else 0
         paid_default = paid['paid_default_krw'] if paid else 0
-        interest = (recorded['posted_contract_krw'] if recorded else 0) - paid_interest
-        default = (recorded['posted_default_krw'] if recorded else 0) - paid_default
-        outstanding = subject['principal']
+        due = self._overlay_interest_due(state, advance_id)
+        interest, default = due['interest_due_krw'], due['default_interest_due_krw']
         recovered = recovery.recovered(state, advance_id)
-        interest -= recovered['paid_interest_krw']
-        default -= recovered['paid_default_krw']
-        outstanding -= recovered['principal_recovered_krw'] + recovered['written_off_krw']
-        if recovered['writeoff_sim_day'] is not None:
-            interest = default = 0
+        outstanding = subject['principal'] - recovered['principal_recovered_krw'] - recovered['written_off_krw']
         row = {'advance_id': advance_id, 'phase': case['phase'], 'draw_day': subject['draw_day'],
                'tier': 'NOT_APPLICABLE' if terms is None else terms['tier'],
                'principal_outstanding_krw': outstanding,
-               'interest_due_krw': interest, 'default_interest_due_krw': default,
+               **due,
                'interest_paid_krw': paid_interest, 'default_interest_paid_krw': paid_default,
                'unapplied_cash_krw': paid['unapplied_cash_krw'] if paid else 0,
                'accrued_through_sim_day': recorded['last_accrued_day'] if recorded else subject['draw_day']}
@@ -2436,6 +2440,21 @@ class CapitalService:
             journal_length = len(self.machine.export_journal())
             try:
                 return self._terms_envelope(dossier.build(self, instance_id, advance_id))
+            finally:
+                if not self._same_frozen(frozen) or len(self.machine.export_journal()) != journal_length:
+                    raise ApiError('READ_ONLY_INVARIANT', 500)
+
+    def interest_trace(self, advance_id, instance_id):
+        """Explain recorded postings under the dossier's read-only boundary."""
+        with self.lock:
+            if not instance_id or instance_id != self.instance_id:
+                raise ApiError('SESSION_CHANGED', 409)
+            if advance_id not in self.case_fixtures:
+                raise ApiError('CASE_NOT_FOUND', 404)
+            frozen = self._frozen()
+            journal_length = len(self.machine.export_journal())
+            try:
+                return interest_trace.build(self, instance_id, advance_id)
             finally:
                 if not self._same_frozen(frozen) or len(self.machine.export_journal()) != journal_length:
                     raise ApiError('READ_ONLY_INVARIANT', 500)

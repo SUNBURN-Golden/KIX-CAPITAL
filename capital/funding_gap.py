@@ -25,7 +25,6 @@ GAP_ITEMS = (
 )
 DUE_KINDS = (forecast.LEG_PRINCIPAL, forecast.LEG_INTEREST)
 LABEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', re.ASCII)
-COUPLED_REPAYMENT_ID = re.compile(r'rp-[0-9a-f]{32}')
 BOUND_FIELDS = (
     'advances_min', 'advances_max', 'sources_min', 'sources_max', 'raw_event_rows_max',
     'horizon_days_default', 'horizon_days_min', 'horizon_days_max',
@@ -169,7 +168,9 @@ def _validate_opening(opening, bounds):
     if opening['origin'] != 'EXPLICIT_SYNTHETIC_ASSUMPTION' or type(opening['lots']) is not list:
         raise InvalidInput('INVALID_OPENING_CASH')
     _day(opening['as_of_sim_day'], bounds)
-    total = _amount(opening['total_krw'], bounds)
+    total = opening['total_krw']
+    if type(total) is not int or total < 0:
+        raise InvalidInput('AMOUNT_OUT_OF_BOUNDS')
     observed = 0
     ids = set()
     for lot in opening['lots']:
@@ -645,6 +646,8 @@ def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
     subject = {'advance_id': ref, 'draw_day': draw_day, 'terms': {**terms, 'writeoff_day': None}}
     accrued_through = draw_day
     history = capture.interest_history[ref]
+    # Only a recorded overlay link establishes coupling. A direct F04 repay
+    # can use the same ID format and reduces principal on its journal day.
     linked = {}
     for entry in history:
         if entry['kind'] != overlay.KIND_REPAYMENT or entry['payload']['f04_operation_id'] is None:
@@ -653,10 +656,6 @@ def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
         if f04_id != f04_repayment_operation_id(entry['overlay_id']):
             raise NotBound('RECORDED_REPAYMENT_F04_ID_MISMATCH')
         linked[f04_id] = entry
-    # The coupled F04 ID shape requires the overlay posting to verify allocation.
-    if any(COUPLED_REPAYMENT_ID.fullmatch(row['idempotency_key']) and row['idempotency_key'] not in linked
-           for _, _, row in repayments):
-        raise NotBound('COUPLED_REPAYMENT_POSTING_MISSING')
     moves = iter(repayments)
     previous, following = None, next(moves, None)
     for entry in history:
