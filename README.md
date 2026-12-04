@@ -1,5 +1,37 @@
 # KIX Capital
 
+## Disposable workspace relocation rehearsal
+
+```sh
+python3 scripts/relocation_rehearsal.py
+python3 scripts/relocation_rehearsal.py --case unsigned
+python3 scripts/relocation_rehearsal.py --case dev-keyset
+```
+
+The stdlib harness builds a temporary zipapp and creates bounded synthetic repayment,
+default/write-off and claim-slice history. After stopping and reaping its writer, it
+audits a captured document, preserves a separate untouched capture, physically moves
+the workspace into a different runtime directory, and starts the staged zipapp from
+an unrelated directory with `PYTHONPATH` removed and Python flags `-I -S -B`.
+Isolated mode and disabled site initialization keep startup hooks out of the child.
+All rehearsal writes are disposable.
+It accepts no live workspace argument and stages only the archive, `workspace.json`
+and, in the separate DEV_ONLY-keyset case, a synthetic keyset at exact mode 0600.
+The harness requires verified DEV_ONLY export integrity in the keyset case and
+an unsigned export manifest in the unsigned case. The zipapp itself is unsigned.
+
+`KIX_CAPITAL_RELOCATION_REHEARSAL_V1` JSON reports matching F04/overlay digests,
+receipt and journal hashes, statement totals, reconciliation, bundled policy provenance,
+session fencing, first-result replay and three corrupt-copy refusals. Exit codes:
+0 all cases pass, 1 rehearsal failure, 2 argument misuse. Reports omit tokens, keysets,
+key bytes, paths and raw subprocess diagnostics. The keyset is never bundled.
+Results are `SIMULATED`, `LOCAL_FILE_WORKSPACE`, `funds_executed: false`.
+No backup service, live snapshot copying, automatic repair, disaster-recovery
+certification or cross-host fencing is provided. CAP-11/stage5 and stage7 remain
+`NOT_BOUND`; shared-HMAC integrity is not authentication. See
+[the integration contract](docs/INTEGRATION.md#workspace-relocation-rehearsal) and
+[measured validation](docs/VALIDATION.md#workspace-relocation-rehearsal).
+
 ## Offline portfolio aging and watch migrations
 
 ```sh
@@ -199,6 +231,13 @@ python3 -m capital.server --workspace ./var/capital-workspace
 # state/export의 durable 값은 LOCAL_FILE_WORKSPACE 입니다. stage5 내구 거래가 아닙니다.
 ```
 
+Two loopback services in one Python process keep their `SIMULATED` histories,
+receipts and proposals independent, even when identifiers match. Use distinct
+`--workspace` directories for file-backed services. Reopening one workspace
+restores its journal and receipts and issues a fresh local session. A separate
+mode-0600 `DEV_ONLY` keyset per workspace provides shared-HMAC integrity.
+Identity and authentication remain `NOT_BOUND`. [Local workspace contract](docs/INTEGRATION.md#opt-in-local-file-workspace)
+
 ## 로컬 아티팩트
 
 0.2.0은 [번들링 결정](docs/decisions/CAPITAL_ARTIFACT_BUNDLING.md)에 따라 최상위 `docs/decisions/*.md` 전부, `docs/CAP_COVERAGE.md`, `scripts/decision_ledger.py`만 런타임 입력으로 추가합니다. 각 파일의 원본 바이트 SHA256은 `RELEASE-MANIFEST.json`에 있습니다. 테스트·keyset·workspace는 포함하지 않습니다. `.pyz`는 빌드 시점 노트 바이트를 서빙하며 이후 체크아웃 편집을 추적하지 않습니다.
@@ -349,6 +388,38 @@ custody, distributed lease fencing, stage5 durability and SEMANTIC_CONFORMANCE
 remain outside this table.
 
 `GET /api/portfolio/snapshot?instance_id=<current instance>` returns one SIMULATED local diagnostic cut of terms rollup, risk, covenant watch and forecast. It requires `projection:read`; current session identity is mandatory. `COMPLETE` is limited to the in-process pinned producer with immutable fixture views, bound loaded terms and healthy reconciled storage. Gate-fake, mutable sources and degraded/unbound inputs return explicit `INCOMPLETE` diagnostics, never fabricated totals. The cut carries business, overlay, fixture and policy-input digests plus a deterministic snapshot digest. Terms rollup keeps draw day 0 while risk/covenants/forecast use recorded draw days; settlement cash day remains `EXPECTED_DAY_NOT_PROVIDED`. No workspace writes or real funds occur. Authentication, cross-process cuts and historical storage remain NOT_BOUND/out of scope. See `tests/test_portfolio_snapshot.py` for controlled concurrency and read-only evidence and `docs/INTEGRATION.md` for the contract.
+
+### Interest accrual trace · SIMULATED
+
+`GET /api/cases/{advance_id}/interest-trace?instance_id=` returns a detached
+`KIX_CAPITAL_INTEREST_TRACE_V1` JSON report under the dossier's `projection:read`
+permission (organizer/auditor). It explains recorded interest postings and stored
+repayment/recovery witnesses, with F04 and overlay digest bindings. It never
+accrues interest or changes the dossier, export, commands, or COA postings.
+
+Each segment retains its overlay index/id, F04 journal boundary, posting day,
+principal, tier, rates, terms version, elapsed `from_day`/`to_day` boundaries and
+recorded contractual/default day split. Components show reduced exact cumulative
+fractions before/after, their difference, posted KRW and carried remainders.
+Posting equals the difference of cumulative floors independently per bucket;
+sub-won carry survives payments. Recorded day counts remain authoritative: the
+reader never adjusts interval endpoints or recalculates historical pricing.
+Same-day operations add no synthetic segment. See [interval examples and payment
+scopes](docs/INTEGRATION.md#interest-accrual-trace).
+
+Payments are `UNVERIFIED_ASSERTED`: allocations, arithmetic witnesses, optional
+citations, F04 references and resolved receipts are copied. Recovery quote/policy
+witnesses are retained; post-write-off residual recoveries have no interest
+allocation. Totals reconcile separate repayment, recovery and write-off scopes
+against the existing fold. A drawn case without a recorded overlay terms binding
+has `NOT_BOUND` computed blocks, including after a legacy v1 restore. A missing
+draw gate affects only its own case. Unbound computed blocks carry status and
+reason, and raw recorded payloads remain visible. With usable terms, undrawn
+cases use `NOT_APPLICABLE / NOT_DRAWN` and bound cases may have no postings yet.
+`trace_digest` is canonical SHA256 with the dossier's volatile-field exclusions,
+for local integrity only, with no authentication claim. No hypothetical repricing,
+waivers, maturity extension, UI, financial-term choices or external execution.
+Tests: `tests/test_interest_trace.py`.
 
 ### Advance case dossier · SIMULATED
 
