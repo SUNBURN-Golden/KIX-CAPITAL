@@ -1,5 +1,75 @@
 # Capital local API and future integration
 
+## Workspace relocation rehearsal
+
+`python3 scripts/relocation_rehearsal.py` runs unsigned and DEV_ONLY-keyset cases
+independently; `--case unsigned` and `--case dev-keyset` select one. There is no
+live-workspace option. All writes, including archive construction and staged keysets,
+are inside disposable temporary directories. Every zipapp child, including the keyset
+permission probe, uses loopback port 0, a scrubbed `PYTHONPATH`, and `-I -S -B` to
+isolate Python and disable site initialization. Every child is stopped and reaped.
+
+The harness reuses release subprocess helpers and the offer/approve/bind/draw command
+fixtures from `smoke_release.STEPS`. With immutable `FixtureViews`, it advances the
+logical clock, posts the existing synthetic interest-plus-1000-principal repayment,
+defaults after overlay creation, reads the write-off day from the recovery view and
+explicitly posts write-off then. It registers/opens a slice on `demo-delta-small` with
+the current quote and F04 journal index. Slice face is a synthetic one fifth of the
+observed quote maximum, following the existing seed/test sizing pattern; this adds no
+financial term. Existing synthetic approval labels are reused. Required nonempty
+history kinds are `repayment`, `default_anchor`, `WRITEOFF`, `SLICE_PROPOSE`, `SLICE_OPEN`.
+
+After live evidence capture the writer must exit before `workspace.json` is read once.
+`audit_workspace_bytes` checks those exact bytes and reconciles them against the live
+cut. A separate capture directory is never opened by writable storage. The harness
+removes only its stopped disposable lock artifact, physically moves the populated
+workspace to a different runtime root, and verifies the old path is absent. The
+runtime stages exactly the zipapp, document and optional committed synthetic keyset
+(copied to exact mode 0600 before loading). Presence and byte hashes are checked before
+launch, avoiding empty-book or missing-key generation fallbacks. A third unrelated
+working directory contains no runtime inputs. Bundled provenance and every release
+manifest file hash are checked against the staged archive.
+
+Stable internal evidence compares both complete journals, F04 receipt/fingerprint maps
+including original writer identities, command lookup cores, all statement categories
+and totals, fixture/source/policy provenance, slice views, reconciliation results and
+the independently verified export manifest `content_digest`. Each manifest must be
+unsigned in the unsigned case or verify with the staged DEV_ONLY keyset in the keyset
+case. The stable comparison excludes the top-level session identities on policy
+envelopes and retains nested fields.
+F04 duplicates retain original receipt identity; overlay duplicate envelopes carry the
+current session. Recovery POST uses the generic overlay memo label while lookup retains
+its recorded SIMULATED label; both are checked. Old tokens get `403 LOCAL_TOKEN_REQUIRED`;
+stale command instances and F04 receipt lookup get `409 SESSION_CHANGED`. Every submitted
+body is replayed under the fresh instance, must return `transport_duplicate`, and must
+preserve original lookup results. Changed bodies on both command routes must return
+`409 IDEMPOTENCY_CONFLICT`. Business evidence, counts, totals and document bytes must
+remain unchanged. Process counters are not treated as business evidence.
+
+Truncation, unresealed payload checksum damage and a re-folded/resealed invalid
+F04-default link are tested in separate disposable copies. Each must fail the offline
+audit and restore, return `WORKSPACE_UNREADABLE` and 503 on both valid command routes,
+and preserve the damaged bytes. The DEV_ONLY-keyset case also rejects mode 0644 without repair. The zipapp itself
+remains unsigned; DEV_ONLY applies only to export integrity.
+The final destination is audited again; preserved capture bytes and its complete tree
+inventory must still match.
+
+Stdout is one allowlisted `KIX_CAPITAL_RELOCATION_REHEARSAL_V1` JSON report: `label:
+SIMULATED`, `workspace_kind: LOCAL_FILE_WORKSPACE`, `funds_executed: false`,
+`authentication: NOT_BOUND`, `stage5_durable_transactions: NOT_BOUND`,
+`stage7_authenticated_export: false`, per-case checks/evidence/session/corruption checks,
+and limitations. Evidence contains hashes, counts, totals and check outcomes; tokens,
+keysets, key bytes, session identities, local paths and raw diagnostics are excluded.
+Hashes incorporating original writer identities may vary between independent rehearsals;
+stability is asserted across each actual relocation. Exit 0 requires every selected
+case to pass; failure is exit 1 with sanitized codes; CLI misuse is exit 2.
+
+This is a stopped-writer, one-host LOCAL_FILE_WORKSPACE rehearsal. It implements no
+backup service, live snapshot copying, automatic repair, disaster-recovery certification,
+cross-host fencing or new storage format. Recovery coverage means default/write-off
+history, not observed cash recovery. CAP-11/stage5 and stage7 remain NOT_BOUND.
+Shared-HMAC DEV_ONLY integrity is not authentication. No provider calls or funds execute.
+
 ## Offline portfolio migration contract
 
 `python3 -m capital.portfolio_migrations --before DIR_A --after DIR_B` requires two
@@ -490,6 +560,8 @@ Outside the route-by-role cells the table also pins these cases. Each lists what
 | unregistered GET path | `GET /api/no-such-route` | every caller: 404 NOT_FOUND |
 | unregistered POST path | `POST /api/no-such-route` | organizer, auditor, observer, agent: 404 NOT_FOUND; no-token: 403 LOCAL_TOKEN_REQUIRED |
 | near-miss GET path | `GET /api/projection/extra`, `GET /api/state/`, `GET /api/preview` | organizer: 404 NOT_FOUND |
+| near-miss interest trace path | `GET /api/cases/sim-mtx/interest-trace/`, `GET /api/cases/sim-mtx/nested/interest-trace` | organizer: 404 NOT_FOUND |
+| interest trace rejects extra or repeated arguments | `GET /api/cases/sim-mtx/interest-trace?instance_id=@instance&cash=1`, `GET /api/cases/sim-mtx/interest-trace?instance_id=@instance&instance_id=@instance` | organizer: 400 INVALID_ARGUMENTS |
 | near-miss POST path | `POST /api/session/` | organizer: 404 NOT_FOUND |
 | GET on a POST-only route | `GET /api/commands`, `GET /api/session`, `GET /api/overlay/commands`, `GET /api/agent/query_grant`, `GET /api/agent/query_subject`, `GET /api/agent/propose_action`, `GET /api/agent/withdraw_proposal`, `GET /api/agent/propose_grant_change`, `GET /api/agent/execute` | every caller: 404 NOT_FOUND |
 | POST on a GET-only route | `POST /api/state` | organizer, auditor, observer, agent: 404 NOT_FOUND; no-token: 403 LOCAL_TOKEN_REQUIRED |
@@ -510,6 +582,76 @@ Outside the route-by-role cells the table also pins these cases. Each lists what
 | static asset ignores token and role headers | `GET /`, `GET /app.js`, `GET /style.css` | bogus-token: 200 |
 | static asset ignores token and role headers | `GET /`, `GET /app.js`, `GET /style.css` (X-Capital-Role: clerk) | no-token: 200 |
 <!-- generated:auth-matrix end -->
+
+### Interest accrual trace
+
+`GET /api/cases/{advance_id}/interest-trace?instance_id=` shares the dossier's
+`projection:read` permission, session/case checks, one lock and frozen-state guard.
+It accepts only one `instance_id` parameter. Missing/stale sessions return
+`409 SESSION_CHANGED`, unknown cases `404 CASE_NOT_FOUND`, unknown/repeated
+parameters `400 INVALID_ARGUMENTS`, and malformed child paths `404 NOT_FOUND`.
+The permission-catalog prefix `/api/cases/` covers both case routes under the
+existing `projection:read` permission.
+
+The detached `SIMULATED / READ_ONLY_INTEREST_TRACE` response contains `cut`,
+`segments`, `payments`, `events`, `totals`, `diagnostics` and `trace_digest`, with
+`funds_executed`, `workspace_mutated` and `write_authorized` false. `cut` binds the
+F04 state digest and journal length, overlay fold digest and raw journal length,
+and recorded terms binding. The full overlay folds with the F04 length bound
+before case selection; identical IDs count once, conflicting IDs fail closed.
+Raw overlay indices always identify the first effective occurrence.
+
+For each interest posting, `recorded_payload` preserves the writer's principal,
+rate, tier, terms version, draw/maturity days, `from_day`, `to_day`, day counts and
+optional recovery witness. The interval endpoints are elapsed-time boundaries,
+not a new calendar inclusion rule: ordinary draw day 0 to day 3 records three
+contractual days; across maturity 60, day 59 to 61 records one contractual and
+one default day. Recovery acceleration to day 25 followed by a day-40 tick
+retains the writer's split (25 contractual and 15 default elapsed days in total).
+A default anchor at day 10 can lower effective maturity to 10. Its stored
+write-off eligibility day is the accrual stop, even if the clock jumps past it
+and the write-off command is posted later. The trace keeps posting day, segment
+end, anchor day, effective stop day and write-off posting day distinct.
+Historical day splits (including any writer minimum-day convention) are copied;
+no day is silently added or removed. Same-day commands add no accrual segment.
+
+For each contractual/default component, `exact_increment = cumulative_after -
+cumulative_before`, `remainder = cumulative_exact - floor(cumulative_exact)`,
+and `posted_krw = floor(cumulative_after) - floor(cumulative_before)`. All exact
+values are reduced fractions, including `0/1`. Rounding is independent by bucket,
+with cumulative carry across zero-KRW segments and payments. This reader never
+multiplies current principal, rates or day counts to reprice history or calls an
+accrual writer. Due values are copied from existing overlay/recovery readers.
+
+Repayment rows preserve `allocation`, `witness`, `terms_binding`, F04 operation
+and receipt references, optional evidence/proposal citations, and linked stored
+F04 receipt/journal row (null for interest-only payments). Recovery rows preserve
+stored quote/policy witnesses. All payments are `UNVERIFIED_ASSERTED`.
+`totals.repayment`, `recovery_paid`, `writeoff_adjustments` and
+`residual_recovery_krw` have distinct scopes: recovery before write-off allocates
+to interest/principal; recovery afterward reduces residual claim without an
+interest allocation. `recovery_fold` and `due_reader.recovery_position` expose
+the existing readers, whose residual-claim scope differs from displayed due
+interest after write-off. Reversed/released interest is never reported as paid.
+Direct F04 repayments are not inferred as interest payments and receive a diagnostic.
+
+Missing terms, a drawn advance without a recorded overlay terms binding,
+incompatible current/recorded terms versions, an absent draw gate, or a
+DEFAULTED case without a dated default anchor yield `NOT_BOUND` computed blocks
+containing only status/reason, with an explicit diagnostic. A legacy v1 workspace
+restores with an empty overlay and has no recorded binding. Each trace resolves
+only the requested advance's draw gate. Raw recorded payloads remain visible as
+evidence. Undrawn cases with usable terms are `NOT_APPLICABLE / NOT_DRAWN`; a
+bound case with no postings has zero posted totals and `NO_POSTINGS_YET`.
+Unexpected errors propagate. Derived report objects and accrual/repayment payloads have
+closed schemas; raw recovery/context payloads follow the dossier's opaque-evidence
+convention and are validated by the existing semantic fold.
+
+`trace_digest` excludes itself and recursively strips the established export
+volatile keys, matching dossier canonical SHA256 conventions. It is local
+integrity, not authentication or remote attestation. Reads preserve receipts,
+journals, digests, operation count, workspace bytes, dossier and export formats.
+There is no UI, command, COA posting, repricing, waiver or maturity-extension change.
 
 ### Advance case dossier
 
@@ -1344,9 +1486,10 @@ finance formula. Residual selection happens before reconciliation; it covers
 advance residual categories only and explicitly marks claim slices
 `OUTSIDE_SCOPE`. The default residual-register schema remains unchanged.
 Independent categories are never totaled or netted. Missing monetary evidence
-stays null/`NOT_BOUND`. With bound cash evidence, a payoff confirmed by the F04
-journal on the draw day establishes zero interest and exact `0/1` accrual and
-carry when later ticks have no principal to accrue on. An absent close gate is
+stays null/`NOT_BOUND`. A folded draw-day repayment establishes zero interest
+and exact `0/1` accrual and carry at a draw-day horizon. With bound cash evidence,
+a draw-day payoff confirmed by the F04 journal carries that zero through later
+ticks. An absent close gate is
 `NOT_APPLICABLE/EMPTY_OVERLAY`.
 Close readiness and gates never establish actual closure. Reader failure makes
 the comparison `NON_COMPARABLE`, and the other branch is still attempted.

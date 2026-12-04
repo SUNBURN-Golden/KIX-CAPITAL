@@ -165,18 +165,38 @@ class RepaymentCompareTests(unittest.TestCase):
         self.capture(s.storage.load())
         return s
 
-    def test_payment_only_cash_evidence_does_not_invent_interest_coverage(self):
+    def test_draw_day_partial_repayments_have_bound_zero_accrual(self):
         self.capture_draw_after_binding()
         report = self.compare(specification([payment(3, 100)], [payment(3, 200)], horizon=3))
+        self.assertComparable(report)
+        for branch, principal in zip(report['branches'], (89900, 89800)):
+            self.assertEqual([step['status'] for step in branch['steps']], ['APPLIED'])
+            final = branch['final']
+            self.assertEqual(final['evidence_status'], 'BOUND')
+            self.assertEqual(final['residuals']['status'], 'COMPLETE')
+            self.assertEqual(final['values'], {**dict.fromkeys(rc.METRICS, 0),
+                             'principal_outstanding_krw': principal, **dict.fromkeys(rc.EXACT_FIELDS, '0/1')})
+            self.assertEqual(final['close_advisory'], {
+                'status': 'BOUND', 'reason': None, 'close_ready': False,
+                'close_gate': {'status': 'CLEAR', 'interest_due_krw': 0,
+                               'default_interest_due_krw': 0, 'unapplied_cash_krw': 0}})
+        self.assertEqual(report['comparison'], {'direction': 'B_MINUS_A', 'delta': {
+            **dict.fromkeys(rc.METRICS, 0), 'principal_outstanding_krw': -100}})
+
+        next_day = self.compare(specification([payment(3, 100)], [payment(3, 200)], horizon=4))
+        self.assertComparable(next_day)
+        self.assertEqual([branch['final']['values']['cumulative_exact_contract'] for branch in next_day['branches']],
+                         ['6293/365', '6286/365'])
+
+    def test_draw_day_without_target_payment_evidence_stays_not_bound(self):
+        self.capture_draw_after_binding()
+        report = self.compare(specification(horizon=3))
         self.assertRejected(report, 'MONETARY_EVIDENCE_NOT_BOUND')
         for branch in report['branches']:
+            self.assertEqual(branch['steps'], [])
             final = branch['final']
-            self.assertEqual(final['residuals']['status'], 'COMPLETE')
-            self.assertEqual(final['values']['unapplied_cash_krw'], 0)
-            self.assertIsNone(final['values']['interest_due_krw'])
+            self.assertEqual(final['evidence_status'], 'NOT_BOUND')
             self.assertIsNone(final['values']['cumulative_exact_contract'])
-            self.assertEqual(final['close_advisory']['status'], 'NOT_BOUND')
-        self.assertComparable(self.compare(specification([payment(3, 100)], [payment(3, 200)], horizon=4)))
 
     def test_cli_full_draw_day_payoff_has_bound_zero_accrual(self):
         self.capture_draw_after_binding()

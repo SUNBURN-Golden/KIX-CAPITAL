@@ -251,19 +251,22 @@ def _final(service, ref):
     terms_bound = state['terms_binding'] is not None
     cash_bound = terms_bound and (recorded is not None or paid is not None)
     journal = copy.deepcopy(service.machine.export_journal())
-    draw_day_payoff = False
-    if recorded is None and cash_bound and row['principal_outstanding_krw'] == 0:
-        # A payoff on the draw day leaves no principal for any later tick to accrue on.
-        last_repay = max((i for i, entry in enumerate(journal)
-                          if entry['op'] == 'repay' and entry['advance_id'] == ref), default=None)
-        draw_day_payoff = (last_repay is not None
-                           and overlay.draw_day_for(service.overlay_entries, last_repay) == row['draw_day'])
-    interest_bound = terms_bound and (recorded is not None or draw_day_payoff)
+    zero_accrual = False
+    if recorded is None and terms_bound and paid is not None:
+        # The fold verifies the repayment's exact zero accrual witness in the absence of a posting.
+        zero_accrual = state['sim_day'] == row['draw_day']
+        if not zero_accrual and row['principal_outstanding_krw'] == 0:
+            # A payoff on the draw day leaves no principal for later ticks to accrue on.
+            last_repay = max((i for i, entry in enumerate(journal)
+                              if entry['op'] == 'repay' and entry['advance_id'] == ref), default=None)
+            zero_accrual = (last_repay is not None
+                            and overlay.draw_day_for(service.overlay_entries, last_repay) == row['draw_day'])
+    interest_bound = terms_bound and (recorded is not None or zero_accrual)
     bound = interest_bound and cash_bound
     values = {k: row[k] if (k == 'principal_outstanding_krw' or
                            (cash_bound if k == 'unapplied_cash_krw' else interest_bound)) else None
               for k in METRICS}
-    exact_default = overlay.exact_text(0) if draw_day_payoff else None
+    exact_default = overlay.exact_text(0) if zero_accrual else None
     values.update({k: row.get(k, exact_default) for k in EXACT_FIELDS})
     sections = residuals.compose_sections(service, state, journal, copy.deepcopy(service.overlay_entries),
                                           advance_ids={ref})
