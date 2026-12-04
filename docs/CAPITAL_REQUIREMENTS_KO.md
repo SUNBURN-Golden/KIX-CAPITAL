@@ -148,6 +148,16 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 
 어댑터 정체성의 로컬 CLAIM_CONFORMANCE: `tests/adapter_identity_claims.json`과 `python3 scripts/adapter_identity_claims_check.py --execute` (SIMULATED, facade analogue, method divergence 명시). 운영 절차는 [adapter-identity-claims](OPERATOR_HANDBOOK_KO.md#adapter-identity-claims)를 참조한다. 체크아웃 없는 drift는 SKIPPED다.
 
+### Interest accrual trace — CAP-01 / CAP-04
+
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`는 dossier와 같은
+`projection:read` 권한으로 기록된 이자 구간과 상환·회수 증거를 설명한다.
+CAP-01: 원금·금리·기간·정확한 분수·누적 내림·잔여 이월 및 저장된 상환 배분을
+F04/overlay digest에 연결한다. CAP-04: 가속·부도 anchor·상각 적격일의 이자 중지와
+상각 전 이자 회수, 상각 후 residual claim 회수를 구분한다. 모두 `SIMULATED`,
+지급 증거는 `UNVERIFIED_ASSERTED`이며 실자금·실제 회수·새 금융 조건이 아니다.
+결합 누락은 숫자 없는 `NOT_BOUND`, 미인출은 `NOT_APPLICABLE / NOT_DRAWN`이다.
+기존 fold만 사용하고 dossier/export/명령/COA/Protocol/Commerce는 변경하지 않는다.
 `sql-projection-crosscheck`의 추가 로컬 증적: `python3 -m capital.sql_audit FILE`은 먼저 evidence pack 해시를 검증한 다음 stdlib SQLite `:memory:`에서 별도로 표현한 SQL로 원금·청구 액면·수취인 액면·환불 보존과 V1 차변/대변을 비교한다. CAP-12는 KRW의 정확한 정수·10^12 개별 금액 한도와 signed-int64 사전 예산 검증, CAP-13은 `SIMULATION_FIXED_V1`의 거래 헤더(빈 거래 포함)·기장·계정 합계 비교, CAP-14는 해시를 다시 맞춘 산술 오류·중복 source event를 구분하는 테스트, CAP-15는 입력/pack/manifest/section digest와 검사별 결과를 추가한다. V2/V3를 지원하되 V3 오버레이는 해시만 확인하고 회계 검사는 `NOT_CHECKED`다. 결과는 `SIMULATED / LOCAL_ONLY / SYNTHETIC_UNADOPTED`, `funds_executed:false`이며 기존 upstream·stage5/6/7 차단점은 그대로다. 원관측 인증·독립 외부 보증·제공자 인증 완전성·운영 회계 채택을 주장하지 않는다. 영속 DB·COA 지급/상각·세무 처리·실제 자금 실행은 범위 밖이다.
 - portfolio-cashflow-desk (CAP-01/CAP-20): snapshot-backed `#desk` cash ladder, unscheduled legs, server-owned covenant reasons and linked advance details. Settlement cash, principal and contract interest remain separate; no spendable balance, new financial terms, repayment posting or provider integration. Existing clock/refresh/role/CSP boundaries apply.
 

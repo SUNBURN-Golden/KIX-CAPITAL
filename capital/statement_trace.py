@@ -8,7 +8,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
+from stat import S_ISREG
 
 from capital import audit, evidence, store
 from capital.producer import DEMO_BOOK_PROFILE
@@ -337,7 +339,10 @@ def trace_workspace_bytes(raw: bytes | None) -> dict:
 def trace_workspace(directory) -> dict:
     """Capture workspace.json exactly once. No locks, writes or keyset reads."""
     try:
-        raw = (Path(directory) / store.FILE_NAME).read_bytes()
+        path = Path(directory) / store.FILE_NAME
+        # A FIFO can block during open. Check the opened file before reading it.
+        with open(path, 'rb', opener=lambda file, flags: os.open(file, flags | os.O_NONBLOCK)) as source:
+            raw = source.read() if S_ISREG(os.fstat(source.fileno()).st_mode) else None
     except (OSError, TypeError, ValueError):
         raw = None
     return trace_workspace_bytes(raw)

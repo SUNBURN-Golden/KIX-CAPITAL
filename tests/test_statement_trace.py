@@ -2,10 +2,12 @@
 import copy
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -376,21 +378,22 @@ class CaptureAndFailureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / store.FILE_NAME
             path.write_bytes(raw)
-            reads = []
-            original_read = Path.read_bytes
 
-            def read_once(current):
-                if current == path:
-                    reads.append(current)
-                return original_read(current)
+            @contextmanager
+            def tracked_open(*args, **kwargs):
+                with open(*args, **kwargs) as source, patch.object(source, 'read', wraps=source.read) as read:
+                    yield source
+                    read.assert_called_once_with()
 
             def replace(captured, **kwargs):
                 path.write_bytes(b'replaced after capture')
                 return real_audit(captured, **kwargs)
 
-            with patch.object(Path, 'read_bytes', read_once), patch.object(audit, 'audit_workspace_bytes', replace):
+            with (patch('capital.statement_trace.open', side_effect=tracked_open) as opened,
+                  patch.object(audit, 'audit_workspace_bytes', replace)):
                 result = trace_workspace(tmp)
-            self.assertEqual(reads, [path])
+            opened.assert_called_once()
+            self.assertEqual(opened.call_args.args[0], path)
             self.assertTrue(result['ok'])
             self.assertEqual(result['provenance']['hashes']['workspace_sha256'], hashlib.sha256(raw).hexdigest())
 
@@ -544,6 +547,21 @@ class CaptureAndFailureTests(unittest.TestCase):
             self.assertEqual(json.loads(failed.stdout)['reason'], 'RECEIPT_RESULT_MISMATCH')
             misuse = subprocess.run(argv[:2], capture_output=True)
             self.assertEqual(misuse.returncode, 2)
+
+    def test_cli_rejects_workspace_fifo_without_a_writer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / store.FILE_NAME
+            os.mkfifo(path)
+            argv = [sys.executable, str(ROOT / 'scripts' / 'statement_trace.py'), '--workspace', tmp]
+            failed = subprocess.run(argv, capture_output=True, timeout=5)
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            result = json.loads(failed.stdout)
+            self.assertFalse(result['ok'])
+            self.assertEqual(result['reason'], 'WORKSPACE_UNREADABLE')
+            self.assertEqual(result['failed_check'], 'workspace_file')
+            self.assertIsNone(result['statement'])
+            self.assertIsNone(result['provenance'])
+            self.assertTrue(path.is_fifo())
 
     def test_cli_rejects_overflowing_numbers_in_rehashed_receipt_extensions(self):
         def reject_constant(value):
