@@ -148,6 +148,9 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
         receipt = payload['receipts'][key]['receipt']
         if receipt.get('funds_executed', False) is not False:
             mismatch(key, None, _path(key, 'receipt', 'funds_executed'))
+        result = receipt.get('result')
+        if type(result) is dict and result.get('funds_executed', False) is not False:
+            mismatch(key, None, _path(key, 'receipt', 'result', 'funds_executed'))
         checks.append({'operation_id': key, 'journal_index': None, 'prefix_length': None,
                        'status': 'NOT_BOUND', 'reason': 'NO_JOURNAL_ENTRY',
                        'case_association': 'NOT_BOUND', 'contributes_amounts': False,
