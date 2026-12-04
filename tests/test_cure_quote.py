@@ -10,11 +10,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from capital import cure_quote, margin, overlay
 from capital.producer import PinnedFsmProducer
-from capital.service import CapitalService
+from capital.resources import read_note
+from capital.service import ApiError, CapitalService
 from capital.store import canonical_bytes
 from capital.terms import DecisionNoteTermsPolicy
 from tests.test_margin import MARGIN, T1_RATE
@@ -96,6 +99,39 @@ class NoteAndShapeTests(unittest.TestCase):
         self.assertEqual(report['outcome'], 'NOT_BOUND')
         self.assertEqual(report['reasons'], [f'decision_entry:{name}' for name in cure_quote.ENTRIES])
 
+    def test_wrong_decision_and_unsupported_adopted_values_are_not_bound(self):
+        service, advance = scenario('breach-tier1')
+        changes = (
+            (None, 'decision_id', 'unrelated-decision'),
+            ('cure_target_predicate', None, {}),
+            ('new_cash_and_held_cash', 'held_cash', 'CREDIT_ALL_HELD_CASH'),
+            ('posted_interest_basis', 'quote_posts_interest', 0),
+            ('deadline_and_acceleration_boundary', 'deadline_extension', True),
+            ('quote_snapshot_binding', 'executionAuthorized', True),
+            ('unsupported_case_handling', 'automatic_workarounds', True),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'note.md'
+            for entry, key, value in changes:
+                with self.subTest(entry=entry, key=key):
+                    block = read_note(NOTE)['block']
+                    if entry is None:
+                        block[key] = value
+                        reason = 'decision_header'
+                    else:
+                        adopted = block['entries'][entry]
+                        if key is None:
+                            adopted['value'] = value
+                        else:
+                            adopted['value'][key] = value
+                        reason = f'decision_entry:{entry}'
+                    path.write_text(f'```capital-decision-v1\n{json.dumps(block)}\n```\n', encoding='utf-8')
+                    report = cure_quote.quote(service, advance, note=path)
+                    self.assertEqual(report['outcome'], 'NOT_BOUND')
+                    self.assertEqual(report['reasons'], [reason])
+                    self.assertIsNone(report['amounts'])
+                    self.assertIsNone(report['witnesses'])
+
 
 class QuoteArithmeticTests(unittest.TestCase):
     def test_tier1_quote_matches_an_independent_recompute(self):
@@ -137,7 +173,7 @@ class QuoteArithmeticTests(unittest.TestCase):
         service, advance = scenario('fractional-carry')
         report = cure_quote.quote(service, advance)
         self.assertEqual(report['outcome'], 'QUOTED')
-        witness = cure_quote.capture(service, advance)['dues']['witness']
+        witness = report['interest_witness']
         numerator = int(witness['accrued_interest_num'])
         self.assertGreater(numerator % witness['denominator'], 0)
         self.assertEqual(numerator // witness['denominator'], report['amounts']['posted_interest_due_krw'])
@@ -287,6 +323,65 @@ class WitnessTests(unittest.TestCase):
         # The disposable copies never became the source: the book is still breached.
         self.assertIs(cure_quote._measure_on(service, advance)['breach'], True)
 
+    def test_both_witnesses_use_the_captured_day_when_source_ticks(self):
+        service, advance = scenario('breach-tier1')
+        expected = cure_quote.quote(service, advance)
+        capture = cure_quote.capture
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            def capture_then_tick(*args, **kwargs):
+                snapshot = capture(*args, **kwargs)
+                worker.submit(tick, service, 'cq-concurrent-tick', 3, 4).result(timeout=5)
+                return snapshot
+
+            with patch.object(cure_quote, 'capture', side_effect=capture_then_tick):
+                report = cure_quote.quote(service, advance)
+        self.assertEqual(overlay.fold(service.overlay_entries)['sim_day'], 4)
+        self.assertEqual(report, expected)
+        self.assertIs(cure_quote.is_stale(service, report), True)
+
+    def test_existing_witness_names_use_fresh_operation_ids(self):
+        service, advance = scenario('breach-tier1')
+        tick(service, 'cq-witness-minus-one', 3, 4)
+        tick(service, 'cq-witness-cure', 4, 5)
+        witnesses = cure_quote.quote(service, advance)['witnesses']
+        self.assertNotEqual(witnesses['sufficiency']['operation_id'], 'cq-witness-cure')
+        self.assertNotEqual(witnesses['minimality']['operation_id'], 'cq-witness-minus-one')
+        self.assertEqual(witnesses['sufficiency']['result'], 'COVERAGE_SATISFIED')
+        minimality = witnesses['minimality']
+        self.assertEqual(minimality['result'], 'STILL_BREACHED')
+        self.assertIs(minimality['predicate']['breach'], True)
+        self.assertIs(minimality['minimum_confirmed'], True)
+
+    def test_refusal_without_a_predicate_does_not_confirm_the_minimum(self):
+        service, advance = scenario('breach-tier1')
+        overlay_command = CapitalService.overlay_command
+
+        def refuse_smaller_amount(twin, body, role):
+            if body['operation_id'] == 'cq-witness-minus-one':
+                raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+            return overlay_command(twin, body, role=role)
+
+        with patch.object(CapitalService, 'overlay_command', refuse_smaller_amount):
+            report = cure_quote.quote(service, advance)
+        self.assertEqual(report['command_admissibility']['status'], 'ADMISSIBLE_AT_SNAPSHOT')
+        minimality = report['witnesses']['minimality']
+        self.assertEqual(minimality['result'], 'COMMAND_REFUSED')
+        self.assertEqual(minimality['error']['code'], 'IDEMPOTENCY_CONFLICT')
+        self.assertIsNone(minimality['minimum_confirmed'])
+        self.assertNotIn('predicate', minimality)
+
+    def test_one_won_minimum_checks_coverage_at_zero_resources(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        cure_quote._pay(service, 'cq-pay-interest', original['amounts']['posted_interest_due_krw'])
+        report = cure_quote.quote(service, advance)
+        self.assertEqual(report['amounts']['minimum_new_cash_krw'], 1)
+        minimality = report['witnesses']['minimality']
+        self.assertEqual(minimality['error']['code'], 'REPAYMENT_AMOUNT')
+        self.assertIs(minimality['predicate']['breach'], True)
+        self.assertIs(minimality['minimum_confirmed'], True)
+
     def test_recorded_cure_requires_the_existing_tick_not_the_quote(self):
         service, advance = scenario('breach-tier1')
         report = cure_quote.quote(service, advance)
@@ -328,6 +423,18 @@ class BindingAndFreshnessTests(unittest.TestCase):
         # A foreign document is conservatively stale.
         self.assertIs(cure_quote.is_stale(first_service, {'format': 'other'}), True)
 
+    def test_tighter_overlay_capacity_invalidates_a_quote(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        self.assertEqual(original['command_admissibility']['status'], 'ADMISSIBLE_AT_SNAPSHOT')
+        service.overlay_bounds['OVERLAY_MAX_ENTRIES'] = len(service.overlay_entries)
+        self.assertIs(cure_quote.is_stale(service, original), True)
+        current = cure_quote.quote(service, advance)
+        self.assertNotEqual(current['input_digest'], original['input_digest'])
+        self.assertEqual(current['amounts'], original['amounts'])
+        self.assertEqual(current['command_admissibility'], {
+            'status': 'REFUSED', 'reason': 'SIMULATION_CAPACITY', 'detail': {'bound': 'OVERLAY_MAX_ENTRIES'}})
+
     def test_posted_interest_components_and_digests_in_every_supported_case(self):
         for name in cure_quote.SCENARIOS:
             with self.subTest(name):
@@ -335,6 +442,10 @@ class BindingAndFreshnessTests(unittest.TestCase):
                 self.assertIn(report['outcome'], cure_quote.OUTCOMES)
                 self.assertEqual(len(report['input_digest']), 64)
                 self.assertEqual(len(report['quote_digest']), 64)
+                if report['command_admissibility']['status'] == 'ADMISSIBLE_AT_SNAPSHOT':
+                    self.assertIs(report['witnesses']['sufficiency']['predicate']['breach'], False)
+                    if report['amounts']['minimum_new_cash_krw'] > 0:
+                        self.assertIs(report['witnesses']['minimality']['predicate']['breach'], True)
 
 
 class CliTests(unittest.TestCase):
@@ -353,6 +464,15 @@ class CliTests(unittest.TestCase):
         self.assertEqual((report['format'], report['outcome']), (cure_quote.FORMAT, 'QUOTED'))
         self.assertEqual(report['amounts']['minimum_new_cash_krw'],
                          report['amounts']['gross_repayment_resources_krw'])
+
+    def test_fractional_carry_is_visible_in_cli_output(self):
+        result = self.run_cli('--scenario', 'fractional-carry')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        witness = report['interest_witness']
+        numerator, denominator = int(witness['accrued_interest_num']), witness['denominator']
+        self.assertGreater(numerator % denominator, 0)
+        self.assertEqual(numerator // denominator, report['amounts']['posted_interest_due_krw'])
 
     def test_all_scenarios_and_misuse(self):
         full = self.run_cli()

@@ -20,19 +20,17 @@ advance under a recorded CALLED margin state the quote computes:
 
 Independence: the quote is a pure read of captured inputs. Sufficiency and
 minimality are verified by applying the existing `post_repayment` command on
-disposable service copies (`PinnedFsmProducer.restored` shares only the
-settlement fixtures); the source journal, receipts, sim_day clock and
-workspace bytes are never changed. `recorded_cure` reports the folded margin
+disposable service copies restored from the same captured state. The source
+journal, receipts, sim_day clock and workspace bytes stay unchanged.
+`recorded_cure` reports the folded margin
 status and is never synthesized from the quote; a recorded CURE requires the
 existing tick ordering. Three conclusions are separate:
 `arithmetic_sufficient`, `command_admissibility` and `recorded_cure`.
 
 All policy constants come from the adopted decision notes at quote time;
-this module copies no financial literals. The six entries of the cure quote
-note are required ADOPTED, else the outcome is NOT_BOUND with the missing
-names. Settlement imports, new HTTP routes, automatic postings, alternate
-repayment schedules, refund-frontier search, waivers, backdating and real
-money are all out of scope.
+this module copies no financial literals. Quotes require the six adopted
+policy values supported by this evaluator. Unsupported bindings return
+NOT_BOUND with named reasons.
 
 CLI: `python3 -m capital.cure_quote [--scenario ID | --list]` over the
 bounded SCENARIOS registry of built-in disposable books. Canonical JSON on
@@ -44,21 +42,77 @@ import argparse
 import copy
 import hashlib
 import sys
+from itertools import count
 
 from capital import __version__, margin, overlay, recovery
 from capital.export import strip_volatile
 from capital.producer import PinnedFsmProducer
 from capital.resources import as_resource, note_path, read_note
-from capital.service import ApiError, CapitalService
+from capital.service import ApiError, CapitalService, _F04_DOMAIN
 from capital.store import canonical_bytes
 from capital.terms import BPS_SCALE, DecisionNoteTermsPolicy
 
 FORMAT = 'KIX_CAPITAL_CURE_QUOTE_V1'
 NOTE_NAME = 'CAPITAL_MINIMUM_CURE_QUOTE.md'
 DECISION_ID = 'cure-quote-scope-decision'
-ENTRIES = ('cure_target_predicate', 'new_cash_and_held_cash', 'posted_interest_basis',
-           'deadline_and_acceleration_boundary', 'quote_snapshot_binding',
-           'unsupported_case_handling')
+# These describe the algorithm this evaluator supports. Monetary inputs and
+# inherited financial terms come from the captured overlay and terms policy.
+_SUPPORTED_POLICY = {
+    'cure_target_predicate': {
+        'mode': 'MINIMUM_INTEGER_REDUCTION_USING_EXISTING_MARGIN_PREDICATE',
+        'preserve': ['borrowing_base', 'thresholds', 'rounding', 'repayment_effects'],
+        'proof': ['sufficiency', 'minimality', 'principal_bounds'],
+        'consumer': 'minimum-cure-quote',
+        'consumer_state': 'PENDING',
+    },
+    'new_cash_and_held_cash': {
+        'held_cash': 'PROVEN_ELIGIBLE_UNCONSUMED_SAME_ADVANCE_ONLY',
+        'positive_reduction': 'G=I+R; A=min(H,G); N=G-A',
+        'zero_reduction': 'G=A=N=0',
+        'allocation_validation': 'EXISTING_REPAYMENT_PROJECTION_REQUIRED',
+        'unknown_held_cash': 'NULL_NOT_ZERO',
+        'new_cash_zero': 'NO_NEW_COMMAND_OR_CURE_IMPLIED',
+    },
+    'posted_interest_basis': {
+        'source': 'CAPTURED_UNPAID_POSTED_DUES',
+        'waterfall': 'EXISTING_PRE_DEFAULT_REPAYMENT_RULES',
+        'quote_posts_interest': False,
+        'unposted_accrual': 'EXCLUDED_FROM_POSTED_DUES',
+        'required_intervening_posting': 'INVALIDATE_AND_REQUOTE',
+        'unverified_mapping': 'NOT_BOUND',
+    },
+    'deadline_and_acceleration_boundary': {
+        'before_deadline': 'ADVISORY_ELIGIBLE_SUBJECT_TO_EXISTING_GUARDS',
+        'inclusive_deadline': 'AT_DEADLINE_EXISTING_COMMAND_ORDER_CONTROLS',
+        'after_deadline': 'WINDOW_EXPIRED_NULL_CURE_AMOUNTS',
+        'accelerated': 'ALREADY_ACCELERATED_NULL_CURE_AMOUNTS',
+        'terminal': 'TERMINAL_CASE_NULL_CURE_AMOUNTS',
+        'acceleration_reversal': False,
+        'deadline_extension': False,
+    },
+    'quote_snapshot_binding': {
+        'mode': 'READ_ONLY_CAPTURED_INPUT_ADVISORY',
+        'identity': 'VERSIONED_LOCAL_CANONICAL_SHA256',
+        'separate': ['arithmetic_sufficient', 'command_admissibility', 'recorded_cure'],
+        'revalidation': 'RECAPTURE_COMPARE_AND_RUN_EXISTING_GUARDS',
+        'mutation': False,
+        'executionAuthorized': False,
+        'reservation': False,
+    },
+    'unsupported_case_handling': {
+        'missing_evidence': 'NOT_BOUND',
+        'invalid_evidence': 'INVALID_INPUT',
+        'unsupported_producer': 'UNSUPPORTED_PRODUCER',
+        'unsupported_calculation': 'UNSUPPORTED_CALCULATION',
+        'capacity_refusal': 'RETAIN_VALID_ARITHMETIC_MARK_COMMAND_REFUSED',
+        'unknown_admissibility': 'UNKNOWN',
+        'infeasible': 'NO_FEASIBLE_CURE',
+        'changed_snapshot': 'STALE_QUOTE',
+        'unavailable_amount': None,
+        'automatic_workarounds': False,
+    },
+}
+ENTRIES = tuple(_SUPPORTED_POLICY)
 OUTCOMES = ('QUOTED', 'AT_DEADLINE', 'NO_REDUCTION_REQUIRED', 'WINDOW_EXPIRED',
             'ALREADY_ACCELERATED', 'TERMINAL_CASE', 'NO_ACTIVE_MARGIN_CALL',
             'NO_FEASIBLE_CURE', 'NOT_BOUND', 'INVALID_INPUT',
@@ -85,31 +139,28 @@ def _sha(value):
 
 
 def note_binding(path=None):
-    """The six adopted entries of the cure quote note, or the missing names."""
+    """Check the decision identity and the policy implemented by this evaluator."""
     resource = note_path(NOTE_NAME) if path is None else as_resource(path)
-    note = read_note(resource)
-    block = note['block']
-    entries = (block or {}).get('entries') if type(block) is dict else None
+    note = read_note(resource, override=path is not None)
+    block = note['block'] or {}
+    header_valid = (block.get('decision_id') == DECISION_ID
+                    and block.get('status') == 'PROVISIONAL_PRODUCT_DECISION'
+                    and block.get('provisional') is True)
+    entries = block.get('entries')
     if type(entries) is not dict:
         entries = {}
 
-    def adopted(value):
-        return (type(value) is dict and value.get('status') == 'ADOPTED'
-                and value.get('provisional') is True and type(value.get('value')) is dict)
+    def supported(entry, expected):
+        return (type(entry) is dict and entry.get('status') == 'ADOPTED'
+                and entry.get('provisional') is True
+                and canonical_bytes(entry.get('value')) == canonical_bytes(expected))
 
-    checks = {
-        'cure_target_predicate': adopted(entries.get('cure_target_predicate')),
-        'new_cash_and_held_cash': adopted(entries.get('new_cash_and_held_cash')),
-        'posted_interest_basis': adopted(entries.get('posted_interest_basis')),
-        'deadline_and_acceleration_boundary': adopted(entries.get('deadline_and_acceleration_boundary')),
-        'quote_snapshot_binding': adopted(entries.get('quote_snapshot_binding')),
-        'unsupported_case_handling': adopted(entries.get('unsupported_case_handling')),
-    }
-    missing = [name for name in ENTRIES if not checks[name]]
+    missing = [name for name, expected in _SUPPORTED_POLICY.items()
+               if not supported(entries.get(name), expected)]
     return {'note': NOTE_NAME, 'notes_source': note['notes_source'],
-            'note_sha256': note['note_sha256'], 'bound': not missing,
-            'missing_entries': missing,
-            'decision_id': (block or {}).get('decision_id') if type(block) is dict else None}
+            'note_sha256': note['note_sha256'], 'bound': header_valid and not missing,
+            'invalid_header': bool(block) and not header_valid,
+            'missing_entries': missing, 'decision_id': block.get('decision_id')}
 
 
 def _producer_of(service):
@@ -117,75 +168,76 @@ def _producer_of(service):
     source = getattr(service, 'source', None) or {}
     return {'type': type(producer).__name__,
             'supported': type(producer) is PinnedFsmProducer and callable(getattr(producer, 'restored', None)),
+            'fixture_type': type(getattr(producer, 'fixtures', None)).__name__,
+            'mutable_fixtures': margin.views_mutable(getattr(producer, 'fixtures', None)),
             'source_repository': source.get('repository'), 'source_commit': source.get('commit')}
 
 
 def _margin_subject(service, advance_id):
     """The one margin subject of a drawn advance, or None."""
     try:
-        subjects = service._overlay_subjects(service.overlay_entries)
+        subjects = service._overlay_subjects(service.overlay_entries, advance_id=advance_id)
     except ApiError:
-        return None, 'SUBJECTS_NOT_BOUND'
-    subject = next((item for item in subjects if item['advance_id'] == advance_id), None)
-    if subject is None:
-        return None, 'ADVANCE_NOT_DRAWN'
-    margin_subjects = service._margin_subjects([subject])
-    if not margin_subjects:
-        return None, 'MARGIN_TERMS_NOT_BOUND'
-    return margin_subjects[0], None
+        return None
+    return next(iter(service._margin_subjects(subjects)), None)
 
 
-def capture(service, advance_id, *, note=None):
-    """A consistent snapshot of every input the quote reads. Pure, no mutation."""
+def capture(service, advance_id, *, note=None, _with_replay=False):
+    """Capture quote inputs and optionally detach the state needed for replay."""
     binding = note_binding(note)
     cap = {'advance_id': advance_id, 'binding': binding, 'missing': [], 'invalid': [],
            'phase': None, 'terminal': False, 'record': None, 'measured': None,
            'tier': None, 'dues': None, 'sim_day': None, 'terms_version': None,
-           'producer': _producer_of(service), 'notes': {}, 'input_digest': None}
+           'producer': None, 'notes': {}, 'input_digest': None}
     cap['missing'].extend('decision_entry:' + name for name in binding['missing_entries'])
+    if binding['invalid_header']:
+        cap['missing'].append('decision_header')
     if not isinstance(service, CapitalService) or type(advance_id) is not str or not advance_id:
         cap['invalid'].append('SERVICE_OR_ADVANCE_INPUT')
         return cap
-    live = {'service': service, 'state': None, 'subject': None, 'ledger_terms': None, 'journal': None}
-    cap['_live'] = live
     with service.lock:
+        cap['producer'] = _producer_of(service)
+        journal = service.machine.export_journal()
+        try:
+            state = overlay.fold(service.overlay_entries, len(journal))
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            cap['invalid'].append('OVERLAY_FOLD_UNREADABLE')
+            return cap
+        record = state.get('margin', {}).get('advances', {}).get(advance_id)
+        cap['record'] = copy.deepcopy(record)
+        replay = None
+        if (_with_replay and cap['producer']['supported'] and binding['bound']
+                and record is not None and record.get('status') == margin.CALLED
+                and service.overlay_bounds is not None and service.repayment_bounds is not None):
+            # Read the measurement and replay commands against detached fixture views.
+            replay = disposable_copy(service, journal=journal)
+            service = replay
         terms_note = getattr(service.terms, 'note', None) or {}
         cap['notes'] = {
             'cure_quote': binding['note_sha256'],
             'financial_terms': terms_note.get('note_sha256'),
             'repayment_posting': read_note(note_path(overlay.REPAYMENT_NOTE)).get('note_sha256'),
         }
-        try:
-            state = overlay.fold(service.overlay_entries)
-        except (ValueError, KeyError, TypeError, ArithmeticError):
-            cap['invalid'].append('OVERLAY_FOLD_UNREADABLE')
-            return cap
-        live['state'] = state
-        journal = service.machine.export_journal()
-        live['journal'] = journal
         cap['sim_day'] = state['sim_day']
         cap['terms_version'] = (
             state['terms_binding']['terms_version'] if state['terms_binding'] is not None
             else getattr(service.terms, 'version', None))
-        subject, reason = _margin_subject(service, advance_id)
         try:
-            plain = next((item for item in service._overlay_subjects(service.overlay_entries)
-                          if item['advance_id'] == advance_id), None)
+            drawn = service._overlay_subjects(service.overlay_entries, advance_id=advance_id)
         except ApiError:
             cap['invalid'].append('SUBJECTS_NOT_BOUND')
             return cap
-        if plain is None:
+        if not drawn:
             cap['invalid'].append('ADVANCE_NOT_DRAWN')
             return cap
+        plain = drawn[0]
         cap['phase'] = plain['case'].get('phase')
-        cap['terminal'] = (plain['case'].get('phase') != margin.DRAWN
+        cap['terminal'] = (cap['phase'] != margin.DRAWN
                            or recovery.anchor(state, advance_id) is not None)
-        record = state.get('margin', {}).get('advances', {}).get(advance_id)
-        cap['record'] = copy.deepcopy(record)
+        subject = next(iter(service._margin_subjects(drawn)), None)
         if subject is None:
             cap['missing'].append('margin_terms')
         else:
-            live['subject'] = subject
             cap['tier'] = subject['margin'].get('tier')
             cap['measured'] = margin.measure(subject)
             if cap['measured'] is None:
@@ -197,7 +249,6 @@ def capture(service, advance_id, *, note=None):
         if type(denominator) is not int or denominator <= 0:
             cap['missing'].append('ledger_denominator')
         else:
-            live['ledger_terms'] = ledger_terms
             witness, default_due, interest_due, held = overlay.repayment_position(
                 state, advance_id, denominator)
             cap['dues'] = {'default_interest_due_krw': default_due,
@@ -213,17 +264,32 @@ def capture(service, advance_id, *, note=None):
         material = {'format': FORMAT, 'advance_id': advance_id,
                     'sim_day': state['sim_day'], 'margin_record': cap['record'],
                     'measured': cap['measured'], 'dues': cap['dues'],
+                    'subject': copy.deepcopy(subject if subject is not None else plain),
+                    'ledger_terms': copy.deepcopy(ledger_terms),
                     'phase': cap['phase'], 'terminal': cap['terminal'],
                     'tier': cap['tier'], 'terms_version': cap['terms_version'],
                     'terms_binding': copy.deepcopy(state['terms_binding']),
-                    'journal': {'length': len(journal), 'state_digest': service.machine.state_digest()},
-                    'overlay': {'entry_count': state['entry_count'],
+                    'journal': {'length': len(journal), 'digest': _sha(journal),
+                                'state_digest': service.machine.state_digest()},
+                    'overlay': {'entry_count': len(service.overlay_entries),
+                                'journal_digest': _sha(service.overlay_entries),
                                 'digest': overlay.state_digest(state)},
+                    'receipts': {'count': len(service.receipts), 'byte_size': len(canonical_bytes(service.receipts)),
+                                 'digest': _sha(strip_volatile(service.receipts))},
+                    'case_fixtures': dict(service.case_fixtures),
                     'producer': cap['producer'], 'notes': cap['notes'],
-                    'repayment_bounds': service.repayment_bounds,
+                    'workspace_status': service.workspace_status,
+                    'overlay_bounds': copy.deepcopy(service.overlay_bounds),
+                    'repayment_bounds': copy.deepcopy(service.repayment_bounds),
                     'version': __version__}
         cap['input'] = material
         cap['input_digest'] = _sha({'format': FORMAT, 'kind': 'quote-inputs', 'material': material})
+        outcome = classify(cap)
+        if outcome == 'NO_REDUCTION_REQUIRED':
+            cap['cure_would_record'] = bool(margin.plan_cures(
+                state, [subject], operation_id=_CURE_PROBE, journal_length=len(journal), day=cap['sim_day']))
+        elif replay is not None and outcome in ('QUOTED', 'AT_DEADLINE'):
+            cap['_replay'] = replay
     return cap
 
 
@@ -286,7 +352,10 @@ def evaluate(cap, allocator=None):
         split = allocator(principal, interest_due=interest_due,
                           default_interest_due=default_due, cash=new_cash + held)
         projection = None
-        if type(split) is dict and split.get('status') == 'BOUND':
+        # The inversion depends on all posted interest being senior to principal.
+        order = split.get('order') if type(split) is dict else None
+        if type(order) is list and len(order) == 3 and order[-1] == 'PRINCIPAL' \
+                and sorted(order[:2]) == ['DEFAULT_INTEREST', 'INTEREST'] and split.get('status') == 'BOUND':
             projection = {'split': {key: split[key] for key in
                                     ('to_default_interest', 'to_interest', 'to_principal', 'unapplied_cash')},
                           'cash_projected_krw': new_cash + held}
@@ -298,13 +367,20 @@ def evaluate(cap, allocator=None):
     return result
 
 
-def disposable_copy(service):
-    """A restored-service copy: same fixtures, fresh machine, deep-copied state."""
-    producer = service.producer.restored(service.machine.export_journal())
+def disposable_copy(service, *, journal=None):
+    """Restore a disposable book. The caller holds the source lock unless it is already detached."""
+    if journal is None:
+        journal = service.machine.export_journal()
+    producer = PinnedFsmProducer(fixtures=copy.deepcopy(service.fixtures)).restored(journal)
+    terms = service.terms
+    if type(terms) is DecisionNoteTermsPolicy:
+        # The resource path can be archive-backed. Restore the already loaded policy.
+        terms = copy.deepcopy(terms, {id(terms.path): terms.path})
     twin = CapitalService(producer=producer, authorizer=service.authorizer, signer=service.signer,
-                          terms=service.terms, policy=service.policy, underwriting=service.underwriting,
+                          terms=terms, policy=service.policy, underwriting=service.underwriting,
                           setoff=service.setoff, decisions=service.decision_index,
-                          overlay_bounds=service.overlay_bounds, repayment_bounds=service.repayment_bounds)
+                          overlay_bounds=copy.deepcopy(service.overlay_bounds),
+                          repayment_bounds=copy.deepcopy(service.repayment_bounds))
     twin.overlay_entries = copy.deepcopy(service.overlay_entries)
     twin.receipts = copy.deepcopy(service.receipts)
     twin.case_fixtures = copy.deepcopy(service.case_fixtures)
@@ -312,26 +388,40 @@ def disposable_copy(service):
     return twin
 
 
-def _post_on_copy(service, advance_id, sim_day, amount, operation_id):
+def _fresh_witness_id(service, prefix):
+    """Check both namespaces used by post_repayment before choosing the probe id."""
+    overlay_ids = {entry['overlay_id'] for entry in service.overlay_entries}
+    journal_ids = {row['idempotency_key'] for row in service.machine.export_journal()}
+    credit_ids = journal_ids | service.receipts.keys()
+    for suffix in count():
+        operation_id = prefix if suffix == 0 else f'{prefix}-{suffix}'
+        f04_id = 'rp-' + hashlib.sha256((_F04_DOMAIN + operation_id).encode()).hexdigest()[:32]
+        if operation_id not in overlay_ids and f04_id not in credit_ids:
+            return operation_id
+
+
+def _post_on_copy(service, advance_id, sim_day, amount, prefix):
     twin = disposable_copy(service)
+    operation_id = _fresh_witness_id(twin, prefix)
+    result = {'twin': twin, 'operation_id': operation_id}
     try:
-        receipt = twin.overlay_command({
+        result['receipt'] = twin.overlay_command({
             'instance_id': twin.instance_id, 'operation_id': operation_id,
             'op': overlay.COMMAND_REPAY, 'advance_ref': advance_id,
             'at_sim_day': sim_day, 'amount_krw': amount}, role='organizer')
     except ApiError as exc:
-        return {'twin': twin, 'error': {'code': exc.code, 'detail': exc.detail}}
-    return {'twin': twin, 'receipt': receipt}
+        result['error'] = {'code': exc.code, 'detail': exc.detail}
+    return result
 
 
 def _measure_on(service, advance_id):
-    subject, _reason = _margin_subject(service, advance_id)
+    subject = _margin_subject(service, advance_id)
     return None if subject is None else margin.measure(subject)
 
 
 def _cure_plan(service, advance_id):
     """Pure plan_cures on the current state: would the next tick record a cure?"""
-    subject, _reason = _margin_subject(service, advance_id)
+    subject = _margin_subject(service, advance_id)
     if subject is None:
         return None
     state = overlay.fold(service.overlay_entries)
@@ -340,45 +430,60 @@ def _cure_plan(service, advance_id):
                                   day=state['sim_day']))
 
 
+def _same_base(before, after):
+    return after is not None and all(before[key] == after[key] for key in
+                                     ('base_krw', 'eligible_face_krw', 'advance_rate_bps'))
+
+
+def _minimum_witness(service, cap, new_cash):
+    if new_cash == 0:
+        return {'attempted': False, 'result': 'NOT_EXPRESSIBLE_ZERO_MINIMUM', 'minimum_confirmed': None}
+
+    below = new_cash - 1
+    probe = _post_on_copy(service, cap['advance_id'], cap['sim_day'], below, _WITNESS_MINUS)
+    witness = {'attempted': True, 'operation_id': probe['operation_id'], 'minimum_confirmed': None}
+    if 'error' in probe:
+        witness.update(result='COMMAND_REFUSED', error=probe['error'])
+        # With zero resources and no posting, independently check the unchanged predicate.
+        if below != 0 or cap['dues']['unapplied_cash_krw'] != 0 or probe['error']['code'] != 'REPAYMENT_AMOUNT':
+            return witness
+    else:
+        witness['receipt'] = strip_volatile(probe['receipt'])
+
+    measured = _measure_on(probe['twin'], cap['advance_id'])
+    witness['predicate'] = measured
+    if _same_base(cap['measured'], measured):
+        witness['result'] = 'STILL_BREACHED' if measured['breach'] else 'ALSO_SATISFIED'
+        witness['minimum_confirmed'] = measured['breach']
+    else:
+        witness['result'] = 'PREDICATE_UNVERIFIED'
+    return witness
+
+
 def _witnesses(service, cap, amounts):
-    """Apply the quote on disposable copies; never on the source service."""
+    """Replay both boundaries on fresh copies of the detached snapshot."""
     sim_day, advance_id = cap['sim_day'], cap['advance_id']
     new_cash = amounts['minimum_new_cash_krw']
     report = {'scope': margin.SOURCE_DISPOSABLE,
               'cure_would_record': {'at_snapshot': _cure_plan(service, advance_id), 'after_quote': None},
-              'sufficiency': None, 'minimality': {'attempted': False, 'result': 'NOT_EXPRESSIBLE_ZERO_MINIMUM',
-                                                'minimum_confirmed': None}}
+              'sufficiency': None, 'minimality': _minimum_witness(service, cap, new_cash)}
     posted = _post_on_copy(service, advance_id, sim_day, new_cash, _WITNESS_CURE)
+    sufficiency = {'attempted': True, 'operation_id': posted['operation_id']}
+    report['sufficiency'] = sufficiency
+    minimum_disproved = report['minimality']['result'] in ('ALSO_SATISFIED', 'PREDICATE_UNVERIFIED')
     if 'error' in posted:
-        report['sufficiency'] = {'attempted': True, 'operation_id': _WITNESS_CURE,
-                                 'result': 'COMMAND_REFUSED', 'error': posted['error']}
+        sufficiency.update(result='COMMAND_REFUSED', error=posted['error'])
         admissibility = {'status': 'REFUSED', 'reason': posted['error']['code'], 'detail': posted['error']['detail']}
-        return report, admissibility, None
+        return report, admissibility, minimum_disproved
     after = _measure_on(posted['twin'], advance_id)
-    base_unchanged = (after is not None and cap['measured'] is not None
-                      and after['eligible_face_krw'] == cap['measured']['eligible_face_krw'])
-    coverage = after is not None and not after['breach']
-    report['sufficiency'] = {'attempted': True, 'operation_id': _WITNESS_CURE,
-                             'receipt': strip_volatile(posted['receipt']), 'predicate': after,
-                             'result': 'COVERAGE_SATISFIED' if coverage and base_unchanged else 'COVERAGE_NOT_SATISFIED'}
+    if not _same_base(cap['measured'], after):
+        result = 'PREDICATE_UNVERIFIED'
+    else:
+        result = 'COVERAGE_NOT_SATISFIED' if after['breach'] else 'COVERAGE_SATISFIED'
+    sufficiency.update(result=result, receipt=strip_volatile(posted['receipt']), predicate=after)
     report['cure_would_record']['after_quote'] = _cure_plan(posted['twin'], advance_id)
-    if not base_unchanged:
-        return report, None, 'UNSUPPORTED_CALCULATION'
     admissibility = {'status': 'ADMISSIBLE_AT_SNAPSHOT', 'reason': None}
-    if new_cash > 0:
-        probe = _post_on_copy(service, advance_id, sim_day, new_cash - 1, _WITNESS_MINUS)
-        if 'error' in probe:
-            report['minimality'] = {'attempted': True, 'operation_id': _WITNESS_MINUS,
-                                    'result': 'COMMAND_REFUSED', 'error': probe['error'],
-                                    'minimum_confirmed': True}
-        else:
-            probe_measure = _measure_on(probe['twin'], advance_id)
-            still = probe_measure is not None and probe_measure['breach']
-            report['minimality'] = {'attempted': True, 'operation_id': _WITNESS_MINUS,
-                                    'receipt': strip_volatile(probe['receipt']), 'predicate': probe_measure,
-                                    'result': 'STILL_BREACHED' if still else 'ALSO_SATISFIED',
-                                    'minimum_confirmed': still}
-    return report, admissibility, None
+    return report, admissibility, minimum_disproved or result != 'COVERAGE_SATISFIED'
 
 
 def _report(cap, outcome):
@@ -392,7 +497,7 @@ def _report(cap, outcome):
             'tier': cap.get('tier'), 'terms_version': cap.get('terms_version'),
             'margin_record': record,
             'recorded_cure': None if record is None else record.get('status'),
-            'amounts': None, 'arithmetic_sufficient': None,
+            'amounts': None, 'interest_witness': None, 'arithmetic_sufficient': None,
             'allocation_projection': None,
             'command_admissibility': {'status': 'UNKNOWN', 'reason': 'NOT_EVALUATED'},
             'monotonicity': None, 'witnesses': None,
@@ -404,11 +509,12 @@ def _report(cap, outcome):
 
 def quote(service, advance_id, *, note=None):
     """The full minimum-cure quote. Never mutates the source service."""
-    cap = capture(service, advance_id, note=note)
+    cap = capture(service, advance_id, note=note, _with_replay=True)
     outcome = classify(cap)
     report = _report(cap, outcome)
     if outcome in ('QUOTED', 'AT_DEADLINE', 'NO_REDUCTION_REQUIRED'):
-        ev = evaluate(cap, getattr(service.terms, 'allocate', None))
+        replay = cap.get('_replay')
+        ev = evaluate(cap, replay.terms.allocate if replay is not None else None)
         if ev is None:
             report['outcome'] = 'INVALID_INPUT'
         elif outcome != 'NO_REDUCTION_REQUIRED' and not cap['producer']['supported']:
@@ -426,24 +532,25 @@ def quote(service, advance_id, *, note=None):
                                                    'reason': 'NO_COMMAND_FOR_ZERO_QUOTE'}
                 report['witnesses'] = {
                     'scope': margin.SOURCE_DISPOSABLE,
-                    'cure_would_record': {'at_snapshot': _cure_plan(service, advance_id),
+                    'cure_would_record': {'at_snapshot': cap['cure_would_record'],
                                           'after_quote': None},
                     'sufficiency': {'attempted': False, 'result': 'PREDICATE_ALREADY_SATISFIED'},
                     'minimality': {'attempted': False, 'result': 'NOT_EXPRESSIBLE_ZERO_MINIMUM',
                                    'minimum_confirmed': None}}
             else:
-                witnesses, admissibility, unsupported = _witnesses(service, cap, ev['amounts'])
+                witnesses, admissibility, unsupported = _witnesses(replay, cap, ev['amounts'])
                 report['witnesses'] = witnesses
-                if unsupported is not None:
-                    report['outcome'] = unsupported
+                report['command_admissibility'] = admissibility
+                if unsupported:
+                    report['outcome'] = 'UNSUPPORTED_CALCULATION'
                     report['amounts'] = None
-                    report['arithmetic_sufficient'] = None
-                    report['command_admissibility'] = {'status': 'UNKNOWN', 'reason': 'UNSUPPORTED_CALCULATION'}
                 else:
+                    # A command refusal leaves the separately checked allocation projection intact.
                     report['arithmetic_sufficient'] = (
                         witnesses['sufficiency']['result'] == 'COVERAGE_SATISFIED'
                         or ev['allocation_supported'] is True)
-                    report['command_admissibility'] = admissibility
+    if report['amounts'] is not None:
+        report['interest_witness'] = cap['dues']['witness']
     report['quote_digest'] = _sha({'format': FORMAT, 'kind': 'quote',
                                    'body': {key: value for key, value in report.items()
                                             if key != 'quote_digest'}})
@@ -455,7 +562,8 @@ def is_stale(service, quoted, *, note=None):
     if type(quoted) is not dict or quoted.get('format') != FORMAT \
             or type(quoted.get('advance_id')) is not str:
         return True
-    return capture(service, quoted['advance_id'], note=note)['input_digest'] != quoted.get('input_digest')
+    current = capture(service, quoted['advance_id'], note=note)['input_digest']
+    return current is None or current != quoted.get('input_digest')
 
 
 # ---------------------------------------------------------------- bounded scenarios
@@ -573,7 +681,7 @@ def _scenario_fractional_carry():
 def _scenario_zero_required_cash():
     service, advance = _scenario_breach_tier1()
     state = overlay.fold(service.overlay_entries)
-    subject, _reason = _margin_subject(service, advance)
+    subject = _margin_subject(service, advance)
     measured = margin.measure(subject)
     terms = service._ledger_terms(subject)
     _w, default_due, interest_due, _held = overlay.repayment_position(state, advance, terms['denominator'])
