@@ -119,9 +119,12 @@ ROUTE_NEEDLES = {
 
 # Every file under tests/vectors/ must sit under exactly one key here (an
 # exact relative path or a directory prefix ending in '/'), and each key's
-# needles must stay in README.md — the artifact path itself plus the --check
-# command that pins its bytes.
+# needles in README.md include the artifact path and its verification command
+# where one is defined.
 VECTOR_NEEDLES = {
+    'shadow_conformance.json': (
+        'tests/vectors/shadow_conformance.json',
+        "python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v"),
     'uc3_replay.json': ('tests/vectors/uc3_replay.json', 'scripts/uc3_replay.py --check'),
     'observation_triage/': ('tests/vectors/observation_triage/', 'scripts/observation_triage_vectors.py --check'),
     'event_stress.json': ('tests/vectors/event_stress.json', 'scripts/event_stress_vectors.py --check'),
