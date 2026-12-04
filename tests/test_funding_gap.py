@@ -623,6 +623,24 @@ class FundingGapTests(unittest.TestCase):
         self.assertTrue(report['audit']['ok'], report['audit'])
         self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_ACCRUAL_INCOMPLETE')
 
+    def test_same_day_full_f04_repayment_without_minimum_interest_is_unevaluated(self):
+        service = vectors.book()
+        tick(service, 0, 9)
+        vectors.draw(service)
+        quote = service.case_allocation(ADVANCE, service.instance_id, draw_day=9, as_of_day=9, cash=10_000)
+        self.assertEqual(quote['interest']['interest_due_krw'], 1)
+        command(service, 'repay', 'same-day-principal-only', amount=10_000, sequence=1)
+
+        for phase in ('DRAWN', 'CLOSED'):
+            with self.subTest(phase=phase):
+                if phase == 'CLOSED':
+                    command(service, 'close', 'advisory-close')
+                self.assertEqual(service.machine.view(ADVANCE)['phase'], phase)
+                report = self.report(vectors.document(service), sources=[])
+                self.assertTrue(report['audit']['ok'], report['audit'])
+                self.assert_unavailable(report, 'UNEVALUATED', 'SAME_DAY_MINIMUM_INTEREST_UNVERIFIED')
+                self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
+
     def test_closed_residual_interest_is_dated_and_cut_day_due_is_unevaluated(self):
         service = vectors.book()
         vectors.draw(service)

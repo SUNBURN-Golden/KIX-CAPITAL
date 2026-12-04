@@ -640,6 +640,10 @@ def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
         if not repayments:
             raise NotBound('PRINCIPAL_RETIREMENT_UNVERIFIED')
         through = repayments[-1][1]
+        # A recorded accrual span must end after the draw day. Same-day
+        # retirement leaves no span that can verify a positive minimum.
+        if through == draw_day and terms['min_interest_days'] > 0:
+            raise NotBound('SAME_DAY_MINIMUM_INTEREST_UNVERIFIED')
 
     paid = {'paid_interest_krw': 0, 'paid_default_krw': 0, 'unapplied_cash_krw': 0}
     verified = {'advances': {}, 'repayment': {'advances': {ref: paid}}}
