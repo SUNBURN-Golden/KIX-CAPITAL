@@ -39,7 +39,7 @@ Use one immutable local synthetic snapshot at one `sim_day`. Select 2–4 distin
 
 - Each advance’s bound claim, beneficiary mapping, recovery phase and outstanding components. `POST_WRITEOFF` uses the existing residual claim.
 - Canonical payee lines, observation cuts, holder entitlements and historical consumption by **all** advances and slice-recourse consumers, including those outside the comparison.
-- For each selected `(advance_id, sim_day)`, the **complete approval bucket** through the snapshot cut. It must account for every command covered by the existing second-approver rule at its policy-defined amount. Include the applicable threshold and existing human approval context.
+- For each selected `(advance_id, sim_day)`, the **complete approval bucket** through the snapshot cut. Include the threshold, existing human approval context and every accepted command at the amount specified by its governing decision. [Capital second approver, §§3.3–3.5](CAPITAL_SECOND_APPROVER.md)
 
 A recovery-only subtotal is insufficient. Only demonstrably complete history can establish an empty bucket. An incomplete bucket for any selected advance makes the **whole comparison `UNSUPPORTED`**, even if a proposed recovery is individually below threshold. The source limit bounds requested attempts. It does not permit truncating history, holder obligations or evidence needed to establish primary availability.
 
@@ -78,7 +78,7 @@ Key the balance by the existing canonical `(claim_id, payee line)`. Observation 
 
 Reconcile `source_available_krw = max(0, O − C − H − R)` with existing availability. Apply each deduction once. Unresolved identity, holder protection or consumption makes the comparison `UNSUPPORTED`. On success, reduce the advance’s claim and shared balance atomically. Total simulated recovery must equal total rehearsal source consumption.
 
-**Reversal.** A and B each owe 80,000 KRW in principal, belong to beneficiary P and have zero available on their distinct bound claims. Both request up to 80,000 KRW from P’s secondary source S. Quotes and approval evidence permit the amounts shown. S opens with `150,000 − 30,000 − 20,000 = 100,000` KRW after historical consumption and holder protection.
+**SIMULATED reversal.** A and B each owe 80,000 KRW in principal, belong to beneficiary P and have zero available on their distinct bound claims. Both request up to 80,000 KRW from P’s secondary source S. Quotes and approval evidence permit the amounts shown. S opens with `150,000 − 30,000 − 20,000 = 100,000` KRW after historical consumption and holder protection.
 
 | Order | Attempt | Recovery (KRW) | S remaining (KRW) | Attempted advance’s remaining claim (KRW) |
 |---|---|---:|---:|---:|
@@ -89,7 +89,7 @@ Reconcile `source_available_krw = max(0, O − C − H − R)` with existing ava
 
 Taking the first order minus the second gives **+60,000 KRW for A, −60,000 KRW for B and zero difference in total recovery**.
 
-**Exhaustion and beneficiary refusal.** In a second fixture, S opens with `130,000 − 30,000 − 20,000 = 80,000` KRW. B lists S followed by T, each with an 80,000 KRW ceiling. In order A, B, A consumes all 80,000 KRW from S. B → S returns `NO_EFFECT / SOURCE_EXHAUSTED`. B → T returns `REFUSED / BENEFICIARY_MISMATCH` because T belongs to Q. Both steps recover zero. T retains its 40,000 KRW and B’s claim remains 80,000 KRW.
+**SIMULATED exhaustion and beneficiary refusal.** In a second fixture, S opens with `130,000 − 30,000 − 20,000 = 80,000` KRW. B lists S followed by T, each with an 80,000 KRW ceiling. In order A, B, A consumes all 80,000 KRW from S. B → S returns `NO_EFFECT / SOURCE_EXHAUSTED`. B → T returns `REFUSED / BENEFICIARY_MISMATCH` because T belongs to Q. Both steps recover zero. T retains its 40,000 KRW and B’s claim remains 80,000 KRW.
 
 ### 3.5 `authority_and_refusal_behavior` — ADOPTED
 
@@ -97,9 +97,9 @@ For each positive candidate, test the following amount against `underwriting_dep
 
 `tested_krw = complete_historical_covered_command_total_krw + earlier_successful_scenario_recoveries_for_this_bucket_krw + candidate_krw`
 
-Count each effective covered command once using the existing gate’s amount basis, including a same-day default, recovery or writeoff wherever applicable. Keep separate buckets for different advances. Refusals and no-effect attempts add zero. Discard scenario increments before the next permutation.
+Use the cross-command bucket defined in the second-approver decision, including same-day default, recovery and writeoff wherever applicable. Count each accepted covered command once at its policy-defined amount. Refusals, no-effect attempts, proposals and idempotent replays add zero. Reversals preserve the amount already counted. Keep a separate bucket for each advance and discard scenario increments before the next permutation. [Capital second approver, §3.4](CAPITAL_SECOND_APPROVER.md)
 
-**Mixed-command example.** A same-day default counted at 40,000,000 KRW followed by a 20,000,000 KRW recovery candidate tests **60,000,000 KRW**. At the fixture threshold of 50,000,000 KRW, this requires two distinct qualifying human labels for the recovery. With only one, return `REFUSED / TWO_PERSON_REQUIRED`. The bucket stays at 40,000,000 KRW and the source and claim retain their opening balances. With both required labels and all other gates satisfied, simulate the full 20,000,000 KRW. If coverage of earlier commands is unknown, return `UNSUPPORTED` for the comparison.
+**SIMULATED mixed-command example.** A same-day default counted at 40,000,000 KRW followed by a 20,000,000 KRW recovery candidate tests **60,000,000 KRW**. At the fixture threshold of 50,000,000 KRW, this requires two distinct qualifying human labels for the recovery. With only one, return `REFUSED / TWO_PERSON_REQUIRED`. The bucket stays at 40,000,000 KRW and the source and claim retain their opening balances. With both required labels and all other gates satisfied, simulate the full 20,000,000 KRW. If coverage of earlier commands is unknown, return `UNSUPPORTED` for the comparison.
 
 Use the existing strict-above-threshold rule and all existing role and label checks. Only approval evidence already present for the attempted action can qualify. Labels are unauthenticated simulation controls. AI may request or describe a comparison. A proposal supplies no human approval, and the request cannot introduce identities.
 
@@ -213,6 +213,7 @@ The report gives no ranking, optimization or preferred-order recommendation. Ope
       "value": {
         "execution": "DISPOSABLE_IN_MEMORY_ONLY",
         "approvals": "EXISTING_CONTEXT_AND_CUMULATIVE_SAME_DAY_GATES",
+        "approval_bucket_ref": "second-approver-decision.same_advance_aggregation",
         "approval_bucket_key": ["advance_id", "sim_day"],
         "approval_test_krw": "ALL_HISTORICAL_COVERED_COMMAND_AMOUNTS_PLUS_EARLIER_SCENARIO_SUCCESSES_PLUS_CANDIDATE",
         "threshold_ref": "underwriting_depth.two_person_threshold_krw",
