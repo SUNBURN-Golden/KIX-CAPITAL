@@ -306,6 +306,29 @@ class OriginationTests(unittest.TestCase):
             for key in ('checks', 'borrowing_base', 'caps_remaining', 'proposal', 'inputs_digest'):
                 self.assertNotIn(key, record)
 
+    def test_adopted_note_missing_a_defined_tier_rate_is_incomplete(self):
+        for tier in ('T1_COMMIT_OBSERVED', 'T2_UNBOUND'):
+            with self.subTest(tier=tier):
+                def update(block):
+                    margin = block['entries']['additional_margin']['value']
+                    del margin['advance_rate_bps_by_tier'][tier]
+
+                note = write_note(self.directory, update)
+                with patch('capital.terms.default_note_path', return_value=note):
+                    code, report = self.cli_report()
+                self.assertTrue(report['source']['audit']['ok'])
+                self.assertEqual(report['source']['loaded_policy']['terms']['items']['additional_margin'], 'ADOPTED')
+                self.assertEqual((code, report['status'], report['reasons']),
+                                 (1, 'INCOMPLETE', ['POLICY_EVIDENCE_NOT_BOUND']))
+                self.assertEqual(len(report['cases']), 5)
+                ready = next(row for row in report['cases'] if row['advance_id'] == 'sim-ready')
+                self.assertEqual(ready['fsm_preview']['outcome'], 'WOULD_ACCEPT')
+                for row in report['cases']:
+                    record = row['underwriting']
+                    self.assertEqual(record['status'], 'NOT_BOUND')
+                    for key in ('checks', 'borrowing_base', 'caps_remaining', 'proposal', 'inputs_digest'):
+                        self.assertNotIn(key, record)
+
     def test_missing_slice_policy_alone_retains_unbound_records(self):
         with patch('capital.slices.load_policy', return_value=None):
             report = self.report()

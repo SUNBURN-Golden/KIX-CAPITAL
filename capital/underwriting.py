@@ -128,9 +128,11 @@ class DecisionNoteUnderwriting:
         policy = self._policy()
         if policy is None:
             return False
-        rules, _, _ = policy
+        rules, margin, interest = policy
         checks = [item['id'] for item in rules['checks']]
-        return len(checks) == len(_REQUIRED_CHECKS) and set(checks) == _REQUIRED_CHECKS
+        rates = margin['advance_rate_bps_by_tier']
+        return (len(checks) == len(_REQUIRED_CHECKS) and set(checks) == _REQUIRED_CHECKS
+                and all(_nonneg_int(rates.get(tier['id'])) for tier in interest['tiers']))
 
     def _gate(self, subject):
         if subject['commit_observed']:
