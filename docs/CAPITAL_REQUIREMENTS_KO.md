@@ -263,3 +263,10 @@ F04 노출 중복 합산·케이스 간 현금 상계·shortfall 중복 합산�
 결정하지 않는다. 새 저장 형식·workspace 변경·명세서 재분류·HTTP/UI 변경도 없다.
 Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계는 그대로다.
 검증 계약과 종료 코드는 [INTEGRATION.md](INTEGRATION.md#residual-obligations-report)에 있다.
+
+## 회수 순서 리허설 (SIMULATED)
+
+- **CAP-04**. 호출자가 지정한 순서마다 현재 견적과 기존 회수 명령을 적용한다. 미지정 1차 재원, 타 수익자 거절, 홀더 보호, 과거 소비, 상각 후 잔여 청구를 검증한다.
+- **CAP-11**. 한 번 읽고 오프라인 감사를 통과한 스냅샷을 시나리오별 독립 메모리에서 재생한다. 원본 receipt와 저널, 잠금 파일을 보존하고 재원별 보존식을 검증한다. 내구 거래는 `NOT_BOUND` 상태다.
+- **CAP-19**. 명령일과 선지급별 합산 승인 버킷, 합성 라벨, 정확한 재원과 후보액 바인딩을 검증한다. 이력이 불완전하면 `UNSUPPORTED`다. `executionAuthorized`는 `false`다.
+- **CAP-20**. CLI는 결정적 JSON으로 요청 순서별 회수·잔여액과 앞 순서에서 뒤 순서를 뺀 차이를 제시한다. `tests/test_recovery_compare.py`가 독립 계산 fixture 두 건을 대조한다.

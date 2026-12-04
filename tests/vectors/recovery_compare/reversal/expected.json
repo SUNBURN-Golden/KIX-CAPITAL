@@ -1,0 +1,22 @@
+{
+  "source_s_opening": {"O": 150000, "C": 30000, "H": 20000, "available_krw": 100000},
+  "a-first": [
+    ["sim-a", "S", "SIMULATED", null, 80000, 20000, 0],
+    ["sim-b", "S", "SIMULATED", null, 20000, 0, 60000]
+  ],
+  "b-first": [
+    ["sim-b", "S", "SIMULATED", null, 80000, 20000, 0],
+    ["sim-a", "S", "SIMULATED", null, 20000, 0, 60000]
+  ],
+  "totals": {"a-first": 100000, "b-first": 100000},
+  "delta": {
+    "earlier": "a-first",
+    "later": "b-first",
+    "advances": {
+      "sim-a": {"recovery_krw": 60000, "residual_claim_krw": -60000},
+      "sim-b": {"recovery_krw": -60000, "residual_claim_krw": 60000}
+    },
+    "sources": {"S": {"consumption_krw": 0, "remainder_krw": 0}},
+    "total_recovery_krw": 0
+  }
+}

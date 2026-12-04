@@ -1,5 +1,20 @@
 # KIX Capital
 
+## Recovery order rehearsal
+
+Compare two caller-supplied recovery orders on copies of one audited synthetic
+workspace. The pinned inputs and independently worked balances are in
+`tests/vectors/recovery_compare/`.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/reversal --spec tests/vectors/recovery_compare/reversal/orders.json
+python3 -m unittest discover -s tests -p test_recovery_compare.py -v
+```
+
+The CLI prints canonical `SIMULATED_DISPOSABLE_COMPARISON` JSON. The reversal
+fixture recovers 100,000 KRW in either order, with 80,000 KRW going to the first
+advance and 20,000 KRW to the second. See the [integration contract](docs/INTEGRATION.md#recovery-order-rehearsal) for input and evidence fields.
+
 ## Disposable workspace relocation rehearsal
 
 ```sh

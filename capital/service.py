@@ -50,6 +50,7 @@ _OVERLAY_ID = re.compile(r'[a-zA-Z0-9-]{1,80}\Z')
 _ADVANCE_REF = re.compile(r'sim-[a-zA-Z0-9-]{1,60}\Z')
 _F04_DOMAIN = 'KIX_CAPITAL_REPAY_F04_V1|'
 MAX_OPERATIONS = 500  # bounded local demo, not a financial limit
+_LOAD_POLICY = object()
 OPS = {
     'offer': {'fixture_id', 'amount'}, 'approve': set(),
     'reject': set(), 'cancel': set(), 'bind_settlement': set(),
@@ -139,7 +140,7 @@ class ApiError(Exception):
 
 
 class CapitalService:
-    def __init__(self, storage=None, authorizer=None, signer=None, *, projection=None, coa_projection=None, producer=None, terms=None, policy=None, underwriting=None, setoff=None, observability=None, decisions=None, shadow=None, overlay_bounds=None, repayment_bounds=None):
+    def __init__(self, storage=None, authorizer=None, signer=None, *, projection=None, coa_projection=None, producer=None, terms=None, policy=None, underwriting=None, setoff=None, observability=None, decisions=None, shadow=None, overlay_bounds=None, repayment_bounds=None, recovery_policy=_LOAD_POLICY, slice_policy=_LOAD_POLICY):
         self.lock = threading.RLock()
         self.authorizer = authorizer or LocalRoleAuthorizer()
         self.signer = signer if signer is not None else UnsignedSigner()
@@ -165,8 +166,8 @@ class CapitalService:
         self.overlay_entries = []
         self.overlay_bounds = overlay_bounds if overlay_bounds is not None else overlay.load_bounds(
             note_path(overlay.STATE_NOTE), note_path(overlay.EXPORT_NOTE))
-        self.recovery_policy = recovery.load_policy(self.terms)
-        self.slice_policy = slices.load_policy(self.terms)
+        self.recovery_policy = recovery.load_policy(self.terms) if recovery_policy is _LOAD_POLICY else recovery_policy
+        self.slice_policy = slices.load_policy(self.terms) if slice_policy is _LOAD_POLICY else slice_policy
         self.repayment_bounds = repayment_bounds if repayment_bounds is not None else overlay.load_repayment_bounds(note_path(overlay.REPAYMENT_NOTE))
         self.source = vendor_manifest()
         self._scenario_results = None
