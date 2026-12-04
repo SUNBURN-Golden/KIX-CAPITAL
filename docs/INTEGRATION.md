@@ -1538,15 +1538,18 @@ command code. The amount-cap vector shows this as `QUOTED` with
 `command_admissibility` is `ADMISSIBLE_AT_SNAPSHOT`, `REFUSED`, or `UNKNOWN`.
 The quote captures the synthetic organizer's `overlay:command` decision from
 the built-in local role adapters. `witnesses` runs both `post_repayment` probes
-with that fixed decision on copies of the same captured state. When the
+with that fixed decision and a shared fresh operation ID on separate copies of
+the same captured state. When the
 decision cannot be captured, the quote retains verified allocation arithmetic,
 reports `UNKNOWN` with `AUTHORIZATION_NOT_CAPTURED`, and skips command replay.
 `sufficiency` checks coverage after posting N and
 `minimality` checks whether a breach remains after posting N - 1 when N is
 positive. A refusal leaves `minimum_confirmed` null unless coverage was
-checked independently. `cure_would_record` evaluates the existing tick plan,
-and `recorded_cure` echoes the folded margin status. `input_digest` includes
-the overlay and repayment bounds and the captured authorization decision.
+checked independently. `cure_would_record` reports whether the planner proposes
+a cure entry. Tick capacity guards still apply, and `recorded_cure` echoes the
+folded margin status. `input_digest` includes the overlay and repayment bounds,
+the captured authorization decision and the built-in allocator's loaded policy
+state. A custom allocator makes an active call `NOT_BOUND` with reason `allocator`.
 Both digests are versioned local canonical
 SHA256 identifiers. Identical captured inputs reproduce the results. The vectors in
 `tests/vectors/cure_quote.json` pin the bounded scenario reports. Exit 0

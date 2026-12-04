@@ -355,25 +355,52 @@ class WitnessTests(unittest.TestCase):
         self.assertEqual(report, expected)
         self.assertIs(cure_quote.is_stale(service, report), True)
 
-    def test_existing_witness_names_use_fresh_operation_ids(self):
+    def test_both_witnesses_use_the_same_fresh_operation_id(self):
         service, advance = scenario('breach-tier1')
-        tick(service, 'cq-witness-minus-one', 3, 4)
-        tick(service, 'cq-witness-cure', 4, 5)
+        original = cure_quote.quote(service, advance)
+        taken_id = original['witnesses']['sufficiency']['operation_id']
+        tick(service, taken_id, 3, 4)
         witnesses = cure_quote.quote(service, advance)['witnesses']
-        self.assertNotEqual(witnesses['sufficiency']['operation_id'], 'cq-witness-cure')
-        self.assertNotEqual(witnesses['minimality']['operation_id'], 'cq-witness-minus-one')
+        self.assertNotEqual(witnesses['sufficiency']['operation_id'], taken_id)
+        self.assertEqual(witnesses['sufficiency']['operation_id'], witnesses['minimality']['operation_id'])
         self.assertEqual(witnesses['sufficiency']['result'], 'COVERAGE_SATISFIED')
         minimality = witnesses['minimality']
         self.assertEqual(minimality['result'], 'STILL_BREACHED')
         self.assertIs(minimality['predicate']['breach'], True)
         self.assertIs(minimality['minimum_confirmed'], True)
 
+    def test_both_principal_postings_fit_the_quoted_entry_byte_cap(self):
+        source, service = cure_quote._disposable()
+        advance = 'sim-a'
+        cure_quote._draw(service, 'sim-committed', BASE_T1 + 2)
+        source.replay_refund_before_distribution('sim-committed')
+        tick(service, 'cq-size-tick', 0, 3)
+
+        original = cure_quote.quote(service, advance)
+        self.assertEqual(original['amounts']['required_principal_reduction_krw'], 2)
+        amount = original['amounts']['minimum_new_cash_krw']
+        operation_id = original['witnesses']['sufficiency']['operation_id']
+        twin = cure_quote.disposable_copy(service, authorizer=service.authorizer)
+        cure_quote._pay(twin, operation_id, amount)
+        service.repayment_bounds['entry_canonical_bytes_max'] = overlay.entry_size(twin.overlay_entries[-1])
+
+        report = cure_quote.quote(service, advance)
+        self.assertEqual(report['command_admissibility']['status'], 'ADMISSIBLE_AT_SNAPSHOT')
+        sufficient = report['witnesses']['sufficiency']
+        minimal = report['witnesses']['minimality']
+        self.assertEqual(sufficient['receipt']['allocation']['principal_krw'], 2)
+        self.assertEqual(minimal['result'], 'STILL_BREACHED')
+        self.assertEqual(minimal['receipt']['allocation']['principal_krw'], 1)
+        self.assertIs(minimal['minimum_confirmed'], True)
+
     def test_refusal_without_a_predicate_does_not_confirm_the_minimum(self):
         service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        below = original['amounts']['minimum_new_cash_krw'] - 1
         overlay_command = CapitalService.overlay_command
 
         def refuse_smaller_amount(twin, body, role):
-            if body['operation_id'] == 'cq-witness-minus-one':
+            if body['amount_krw'] == below:
                 raise ApiError('IDEMPOTENCY_CONFLICT', 409)
             return overlay_command(twin, body, role=role)
 
@@ -437,6 +464,46 @@ class BindingAndFreshnessTests(unittest.TestCase):
         self.assertIs(cure_quote.is_stale(first_service, first), True)
         # A foreign document is conservatively stale.
         self.assertIs(cure_quote.is_stale(first_service, {'format': 'other'}), True)
+
+    def test_replacing_the_allocator_with_a_subclass_invalidates_the_quote(self):
+        class UnboundAllocator(DecisionNoteTermsPolicy):
+            def allocate(self, *args, **kwargs):
+                return {'status': 'NOT_BOUND'}
+
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        service.terms = UnboundAllocator()
+        self.assertEqual(service.terms.note['note_sha256'], original['notes']['financial_terms'])
+        self.assertTrue(cure_quote.is_stale(service, original))
+        with patch.object(service.terms, 'allocate', wraps=service.terms.allocate) as allocate:
+            report = cure_quote.quote(service, advance)
+            allocate.assert_not_called()
+        self.assertNotEqual(report['input_digest'], original['input_digest'])
+        self.assertEqual(report['outcome'], 'NOT_BOUND')
+        self.assertIn('allocator', report['reasons'])
+        self.assertIsNone(report['amounts'])
+
+    def test_allocator_override_on_a_builtin_instance_is_rejected(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        with patch.object(service.terms, 'allocate', return_value={'status': 'NOT_BOUND'}) as allocate:
+            self.assertTrue(cure_quote.is_stale(service, original))
+            report = cure_quote.quote(service, advance)
+            allocate.assert_not_called()
+        self.assertEqual(report['outcome'], 'NOT_BOUND')
+        self.assertIn('allocator', report['reasons'])
+        self.assertIsNone(report['witnesses'])
+
+    def test_changes_to_the_loaded_waterfall_invalidate_the_quote(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        del service.terms.items['interest_rate']['value']['repayment_allocation_order']
+        current = cure_quote.quote(service, advance)
+        self.assertEqual(current['notes'], original['notes'])
+        self.assertEqual(current['outcome'], 'NOT_BOUND')
+        self.assertIn('repayment_allocation_order', current['reasons'])
+        self.assertTrue(cure_quote.is_stale(service, original))
+        self.assertNotEqual(current['input_digest'], original['input_digest'])
 
     def test_both_witnesses_replay_the_captured_organizer_permission(self):
         service, advance = scenario('breach-tier1')

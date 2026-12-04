@@ -773,10 +773,12 @@ numerators and denominator. `G = I + R`, `A = min(H, G)`, `N = G - A` separate g
 repayment resources, applied held cash and minimum new cash (all zero when
 R = 0, with interest still disclosed).
 
-Each witness uses a disposable service copy of the same captured state.
+The repayment witnesses share one fresh operation ID across separate disposable
+service copies of the same captured state.
 The quoted posting checks coverage, the one-KRW-less probe checks for a
-remaining breach when N is positive, and `plan_cures` checks whether the
-existing tick would record a cure. A command refusal leaves minimum
+remaining breach when N is positive, and `plan_cures` checks whether the planner
+proposes a cure entry. The tick can still refuse if the quoted posting uses the
+last overlay slot. A command refusal leaves minimum
 confirmation unknown unless the coverage predicate was independently checked.
 `arithmetic_sufficient`,
 `command_admissibility` (`ADMISSIBLE_AT_SNAPSHOT` / `REFUSED` / `UNKNOWN`)
@@ -784,9 +786,10 @@ and `recorded_cure` are reported separately; the source journal, receipts,
 clock and workspace bytes never change. Refusals keep independently
 established arithmetic; missing bindings are `NOT_BOUND` with named fields;
 expired windows, accelerations, terminal and recordless cases carry null
-amounts. `input_digest` binds the captured inputs, including overlay and
-repayment bounds. `quote_digest` binds the whole report, and `is_stale`
-detects changes to the inputs.
+amounts. `input_digest` binds the captured inputs, including the loaded state
+of the built-in repayment allocator and the overlay and repayment bounds.
+Custom allocator adapters return `NOT_BOUND` for an active call. `quote_digest`
+binds the whole report, and `is_stale` detects changes to the inputs.
 Exit codes: 0 evaluated, 1 internal failure, 2 argument misuse. The full
 scenario responses are pinned in `tests/vectors/cure_quote.json` and
 `python3 scripts/cure_quote_vectors.py --check` compares bytes.
