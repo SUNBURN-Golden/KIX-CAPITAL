@@ -1,5 +1,75 @@
 # Capital local API and future integration
 
+## Workspace relocation rehearsal
+
+`python3 scripts/relocation_rehearsal.py` runs unsigned and DEV_ONLY-keyset cases
+independently; `--case unsigned` and `--case dev-keyset` select one. There is no
+live-workspace option. All writes, including archive construction and staged keysets,
+are inside disposable temporary directories. Every zipapp child, including the keyset
+permission probe, uses loopback port 0, a scrubbed `PYTHONPATH`, and `-I -S -B` to
+isolate Python and disable site initialization. Every child is stopped and reaped.
+
+The harness reuses release subprocess helpers and the offer/approve/bind/draw command
+fixtures from `smoke_release.STEPS`. With immutable `FixtureViews`, it advances the
+logical clock, posts the existing synthetic interest-plus-1000-principal repayment,
+defaults after overlay creation, reads the write-off day from the recovery view and
+explicitly posts write-off then. It registers/opens a slice on `demo-delta-small` with
+the current quote and F04 journal index. Slice face is a synthetic one fifth of the
+observed quote maximum, following the existing seed/test sizing pattern; this adds no
+financial term. Existing synthetic approval labels are reused. Required nonempty
+history kinds are `repayment`, `default_anchor`, `WRITEOFF`, `SLICE_PROPOSE`, `SLICE_OPEN`.
+
+After live evidence capture the writer must exit before `workspace.json` is read once.
+`audit_workspace_bytes` checks those exact bytes and reconciles them against the live
+cut. A separate capture directory is never opened by writable storage. The harness
+removes only its stopped disposable lock artifact, physically moves the populated
+workspace to a different runtime root, and verifies the old path is absent. The
+runtime stages exactly the zipapp, document and optional committed synthetic keyset
+(copied to exact mode 0600 before loading). Presence and byte hashes are checked before
+launch, avoiding empty-book or missing-key generation fallbacks. A third unrelated
+working directory contains no runtime inputs. Bundled provenance and every release
+manifest file hash are checked against the staged archive.
+
+Stable internal evidence compares both complete journals, F04 receipt/fingerprint maps
+including original writer identities, command lookup cores, all statement categories
+and totals, fixture/source/policy provenance, slice views, reconciliation results and
+the independently verified export manifest `content_digest`. Each manifest must be
+unsigned in the unsigned case or verify with the staged DEV_ONLY keyset in the keyset
+case. The stable comparison excludes the top-level session identities on policy
+envelopes and retains nested fields.
+F04 duplicates retain original receipt identity; overlay duplicate envelopes carry the
+current session. Recovery POST uses the generic overlay memo label while lookup retains
+its recorded SIMULATED label; both are checked. Old tokens get `403 LOCAL_TOKEN_REQUIRED`;
+stale command instances and F04 receipt lookup get `409 SESSION_CHANGED`. Every submitted
+body is replayed under the fresh instance, must return `transport_duplicate`, and must
+preserve original lookup results. Changed bodies on both command routes must return
+`409 IDEMPOTENCY_CONFLICT`. Business evidence, counts, totals and document bytes must
+remain unchanged. Process counters are not treated as business evidence.
+
+Truncation, unresealed payload checksum damage and a re-folded/resealed invalid
+F04-default link are tested in separate disposable copies. Each must fail the offline
+audit and restore, return `WORKSPACE_UNREADABLE` and 503 on both valid command routes,
+and preserve the damaged bytes. The DEV_ONLY-keyset case also rejects mode 0644 without repair. The zipapp itself
+remains unsigned; DEV_ONLY applies only to export integrity.
+The final destination is audited again; preserved capture bytes and its complete tree
+inventory must still match.
+
+Stdout is one allowlisted `KIX_CAPITAL_RELOCATION_REHEARSAL_V1` JSON report: `label:
+SIMULATED`, `workspace_kind: LOCAL_FILE_WORKSPACE`, `funds_executed: false`,
+`authentication: NOT_BOUND`, `stage5_durable_transactions: NOT_BOUND`,
+`stage7_authenticated_export: false`, per-case checks/evidence/session/corruption checks,
+and limitations. Evidence contains hashes, counts, totals and check outcomes; tokens,
+keysets, key bytes, session identities, local paths and raw diagnostics are excluded.
+Hashes incorporating original writer identities may vary between independent rehearsals;
+stability is asserted across each actual relocation. Exit 0 requires every selected
+case to pass; failure is exit 1 with sanitized codes; CLI misuse is exit 2.
+
+This is a stopped-writer, one-host LOCAL_FILE_WORKSPACE rehearsal. It implements no
+backup service, live snapshot copying, automatic repair, disaster-recovery certification,
+cross-host fencing or new storage format. Recovery coverage means default/write-off
+history, not observed cash recovery. CAP-11/stage5 and stage7 remain NOT_BOUND.
+Shared-HMAC DEV_ONLY integrity is not authentication. No provider calls or funds execute.
+
 ## Offline portfolio migration contract
 
 `python3 -m capital.portfolio_migrations --before DIR_A --after DIR_B` requires two
@@ -363,6 +433,27 @@ Envelope v2 (overlay): every save writes `envelope_version: 2` (`format` stays t
 
 `payload.receipts` maps operation id to `{fingerprint, receipt}`. `payload.journal` is `CreditMachine.export_journal()`. `payload.case_fixtures` maps advance id to the synthetic fixture id. `payload.state_digest` must equal the digest of the machine restored from that journal. A new `instance_id` is always generated after restore. Stored receipts keep the instance that wrote them.
 
+Two simultaneous loopback services in one interpreter can reuse case, operation
+and proposal IDs. Each service keeps its own `SIMULATED` history and in-memory
+proposal registry. This also applies to file-backed services using separate
+directories. `READ_ONLY_FIXTURE` inputs can be shared.
+
+With the default local authorizer, tokenless reads use the synthetic organizer
+role, and `GET /api/state` supplies that service's organizer token. A command or
+receipt lookup that presents another service's token returns `403 LOCAL_TOKEN_REQUIRED`.
+With a valid local token and a foreign or stale `instance_id`, it returns
+`409 SESSION_CHANGED`. These refusals leave cases, receipts and the journal
+unchanged. After restarting a file-backed service, fetch the new session from
+`GET /api/state` and look up the operation with
+`GET /api/operations/{id}?instance_id={current}`. A known operation returns its
+original receipt, including the old writer's `instance_id`. Another running
+service keeps its own session and receipts.
+
+Each file workspace can use a distinct mode-0600 `DEV_ONLY` keyset. Even when
+the key IDs collide, each manifest verifies with its matching key material.
+The scope is shared-HMAC integrity for local test data. Authentication remains
+`NOT_BOUND` and `stage7_authenticated_export` stays `false`.
+
 | code | when | server behavior |
 |---|---|---|
 | `WORKSPACE_UNREADABLE` | truncated, tampered, bad checksum, duplicate JSON key, journal/receipt/fixture/digest mismatch | reads stay up, including an explicit workspace status; POST `/api/commands` is 503; the file is not replaced with an empty book |
@@ -410,7 +501,7 @@ Rights/repeated resale/gift/refund/admission remain Protocol/Commerce authority.
 This is a **local authorization boundary**, not authentication and not an entitlement policy.
 
 - Synthetic roles are `organizer`, `auditor`, `observer`, and `agent`, defined in `capital/auth.py` behind `AuthorizerPort`. `LocalRoleAuthorizer` is the default implementation. Opt-in `FakeIdpAuthorizer` (`--authorizer fake-idp`, `capital/idp_fake.py`, label `LOCAL_FAKE_IDP`) only changes session binding: `POST /api/session` then needs `Authorization: Bearer <token>` minted by `scripts/fake_idp.py` with a committed test-vector key (not a credential), and the bound role is the verified `role` claim (a different body role is `403 ROLE_MISMATCH`; a missing or rejected token is `401 IDP_TOKEN_REQUIRED` / `IDP_TOKEN_INVALID` with a closed `reason`). Later requests keep the loopback `X-Capital-Token`; the bootstrap organizer token is unchanged, so this adds no security. Tokens have no `jti` and can be replayed until `exp`. No subject, name or email is stored. A real identity provider would replace the port later. The `agent` role is a simulated QUERY/PROPOSE fixture (`SIMULATED_AGENT_GRANT`). It is not an upstream AgentGrant and not an ActionPermit.
-- A role is self-selected with `POST /api/session` and bound to a role-scoped loopback token. The process starts with one organizer token, returned by `GET /api/state` when no token is sent, so existing same-origin callers keep working. Choosing `auditor` or `observer` returns a different token. That token is the role: `X-Capital-Role` cannot switch it. A header that names another role is `403 ROLE_MISMATCH`. A header that names `auditor` or `observer` without a bound token is `403 SESSION_REQUIRED`. An unknown or duplicated role header is `403 ROLE_UNKNOWN`. There are no accounts, passwords, or personal data. The in-memory token table is one token per synthetic role for this process. It is not an IdP session, not a credential store, and not authentication (`identity: NOT_BOUND`, `authentication: NOT_BOUND`).
+- A role is self-selected with `POST /api/session` and bound to a role-scoped loopback token. Each service starts with one organizer token, returned by `GET /api/state` when no token is sent, so existing same-origin callers keep working. Choosing `auditor` or `observer` returns a different token. That token is the role: `X-Capital-Role` cannot switch it. A header that names another role is `403 ROLE_MISMATCH`. A header that names `auditor` or `observer` without a bound token is `403 SESSION_REQUIRED`. An unknown or duplicated role header is `403 ROLE_UNKNOWN`. There are no accounts, passwords, or personal data. Each service has its own in-memory token table with one token per bound synthetic role. It is not an IdP session, not a credential store, and not authentication (`identity: NOT_BOUND`, `authentication: NOT_BOUND`).
 - Every `/api/commands` operation maps to `command:{op}`. `POST /api/session` maps to `session:bind` (mint a synthetic token; not a financial write). `POST /api/overlay/commands` maps to `overlay:command` (organizer only; `advance_day` never touches the F04 journal, and `post_repayment` issues only the principal repay), and `GET /api/overlay` is `projection:read`. Sensitive and ordinary GETs map to `state:read`, `reference:read`, `projection:read`, `receipt:read`, `export:read`, `reconciliation:read`, `statement:read`, `metrics:read`, or `health:read`. `GET /api/evidence`, `GET /api/projection`, and `GET /api/preview/…` are `projection:read`. `GET /api/statement` is `statement:read`. `GET /api/metrics` is `metrics:read`. `GET /api/health` is `health:read`. `GET /api/decisions` is `reference:read`, like `GET /api/readiness`. `GET /api/export` and `GET /api/export/manifest` are both `export:read`. `POST /api/agent/query_grant` maps to `agent:query_grant`. `POST /api/agent/query_subject` maps to `agent:query_subject`. `POST /api/agent/propose_action` and `POST /api/agent/execute` map to `agent:propose_action`. `POST /api/agent/withdraw_proposal` maps to `agent:withdraw_proposal`. `POST /api/agent/propose_grant_change` maps to `agent:propose_grant_change`. The execute route always returns `403 EXECUTE_AUTHORITY_DISABLED` and writes nothing. `command:submit` is the coarse gate checked before a command body is read. An unmapped permission is denied. An unmapped GET or POST path is `404`. The dispatcher table and `ROUTE_PERMISSIONS` are the same list; a test fails if they diverge.
 - `organizer` holds the human placeholder matrix and does not hold the agent lane. `auditor` may read state, reference, projection, receipts, export, reconciliation, the statement, metrics, and health, and cannot write commands or call the agent lane. `observer` may read state, reference, receipts, and health only. Observer cannot read export, reconciliation, statement, projection (including evidence and preview), or metrics. `agent` may only use the simulated lane: query a fixture grant, check surface/subject membership, propose an action, withdraw a pending proposal, and store a grant-change memo. The server enforces this. A denied command returns `403 ROLE_FORBIDDEN` and does not change `operation_count`, the journal, or an existing receipt. Receipts that do get written carry `role` and `role_provenance=SYNTHETIC_LOCAL_ROLE`. A duplicate returns the original role. The idempotency fingerprint is `operation_id`, `op`, `advance_id`, and `args`. It excludes `instance_id`, `role`, `role_provenance`, an optional `proposal_id` citation, and observability counters.
 - Those two receipt fields are stored in the workspace payload and come back on save/restore. A file written before the label, with neither field, loads each such receipt as `role=UNLABELED` and `role_provenance=UNLABELED`. `UNLABELED` is not a session role: `POST /api/session` with `UNLABELED`, or `X-Capital-Role: UNLABELED`, is `403 ROLE_UNKNOWN`. Loading does not rewrite the file. The next accepted command persists the labeled copy.
@@ -766,7 +857,8 @@ The stdout envelope is `KIX_CAPITAL_STATEMENT_TRACE_V1` with `label: SIMULATED`,
 `ok`, `reason`, `failed_check`, the existing `audit`, `statement`, and `provenance`.
 Failures have null statement/provenance and a non-success diagnostic. Historical
 receipt contradictions use `RECEIPT_RESULT_MISMATCH` with operation ID, zero-based
-journal index and persisted receipt pointer. The strict JSON audit rejects
+journal index and persisted receipt pointer. The journal index is null for an
+unlinked receipt's simulation flag failure. The strict JSON audit rejects
 non-finite values, including exponent overflow inside receipt extensions. Exit
 codes are 0 success, 1 capture, audit or consistency failure, 2 argument misuse.
 Serialization is sorted canonical ASCII JSON plus newline. The offline identity
@@ -811,11 +903,13 @@ The separate provenance format is `KIX_CAPITAL_STATEMENT_PROVENANCE_V1`:
   must have valid linkage/outcome. Every present known pinned result field is
   compared type-strictly against its historical result, recursively, including
   phase, identity, flags, amounts, reservations, confirmed-face cash, repayment
-  order, draw ID, note status, settlement gate and operation effects. Missing
-  optional pointers are `NOT_BOUND`; unknown extensions and facade metadata are
-  listed as unvalidated and cannot support a witness. Missing details required by
-  the existing audit (offer amount, repayment list) still fail that audit. Rejected
-  and reconcile-only receipts contribute no amounts and have no inferred case.
+  order, draw ID, note status, settlement gate and operation effects. The outer
+  `receipt.funds_executed` flag, when present, must match the replayed boolean
+  `false`. Missing optional pointers are `NOT_BOUND`. Unknown extensions and
+  other facade metadata are listed as unvalidated and cannot support a witness.
+  The existing audit still requires the offer amount and repayment list.
+  Rejected and reconcile-only receipts must also have boolean `false` when their
+  outer flag is present. They contribute no amounts and have no inferred case.
 
 `not_bound` preserves separate primary sales, resale sales and actual-paid gaps
 without zero substitutes; it also names historical fixture authentication,

@@ -79,6 +79,11 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
     machine = CreditMachine(fixtures)
     checks, results = [], []
     linked = set()
+
+    def mismatch(key, index, pointer):
+        raise TraceError('RECEIPT_RESULT_MISMATCH', {
+            'operation_id': key, 'journal_index': index, 'pointer': pointer})
+
     for index, entry in enumerate(payload['journal']):
         key = entry['idempotency_key']
         linked.add(key)
@@ -93,13 +98,9 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
             'checked': [], 'unavailable': [], 'unvalidated': [],
         }
 
-        def mismatch(pointer):
-            raise TraceError('RECEIPT_RESULT_MISMATCH', {
-                'operation_id': key, 'journal_index': index, 'pointer': pointer})
-
         def compare(actual, replayed, pointer, expected_pointer):
             if type(actual) is not type(replayed):
-                mismatch(pointer)
+                mismatch(key, index, pointer)
             if type(replayed) is dict:
                 for name, value in replayed.items():
                     child = pointer + '/' + _escape(name)
@@ -114,24 +115,28 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
                                                 'pointer': pointer + '/' + _escape(name)})
             elif type(replayed) is list:
                 if len(actual) != len(replayed):
-                    mismatch(pointer)
+                    mismatch(key, index, pointer)
                 for n, (left, right) in enumerate(zip(actual, replayed)):
                     compare(left, right, pointer + '/' + str(n), expected_pointer + '/' + str(n))
             else:
                 if actual != replayed:
-                    mismatch(pointer)
+                    mismatch(key, index, pointer)
                 check['checked'].append({
                     'receipt': {'root': 'receipts', 'pointer': pointer},
                     'expected': {'root': 'historical_replay', 'pointer': expected_pointer}})
 
         if receipt.get('operation_id') != key or receipt.get('outcome') != 'ACCEPTED':
-            mismatch(base)
-        if 'result' in receipt:
-            compare(receipt['result'], expected, base + '/result', _path(index))
-        else:
-            check['unavailable'].append({'root': 'receipts', 'pointer': base + '/result',
-                                         'status': 'NOT_BOUND', 'reason': 'OPTIONAL_DETAIL_ABSENT'})
-        for name in sorted(set(receipt) - {'result', 'operation_id', 'outcome'}):
+            mismatch(key, index, base)
+        for name, replayed, expected_pointer in (
+                ('result', expected, _path(index)),
+                ('funds_executed', expected['funds_executed'], _path(index, 'funds_executed'))):
+            pointer = base + '/' + name
+            if name in receipt:
+                compare(receipt[name], replayed, pointer, expected_pointer)
+            else:
+                check['unavailable'].append({'root': 'receipts', 'pointer': pointer,
+                                             'status': 'NOT_BOUND', 'reason': 'OPTIONAL_DETAIL_ABSENT'})
+        for name in sorted(set(receipt) - {'result', 'funds_executed', 'operation_id', 'outcome'}):
             check['unvalidated'].append({'root': 'receipts', 'pointer': base + '/' + _escape(name)})
         checks.append(check)
     # The workspace audit already verified the persisted digest. Compare both
@@ -140,6 +145,9 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
             or machine.state_digest() != restored_state_digest):
         raise TraceError('HISTORICAL_REPLAY_MISMATCH')
     for key in sorted(set(payload['receipts']) - linked):
+        receipt = payload['receipts'][key]['receipt']
+        if receipt.get('funds_executed', False) is not False:
+            mismatch(key, None, _path(key, 'receipt', 'funds_executed'))
         checks.append({'operation_id': key, 'journal_index': None, 'prefix_length': None,
                        'status': 'NOT_BOUND', 'reason': 'NO_JOURNAL_ENTRY',
                        'case_association': 'NOT_BOUND', 'contributes_amounts': False,

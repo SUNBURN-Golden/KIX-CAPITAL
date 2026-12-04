@@ -1,5 +1,37 @@
 # KIX Capital
 
+## Disposable workspace relocation rehearsal
+
+```sh
+python3 scripts/relocation_rehearsal.py
+python3 scripts/relocation_rehearsal.py --case unsigned
+python3 scripts/relocation_rehearsal.py --case dev-keyset
+```
+
+The stdlib harness builds a temporary zipapp and creates bounded synthetic repayment,
+default/write-off and claim-slice history. After stopping and reaping its writer, it
+audits a captured document, preserves a separate untouched capture, physically moves
+the workspace into a different runtime directory, and starts the staged zipapp from
+an unrelated directory with `PYTHONPATH` removed and Python flags `-I -S -B`.
+Isolated mode and disabled site initialization keep startup hooks out of the child.
+All rehearsal writes are disposable.
+It accepts no live workspace argument and stages only the archive, `workspace.json`
+and, in the separate DEV_ONLY-keyset case, a synthetic keyset at exact mode 0600.
+The harness requires verified DEV_ONLY export integrity in the keyset case and
+an unsigned export manifest in the unsigned case. The zipapp itself is unsigned.
+
+`KIX_CAPITAL_RELOCATION_REHEARSAL_V1` JSON reports matching F04/overlay digests,
+receipt and journal hashes, statement totals, reconciliation, bundled policy provenance,
+session fencing, first-result replay and three corrupt-copy refusals. Exit codes:
+0 all cases pass, 1 rehearsal failure, 2 argument misuse. Reports omit tokens, keysets,
+key bytes, paths and raw subprocess diagnostics. The keyset is never bundled.
+Results are `SIMULATED`, `LOCAL_FILE_WORKSPACE`, `funds_executed: false`.
+No backup service, live snapshot copying, automatic repair, disaster-recovery
+certification or cross-host fencing is provided. CAP-11/stage5 and stage7 remain
+`NOT_BOUND`; shared-HMAC integrity is not authentication. See
+[the integration contract](docs/INTEGRATION.md#workspace-relocation-rehearsal) and
+[measured validation](docs/VALIDATION.md#workspace-relocation-rehearsal).
+
 ## Offline portfolio aging and watch migrations
 
 ```sh
@@ -198,6 +230,13 @@ python3 -m capital.server --workspace ./var/capital-workspace
 # 옵트인 로컬 JSON 작업공간. 재시작 시 receipt·저널을 복원하고 instance_id는 새로 발급합니다.
 # state/export의 durable 값은 LOCAL_FILE_WORKSPACE 입니다. stage5 내구 거래가 아닙니다.
 ```
+
+Two loopback services in one Python process keep their `SIMULATED` histories,
+receipts and proposals independent, even when identifiers match. Use distinct
+`--workspace` directories for file-backed services. Reopening one workspace
+restores its journal and receipts and issues a fresh local session. A separate
+mode-0600 `DEV_ONLY` keyset per workspace provides shared-HMAC integrity.
+Identity and authentication remain `NOT_BOUND`. [Local workspace contract](docs/INTEGRATION.md#opt-in-local-file-workspace)
 
 ## 로컬 아티팩트
 
@@ -514,10 +553,12 @@ terms additionally carry `SYNTHETIC_FIXTURE_PROFILE`,
 `profile_version: CAPITAL-DEMO-BOOK-V1`, `policy_adopted: false` and
 `funds_executed: false`. Amounts are synthetic KRW integer units; beneficiary and
 payee labels are synthetic roles. Historical receipt results are checked against
-the immediate journal prefix, including shared reservations; optional missing
-fields remain `NOT_BOUND`, unknown extensions/facade metadata are unvalidated, and
-neither supports witnesses. The existing audit's required receipt details remain
-required. Original persisted receipts are preserved without restore-added labels.
+the immediate journal prefix, including shared reservations. Any present outer
+`receipt.funds_executed` must be the boolean `false`. Journal-linked receipts
+also record the replay reference for that check. Optional missing fields remain
+`NOT_BOUND`. Unknown extensions and other facade metadata are unvalidated. The
+existing audit's required receipt details remain required. Original persisted
+receipts are preserved without restore-added labels.
 Non-finite numbers, including overflow in receipt extensions, fail the strict JSON audit.
 For older F04 workspaces accepted by the audit, the provenance records the
 persisted state digest and the statement uses the restored runtime's digest.

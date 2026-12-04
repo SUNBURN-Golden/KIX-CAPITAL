@@ -256,6 +256,14 @@ class ReceiptTests(unittest.TestCase):
             if check['journal_index'] is not None:
                 self.assertEqual(check['prefix_length'], check['journal_index'] + 1)
                 self.assertEqual(check['status'], 'MATCHED')
+                outer_flag = {'root': 'receipts',
+                              'pointer': f"/{check['operation_id']}/receipt/funds_executed"}
+                self.assertIn({
+                    'receipt': outer_flag,
+                    'expected': {'root': 'historical_replay',
+                                 'pointer': f"/{check['journal_index']}/funds_executed"},
+                }, check['checked'])
+                self.assertNotIn(outer_flag, check['unvalidated'])
                 for item in check['checked']:
                     left, right = item['receipt'], item['expected']
                     actual = resolve(roots[left['root']], left['pointer'])
@@ -316,11 +324,34 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
+    def test_rehashed_outer_funds_executed_flag_fails_after_audit_passes(self):
+        baseline = scene('lifecycle')
+        for key, journal_index, value in (
+                ('sim-a-draw', 3, True), ('sim-a-draw', 3, 0),
+                ('sim-a-draw', 3, None), ('demo-reconcile', None, True),
+                ('bad-offer', None, True)):
+            with self.subTest(key=key, value=value):
+                document = copy.deepcopy(baseline)
+                receipt = document['payload']['receipts'][key]['receipt']
+                receipt['funds_executed'] = value
+                if 'result' in receipt:
+                    self.assertIs(receipt['result']['funds_executed'], False)
+                raw = rehash(document)
+                self.assertTrue(audit.audit_workspace_bytes(raw, workspace='test')['ok'])
+                result = trace_workspace_bytes(raw)
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
+                self.assertEqual(result['detail'], {'operation_id': key, 'journal_index': journal_index,
+                                                   'pointer': f'/{key}/receipt/funds_executed'})
+                self.assertIsNone(result['statement'])
+                self.assertIsNone(result['provenance'])
+
     def test_missing_optional_details_not_fabricated_unknown_extensions_unvalidated(self):
         document = scene('optional-detail')
         draw_result = document['payload']['receipts']['sim-a-draw']['receipt']['result']
         draw_result['extension']['finite_number'] = 1.25
         # A wholly absent result and nested optional fields remain unavailable.
+        document['payload']['receipts']['sim-a-draw']['receipt'].pop('funds_executed')
         document['payload']['receipts']['sim-b-draw']['receipt'].pop('result')
         document['payload']['receipts']['sim-a-offer']['receipt']['result']['credit'].pop('note_status')
         result = trace_workspace_bytes(rehash(document))
@@ -328,6 +359,7 @@ class ReceiptTests(unittest.TestCase):
         checks = {r['operation_id']: r for r in result['provenance']['receipt_checks']}
         for key, pointer in (
                 ('sim-a-draw', '/sim-a-draw/receipt/result/credit'),
+                ('sim-a-draw', '/sim-a-draw/receipt/funds_executed'),
                 ('sim-b-draw', '/sim-b-draw/receipt/result'),
                 ('sim-a-offer', '/sim-a-offer/receipt/result/credit/note_status')):
             self.assertIn({'root': 'receipts', 'pointer': pointer, 'status': 'NOT_BOUND',
