@@ -249,13 +249,14 @@ def _final(service, ref):
     recorded = state['advances'].get(ref)
     paid = state.get('repayment', {}).get('advances', {}).get(ref)
     terms_bound = state['terms_binding'] is not None
-    cash_bound = terms_bound and (recorded is not None or paid is not None)
+    at_draw = state['sim_day'] == row['draw_day']
+    cash_bound = terms_bound and (recorded is not None or paid is not None or at_draw)
     journal = copy.deepcopy(service.machine.export_journal())
     zero_accrual = False
-    if recorded is None and terms_bound and paid is not None:
-        # The fold verifies the repayment's exact zero accrual witness in the absence of a posting.
-        zero_accrual = state['sim_day'] == row['draw_day']
-        if not zero_accrual and row['principal_outstanding_krw'] == 0:
+    if recorded is None and terms_bound:
+        # No time has elapsed on the draw day, even without a repayment witness.
+        zero_accrual = at_draw
+        if not at_draw and paid is not None and row['principal_outstanding_krw'] == 0:
             # A payoff on the draw day leaves no principal for later ticks to accrue on.
             last_repay = max((i for i, entry in enumerate(journal)
                               if entry['op'] == 'repay' and entry['advance_id'] == ref), default=None)
@@ -269,7 +270,7 @@ def _final(service, ref):
     exact_default = overlay.exact_text(0) if zero_accrual else None
     values.update({k: row.get(k, exact_default) for k in EXACT_FIELDS})
     sections = residuals.compose_sections(service, state, journal, copy.deepcopy(service.overlay_entries),
-                                          advance_ids={ref})
+                                          advance_ids={ref}, draw_days={ref: row['draw_day']})
     complete = all(not s['coverage']['not_bound'] and s['reconciliation']['matched'] is True
                    for s in sections.values())
     advisory = ({'status': 'NOT_APPLICABLE', 'reason': 'EMPTY_OVERLAY', 'close_gate': None,
