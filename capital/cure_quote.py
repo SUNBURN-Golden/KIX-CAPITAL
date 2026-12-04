@@ -42,10 +42,13 @@ import argparse
 import copy
 import hashlib
 import sys
+from dataclasses import dataclass
 from itertools import count
 
 from capital import __version__, margin, overlay, recovery
+from capital.auth import DEFAULT_ROLE, OVERLAY_COMMAND, Decision, LocalRoleAuthorizer, Principal
 from capital.export import strip_volatile
+from capital.idp_fake import FakeIdpAuthorizer
 from capital.producer import PinnedFsmProducer
 from capital.resources import as_resource, note_path, read_note
 from capital.service import ApiError, CapitalService, _F04_DOMAIN
@@ -128,6 +131,7 @@ _MONOTONIC = 'PRINCIPAL_REDUCTION_LINEAR_IN_CASH_ABOVE_POSTED_DUES'
 _WITNESS_CURE = 'cq-witness-cure'
 _WITNESS_MINUS = 'cq-witness-minus-one'
 _CURE_PROBE = 'cq-cure-plan-probe'
+_AUTHORIZATION_NOT_CAPTURED = 'AUTHORIZATION_NOT_CAPTURED'
 
 
 class QuoteError(Exception):
@@ -182,6 +186,27 @@ def _margin_subject(service, advance_id):
     return next(iter(service._margin_subjects(subjects)), None)
 
 
+@dataclass(frozen=True)
+class _ReplayAuthorizer:
+    decision: Decision | None
+
+    def authorize(self, principal, permission):
+        if self.decision is not None and principal == Principal(DEFAULT_ROLE) and permission == OVERLAY_COMMAND:
+            return self.decision
+        return Decision(False, _AUTHORIZATION_NOT_CAPTURED)
+
+
+def _capture_repayment_authorization(authorizer):
+    # Only these local adapters have a known pure decision method. No tokens
+    # or adapter state are needed to replay this synthetic permission check.
+    if type(authorizer) not in (LocalRoleAuthorizer, FakeIdpAuthorizer):
+        return None
+    authorize = authorizer.authorize
+    if getattr(authorize, '__func__', None) is not LocalRoleAuthorizer.authorize:
+        return None
+    return authorize(Principal(DEFAULT_ROLE), OVERLAY_COMMAND)
+
+
 def capture(service, advance_id, *, note=None, _with_replay=False):
     """Capture quote inputs and optionally detach the state needed for replay."""
     binding = note_binding(note)
@@ -197,6 +222,7 @@ def capture(service, advance_id, *, note=None, _with_replay=False):
         return cap
     with service.lock:
         cap['producer'] = _producer_of(service)
+        authorization = _capture_repayment_authorization(service.authorizer)
         journal = service.machine.export_journal()
         try:
             state = overlay.fold(service.overlay_entries, len(journal))
@@ -210,7 +236,7 @@ def capture(service, advance_id, *, note=None, _with_replay=False):
                 and record is not None and record.get('status') == margin.CALLED
                 and service.overlay_bounds is not None and service.repayment_bounds is not None):
             # Read the measurement and replay commands against detached fixture views.
-            replay = disposable_copy(service, journal=journal)
+            replay = disposable_copy(service, journal=journal, authorizer=_ReplayAuthorizer(authorization))
             service = replay
         terms_note = getattr(service.terms, 'note', None) or {}
         cap['notes'] = {
@@ -249,12 +275,16 @@ def capture(service, advance_id, *, note=None, _with_replay=False):
         if type(denominator) is not int or denominator <= 0:
             cap['missing'].append('ledger_denominator')
         else:
-            witness, default_due, interest_due, held = overlay.repayment_position(
-                state, advance_id, denominator)
-            cap['dues'] = {'default_interest_due_krw': default_due,
-                           'interest_due_krw': interest_due,
-                           'unapplied_cash_krw': held,
-                           'witness': dict(witness)}
+            try:
+                witness, default_due, interest_due, held = overlay.repayment_position(
+                    state, advance_id, denominator)
+            except overlay.OverlayError:
+                cap['invalid'].append('ACCRUAL_CUT_INCONSISTENT')
+            else:
+                cap['dues'] = {'default_interest_due_krw': default_due,
+                               'interest_due_krw': interest_due,
+                               'unapplied_cash_krw': held,
+                               'witness': dict(witness)}
         if service.repayment_bounds is None:
             cap['missing'].append('repayment_bounds')
         if service.overlay_bounds is None:
@@ -279,6 +309,9 @@ def capture(service, advance_id, *, note=None, _with_replay=False):
                     'case_fixtures': dict(service.case_fixtures),
                     'producer': cap['producer'], 'notes': cap['notes'],
                     'workspace_status': service.workspace_status,
+                    'repayment_authorization': None if authorization is None else {
+                        'role': DEFAULT_ROLE, 'permission': OVERLAY_COMMAND,
+                        'allowed': authorization.allowed, 'reason': authorization.reason},
                     'overlay_bounds': copy.deepcopy(service.overlay_bounds),
                     'repayment_bounds': copy.deepcopy(service.repayment_bounds),
                     'version': __version__}
@@ -347,27 +380,29 @@ def evaluate(cap, allocator=None):
                'outstanding_principal_krw': principal,
                'base_krw': base,
                'eligible_face_krw': measured['eligible_face_krw']}
-    result = {'amounts': amounts, 'allocation_projection': None, 'allocation_supported': None}
+    result = {'amounts': amounts, 'allocation_projection': None, 'allocation_status': None}
     if reduction > 0 and allocator is not None:
         split = allocator(principal, interest_due=interest_due,
                           default_interest_due=default_due, cash=new_cash + held)
-        projection = None
         # The inversion depends on all posted interest being senior to principal.
         order = split.get('order') if type(split) is dict else None
-        if type(order) is list and len(order) == 3 and order[-1] == 'PRINCIPAL' \
-                and sorted(order[:2]) == ['DEFAULT_INTEREST', 'INTEREST'] and split.get('status') == 'BOUND':
-            projection = {'split': {key: split[key] for key in
-                                    ('to_default_interest', 'to_interest', 'to_principal', 'unapplied_cash')},
-                          'cash_projected_krw': new_cash + held}
-        result['allocation_projection'] = projection
-        result['allocation_supported'] = (projection is not None
-                                          and split['to_default_interest'] == default_due
-                                          and split['to_interest'] == interest_due
-                                          and split['to_principal'] >= reduction)
+        if type(order) is not list or not order or split.get('status') != 'BOUND':
+            result['allocation_status'] = 'NOT_BOUND'
+        elif (len(order) == 3 and order[-1] == 'PRINCIPAL'
+              and 'DEFAULT_INTEREST' in order[:2] and 'INTEREST' in order[:2]
+              and split['to_default_interest'] == default_due
+              and split['to_interest'] == interest_due and split['to_principal'] >= reduction):
+            result['allocation_projection'] = {
+                'split': {key: split[key] for key in
+                          ('to_default_interest', 'to_interest', 'to_principal', 'unapplied_cash')},
+                'cash_projected_krw': new_cash + held}
+            result['allocation_status'] = 'BOUND'
+        else:
+            result['allocation_status'] = 'UNSUPPORTED_CALCULATION'
     return result
 
 
-def disposable_copy(service, *, journal=None):
+def disposable_copy(service, *, authorizer, journal=None):
     """Restore a disposable book. The caller holds the source lock unless it is already detached."""
     if journal is None:
         journal = service.machine.export_journal()
@@ -376,7 +411,7 @@ def disposable_copy(service, *, journal=None):
     if type(terms) is DecisionNoteTermsPolicy:
         # The resource path can be archive-backed. Restore the already loaded policy.
         terms = copy.deepcopy(terms, {id(terms.path): terms.path})
-    twin = CapitalService(producer=producer, authorizer=service.authorizer, signer=service.signer,
+    twin = CapitalService(producer=producer, authorizer=authorizer, signer=service.signer,
                           terms=terms, policy=service.policy, underwriting=service.underwriting,
                           setoff=service.setoff, decisions=service.decision_index,
                           overlay_bounds=copy.deepcopy(service.overlay_bounds),
@@ -401,14 +436,14 @@ def _fresh_witness_id(service, prefix):
 
 
 def _post_on_copy(service, advance_id, sim_day, amount, prefix):
-    twin = disposable_copy(service)
+    twin = disposable_copy(service, authorizer=service.authorizer)
     operation_id = _fresh_witness_id(twin, prefix)
     result = {'twin': twin, 'operation_id': operation_id}
     try:
         result['receipt'] = twin.overlay_command({
             'instance_id': twin.instance_id, 'operation_id': operation_id,
             'op': overlay.COMMAND_REPAY, 'advance_ref': advance_id,
-            'at_sim_day': sim_day, 'amount_krw': amount}, role='organizer')
+            'at_sim_day': sim_day, 'amount_krw': amount}, role=DEFAULT_ROLE)
     except ApiError as exc:
         result['error'] = {'code': exc.code, 'detail': exc.detail}
     return result
@@ -519,14 +554,16 @@ def quote(service, advance_id, *, note=None):
             report['outcome'] = 'INVALID_INPUT'
         elif outcome != 'NO_REDUCTION_REQUIRED' and not cap['producer']['supported']:
             report['outcome'] = 'UNSUPPORTED_PRODUCER'
+        elif ev['allocation_status'] == 'NOT_BOUND':
+            report['outcome'] = 'NOT_BOUND'
+            report['reasons'].append('repayment_allocation_order')
+        elif ev['allocation_status'] == 'UNSUPPORTED_CALCULATION':
+            report['outcome'] = 'UNSUPPORTED_CALCULATION'
         else:
             report['amounts'] = ev['amounts']
             report['allocation_projection'] = ev['allocation_projection']
             report['monotonicity'] = _MONOTONIC
-            if ev['allocation_supported'] is False:
-                report['outcome'] = 'UNSUPPORTED_CALCULATION'
-                report['amounts'] = None
-            elif outcome == 'NO_REDUCTION_REQUIRED':
+            if outcome == 'NO_REDUCTION_REQUIRED':
                 report['arithmetic_sufficient'] = True
                 report['command_admissibility'] = {'status': 'UNKNOWN',
                                                    'reason': 'NO_COMMAND_FOR_ZERO_QUOTE'}
@@ -537,6 +574,9 @@ def quote(service, advance_id, *, note=None):
                     'sufficiency': {'attempted': False, 'result': 'PREDICATE_ALREADY_SATISFIED'},
                     'minimality': {'attempted': False, 'result': 'NOT_EXPRESSIBLE_ZERO_MINIMUM',
                                    'minimum_confirmed': None}}
+            elif replay.authorizer.decision is None:
+                report['arithmetic_sufficient'] = ev['allocation_status'] == 'BOUND'
+                report['command_admissibility'] = {'status': 'UNKNOWN', 'reason': _AUTHORIZATION_NOT_CAPTURED}
             else:
                 witnesses, admissibility, unsupported = _witnesses(replay, cap, ev['amounts'])
                 report['witnesses'] = witnesses
@@ -548,7 +588,7 @@ def quote(service, advance_id, *, note=None):
                     # A command refusal leaves the separately checked allocation projection intact.
                     report['arithmetic_sufficient'] = (
                         witnesses['sufficiency']['result'] == 'COVERAGE_SATISFIED'
-                        or ev['allocation_supported'] is True)
+                        or ev['allocation_status'] == 'BOUND')
     if report['amounts'] is not None:
         report['interest_witness'] = cap['dues']['witness']
     report['quote_digest'] = _sha({'format': FORMAT, 'kind': 'quote',
@@ -562,8 +602,9 @@ def is_stale(service, quoted, *, note=None):
     if type(quoted) is not dict or quoted.get('format') != FORMAT \
             or type(quoted.get('advance_id')) is not str:
         return True
-    current = capture(service, quoted['advance_id'], note=note)['input_digest']
-    return current is None or current != quoted.get('input_digest')
+    current = capture(service, quoted['advance_id'], note=note)
+    return (bool(current['invalid']) or current['input_digest'] is None
+            or current['input_digest'] != quoted.get('input_digest'))
 
 
 # ---------------------------------------------------------------- bounded scenarios

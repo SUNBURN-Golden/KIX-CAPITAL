@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from capital import cure_quote, margin, overlay
+from capital.auth import DEFAULT_ROLE, MATRIX, OVERLAY_COMMAND, Decision, LocalRoleAuthorizer
 from capital.producer import PinnedFsmProducer
 from capital.resources import read_note
 from capital.service import ApiError, CapitalService
@@ -270,6 +271,20 @@ class BoundaryOutcomeTests(unittest.TestCase):
         self.assertIn('ledger_denominator', report['reasons'])
         self.assertIsNone(report['amounts'])
 
+    def test_unbound_waterfall_names_the_missing_binding(self):
+        block = read_note(TERMS_NOTE)['block']
+        del block['entries']['interest_rate']['value']['repayment_allocation_order']
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / TERMS_NOTE.name
+            path.write_text(f'```capital-decision-v1\n{json.dumps(block)}\n```\n', encoding='utf-8')
+            service, advance = cure_quote.SCENARIOS['breach-tier1'](terms=DecisionNoteTermsPolicy(path))
+            report = cure_quote.quote(service, advance)
+        self.assertEqual(report['recorded_cure'], 'CALLED')
+        self.assertEqual(report['outcome'], 'NOT_BOUND')
+        self.assertEqual(report['reasons'], ['repayment_allocation_order'])
+        self.assertIsNone(report['amounts'])
+        self.assertIsNone(report['witnesses'])
+
     def test_capacity_refusal_preserves_arithmetic_and_marks_the_command(self):
         service, advance = scenario('capacity-refusal')
         report = cure_quote.quote(service, advance)
@@ -422,6 +437,63 @@ class BindingAndFreshnessTests(unittest.TestCase):
         self.assertIs(cure_quote.is_stale(first_service, first), True)
         # A foreign document is conservatively stale.
         self.assertIs(cure_quote.is_stale(first_service, {'format': 'other'}), True)
+
+    def test_both_witnesses_replay_the_captured_organizer_permission(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        self.assertEqual(original['command_admissibility']['status'], 'ADMISSIBLE_AT_SNAPSHOT')
+        capture = cure_quote.capture
+
+        def capture_then_deny(*args, **kwargs):
+            snapshot = capture(*args, **kwargs)
+            MATRIX[DEFAULT_ROLE] = MATRIX[DEFAULT_ROLE] - {OVERLAY_COMMAND}
+            return snapshot
+
+        with patch.dict(MATRIX):
+            with patch.object(cure_quote, 'capture', side_effect=capture_then_deny):
+                self.assertEqual(cure_quote.quote(service, advance), original)
+            self.assertTrue(cure_quote.is_stale(service, original))
+            denied = cure_quote.quote(service, advance)
+            self.assertFalse(cure_quote.is_stale(service, denied))
+        self.assertNotEqual(denied['input_digest'], original['input_digest'])
+        self.assertEqual(denied['amounts'], original['amounts'])
+        self.assertIs(denied['arithmetic_sufficient'], True)
+        self.assertEqual(denied['command_admissibility']['status'], 'REFUSED')
+        self.assertEqual(denied['command_admissibility']['reason'], 'ROLE_FORBIDDEN')
+        self.assertEqual(denied['command_admissibility']['detail']['permission'], OVERLAY_COMMAND)
+        for boundary in ('sufficiency', 'minimality'):
+            self.assertEqual(denied['witnesses'][boundary]['error']['code'], 'ROLE_FORBIDDEN')
+
+    def test_unrecognized_authorizer_leaves_admissibility_unknown(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        service.authorizer = LocalRoleAuthorizer()
+        with patch.object(service.authorizer, 'authorize', return_value=Decision(False, 'test deny')) as authorize:
+            self.assertTrue(cure_quote.is_stale(service, original))
+            report = cure_quote.quote(service, advance)
+            authorize.assert_not_called()
+        self.assertEqual(report['amounts'], original['amounts'])
+        self.assertIs(report['arithmetic_sufficient'], True)
+        self.assertIsNone(report['witnesses'])
+        self.assertEqual(report['command_admissibility'], {
+            'status': 'UNKNOWN', 'reason': 'AUTHORIZATION_NOT_CAPTURED'})
+
+    def test_incompatible_accrual_cut_is_invalid_and_stale(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        block = read_note(TERMS_NOTE)['block']
+        block['entries']['interest_rate']['value']['day_count'] = 'ACT_360_FIXED'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / TERMS_NOTE.name
+            path.write_text(f'```capital-decision-v1\n{json.dumps(block)}\n```\n', encoding='utf-8')
+            service.terms = DecisionNoteTermsPolicy(path)
+            self.assertEqual(service.terms.version, original['terms_version'])
+            report = cure_quote.quote(service, advance)
+            self.assertTrue(cure_quote.is_stale(service, original))
+        self.assertEqual(report['outcome'], 'INVALID_INPUT')
+        self.assertEqual(report['reasons'], ['ACCRUAL_CUT_INCONSISTENT'])
+        self.assertIsNone(report['amounts'])
+        self.assertIsNone(report['witnesses'])
 
     def test_tighter_overlay_capacity_invalidates_a_quote(self):
         service, advance = scenario('breach-tier1')

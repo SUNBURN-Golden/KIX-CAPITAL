@@ -433,6 +433,27 @@ Envelope v2 (overlay): every save writes `envelope_version: 2` (`format` stays t
 
 `payload.receipts` maps operation id to `{fingerprint, receipt}`. `payload.journal` is `CreditMachine.export_journal()`. `payload.case_fixtures` maps advance id to the synthetic fixture id. `payload.state_digest` must equal the digest of the machine restored from that journal. A new `instance_id` is always generated after restore. Stored receipts keep the instance that wrote them.
 
+Two simultaneous loopback services in one interpreter can reuse case, operation
+and proposal IDs. Each service keeps its own `SIMULATED` history and in-memory
+proposal registry. This also applies to file-backed services using separate
+directories. `READ_ONLY_FIXTURE` inputs can be shared.
+
+With the default local authorizer, tokenless reads use the synthetic organizer
+role, and `GET /api/state` supplies that service's organizer token. A command or
+receipt lookup that presents another service's token returns `403 LOCAL_TOKEN_REQUIRED`.
+With a valid local token and a foreign or stale `instance_id`, it returns
+`409 SESSION_CHANGED`. These refusals leave cases, receipts and the journal
+unchanged. After restarting a file-backed service, fetch the new session from
+`GET /api/state` and look up the operation with
+`GET /api/operations/{id}?instance_id={current}`. A known operation returns its
+original receipt, including the old writer's `instance_id`. Another running
+service keeps its own session and receipts.
+
+Each file workspace can use a distinct mode-0600 `DEV_ONLY` keyset. Even when
+the key IDs collide, each manifest verifies with its matching key material.
+The scope is shared-HMAC integrity for local test data. Authentication remains
+`NOT_BOUND` and `stage7_authenticated_export` stays `false`.
+
 | code | when | server behavior |
 |---|---|---|
 | `WORKSPACE_UNREADABLE` | truncated, tampered, bad checksum, duplicate JSON key, journal/receipt/fixture/digest mismatch | reads stay up, including an explicit workspace status; POST `/api/commands` is 503; the file is not replaced with an empty book |
@@ -480,7 +501,7 @@ Rights/repeated resale/gift/refund/admission remain Protocol/Commerce authority.
 This is a **local authorization boundary**, not authentication and not an entitlement policy.
 
 - Synthetic roles are `organizer`, `auditor`, `observer`, and `agent`, defined in `capital/auth.py` behind `AuthorizerPort`. `LocalRoleAuthorizer` is the default implementation. Opt-in `FakeIdpAuthorizer` (`--authorizer fake-idp`, `capital/idp_fake.py`, label `LOCAL_FAKE_IDP`) only changes session binding: `POST /api/session` then needs `Authorization: Bearer <token>` minted by `scripts/fake_idp.py` with a committed test-vector key (not a credential), and the bound role is the verified `role` claim (a different body role is `403 ROLE_MISMATCH`; a missing or rejected token is `401 IDP_TOKEN_REQUIRED` / `IDP_TOKEN_INVALID` with a closed `reason`). Later requests keep the loopback `X-Capital-Token`; the bootstrap organizer token is unchanged, so this adds no security. Tokens have no `jti` and can be replayed until `exp`. No subject, name or email is stored. A real identity provider would replace the port later. The `agent` role is a simulated QUERY/PROPOSE fixture (`SIMULATED_AGENT_GRANT`). It is not an upstream AgentGrant and not an ActionPermit.
-- A role is self-selected with `POST /api/session` and bound to a role-scoped loopback token. The process starts with one organizer token, returned by `GET /api/state` when no token is sent, so existing same-origin callers keep working. Choosing `auditor` or `observer` returns a different token. That token is the role: `X-Capital-Role` cannot switch it. A header that names another role is `403 ROLE_MISMATCH`. A header that names `auditor` or `observer` without a bound token is `403 SESSION_REQUIRED`. An unknown or duplicated role header is `403 ROLE_UNKNOWN`. There are no accounts, passwords, or personal data. The in-memory token table is one token per synthetic role for this process. It is not an IdP session, not a credential store, and not authentication (`identity: NOT_BOUND`, `authentication: NOT_BOUND`).
+- A role is self-selected with `POST /api/session` and bound to a role-scoped loopback token. Each service starts with one organizer token, returned by `GET /api/state` when no token is sent, so existing same-origin callers keep working. Choosing `auditor` or `observer` returns a different token. That token is the role: `X-Capital-Role` cannot switch it. A header that names another role is `403 ROLE_MISMATCH`. A header that names `auditor` or `observer` without a bound token is `403 SESSION_REQUIRED`. An unknown or duplicated role header is `403 ROLE_UNKNOWN`. There are no accounts, passwords, or personal data. Each service has its own in-memory token table with one token per bound synthetic role. It is not an IdP session, not a credential store, and not authentication (`identity: NOT_BOUND`, `authentication: NOT_BOUND`).
 - Every `/api/commands` operation maps to `command:{op}`. `POST /api/session` maps to `session:bind` (mint a synthetic token; not a financial write). `POST /api/overlay/commands` maps to `overlay:command` (organizer only; `advance_day` never touches the F04 journal, and `post_repayment` issues only the principal repay), and `GET /api/overlay` is `projection:read`. Sensitive and ordinary GETs map to `state:read`, `reference:read`, `projection:read`, `receipt:read`, `export:read`, `reconciliation:read`, `statement:read`, `metrics:read`, or `health:read`. `GET /api/evidence`, `GET /api/projection`, and `GET /api/preview/…` are `projection:read`. `GET /api/statement` is `statement:read`. `GET /api/metrics` is `metrics:read`. `GET /api/health` is `health:read`. `GET /api/decisions` is `reference:read`, like `GET /api/readiness`. `GET /api/export` and `GET /api/export/manifest` are both `export:read`. `POST /api/agent/query_grant` maps to `agent:query_grant`. `POST /api/agent/query_subject` maps to `agent:query_subject`. `POST /api/agent/propose_action` and `POST /api/agent/execute` map to `agent:propose_action`. `POST /api/agent/withdraw_proposal` maps to `agent:withdraw_proposal`. `POST /api/agent/propose_grant_change` maps to `agent:propose_grant_change`. The execute route always returns `403 EXECUTE_AUTHORITY_DISABLED` and writes nothing. `command:submit` is the coarse gate checked before a command body is read. An unmapped permission is denied. An unmapped GET or POST path is `404`. The dispatcher table and `ROUTE_PERMISSIONS` are the same list; a test fails if they diverge.
 - `organizer` holds the human placeholder matrix and does not hold the agent lane. `auditor` may read state, reference, projection, receipts, export, reconciliation, the statement, metrics, and health, and cannot write commands or call the agent lane. `observer` may read state, reference, receipts, and health only. Observer cannot read export, reconciliation, statement, projection (including evidence and preview), or metrics. `agent` may only use the simulated lane: query a fixture grant, check surface/subject membership, propose an action, withdraw a pending proposal, and store a grant-change memo. The server enforces this. A denied command returns `403 ROLE_FORBIDDEN` and does not change `operation_count`, the journal, or an existing receipt. Receipts that do get written carry `role` and `role_provenance=SYNTHETIC_LOCAL_ROLE`. A duplicate returns the original role. The idempotency fingerprint is `operation_id`, `op`, `advance_id`, and `args`. It excludes `instance_id`, `role`, `role_provenance`, an optional `proposal_id` citation, and observability counters.
 - Those two receipt fields are stored in the workspace payload and come back on save/restore. A file written before the label, with neither field, loads each such receipt as `role=UNLABELED` and `role_provenance=UNLABELED`. `UNLABELED` is not a session role: `POST /api/session` with `UNLABELED`, or `X-Capital-Role: UNLABELED`, is `403 ROLE_UNKNOWN`. Loading does not rewrite the file. The next accepted command persists the labeled copy.
@@ -859,6 +880,51 @@ That cut describes the reopened fixture context; it does not attest persistence 
 disposable settlement book or authenticated recovery cash. `funds_executed`,
 `integrated` and `qualification_claimed` remain false. COA payment postings and
 allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
+### Recovery posting desk (SIMULATED)
+
+`#desk-recovery` consumes the existing `/api/overlay` recovery block for the
+selected DEFAULTED case, including disposable books that cannot produce a
+portfolio snapshot. The overlay must match the current F04 state and any
+validated portfolio cut. It displays server source references, quote references,
+available and quoted amounts, waterfall steps, default and write-off eligibility
+days, loss and residual claim values, and recorded allocations / waterfall traces.
+`writeoff_sim_day` is the eligibility day; completed write-offs are identified by
+recorded WRITEOFF entries. Before a trace exists only server quote steps are
+shown. Null values stay unavailable. A case marked `DEFAULT_DAY_UNKNOWN` must
+have an empty quote list. Missing, malformed, stale-cut or NOT_BOUND recovery
+data clears drafts and disables posting. Reserve accounting remains
+`NOT_BOUND`, `reserve_step_version: UNBUILT_V1`.
+
+The organizer sends existing `post_recovery` and `post_writeoff` command shapes
+through `/api/overlay/commands`; no route or permission changes. Recovery copies
+`source_ref` and `quote_ref` unchanged; write-off has no quote field. Both carry
+explicit `approvals`, including `[]`. The initially unselected `sim-approver-a`
+and `sim-approver-b` checkboxes are SIMULATED controls, identity/authentication
+NOT_BOUND, not authenticated second-person approval. A set-off decline reason
+is sent only when explicitly entered. The browser checks integer/label syntax;
+allocation, limits, waterfall order, approval thresholds and policy refusals
+remain server-owned. There is no repayment entry, acceleration control, automatic
+posting, policy change, real collection, reserve or COA posting in this panel.
+
+Drafts are scoped to instance, case, overlay digest and quote identity. Posting
+persists the entire original command under the existing writer lock before one
+POST. Lost or invalid responses preserve UNKNOWN and block all writes across
+reload. The existing result button looks up `/api/overlay?operation_id=...` and
+validates its smaller receipt core independently of the POST envelope, including
+operation, advance, logical day, entry kind and normalized command (approvals,
+source, quote, decline reason). Once a matching receipt clears the pending
+operation, the confirmed posting stays visible even if the follow-up state
+refresh fails. Refresh alone cannot clear pending operations. Absent, malformed,
+mismatched and old-instance receipts remain UNKNOWN without automatic
+resubmission. Existing explicit restart acknowledgement remains available.
+Auditor access is read-only; observer access, including a pending reload and
+result lookup, sends no protected requests.
+
+`tests/browser/support/recovery_server.py` uses stdlib `make_server`,
+`PinnedFsmProducer` and `ScenarioReplaySource` to seed isolated disposable
+SIMULATED books without adding routes. Browser coverage and actual builder
+commands/results are recorded in [VALIDATION.md](VALIDATION.md).
 
 ### Bounded facts collector CLI
 
@@ -1449,29 +1515,39 @@ and default accrual numerators, their common denominator, and the paid amounts.
 
 | `outcome` | amounts | meaning |
 | --- | --- | --- |
-| `QUOTED` | integers | active CALLED call, `t < D`; sufficiency/minimality witnessed on disposable copies |
+| `QUOTED` | integers | active CALLED call, `t < D`; coverage amounts available and command admissibility reported separately |
 | `AT_DEADLINE` | integers | `t == D`; arithmetic eligible, existing command ordering still controls |
 | `NO_REDUCTION_REQUIRED` | integers | predicate already satisfied; G = A = N = 0, interest disclosed |
 | `WINDOW_EXPIRED` | null | CALLED record past `D` without an acceleration marker |
 | `ALREADY_ACCELERATED` | null | acceleration recorded at any day; irreversible |
 | `TERMINAL_CASE` | null | case not DRAWN or recovery anchor present |
 | `NO_ACTIVE_MARGIN_CALL` | null | no recorded call or the call is recorded CURED |
-| `NO_FEASIBLE_CURE` | null | no sufficient amount within repayment bounds |
+| `NO_FEASIBLE_CURE` | null | reserved for a supported coverage predicate that stays breached for every principal reduction in `[0, outstanding]` |
 | `NOT_BOUND` | null | missing evidence or unsupported decision bindings, named in `reasons` |
 | `INVALID_INPUT` | null | malformed or inconsistent inputs, named in `reasons` |
 | `UNSUPPORTED_PRODUCER` | null | producer cannot restore a disposable copy |
 | `UNSUPPORTED_CALCULATION` | null | repayment moves the borrowing base or the waterfall diverges |
 | `STALE_QUOTE` | n/a | `is_stale` result, not a quote-time outcome |
 
-`command_admissibility` is `ADMISSIBLE_AT_SNAPSHOT`, `REFUSED` (with the
-original code; independently established arithmetic is preserved) or
-`UNKNOWN`. `witnesses` runs both `post_repayment` probes on copies of the
-same captured state. `sufficiency` checks coverage after posting N and
+The current coverage predicate is satisfied at zero outstanding principal.
+When a posting limit, such as the maximum command amount, blocks a calculated
+cure, the quote retains the amounts and reports `REFUSED` with the original
+command code. The amount-cap vector shows this as `QUOTED` with
+`SIMULATION_CAPACITY`.
+
+`command_admissibility` is `ADMISSIBLE_AT_SNAPSHOT`, `REFUSED`, or `UNKNOWN`.
+The quote captures the synthetic organizer's `overlay:command` decision from
+the built-in local role adapters. `witnesses` runs both `post_repayment` probes
+with that fixed decision on copies of the same captured state. When the
+decision cannot be captured, the quote retains verified allocation arithmetic,
+reports `UNKNOWN` with `AUTHORIZATION_NOT_CAPTURED`, and skips command replay.
+`sufficiency` checks coverage after posting N and
 `minimality` checks whether a breach remains after posting N - 1 when N is
 positive. A refusal leaves `minimum_confirmed` null unless coverage was
 checked independently. `cure_would_record` evaluates the existing tick plan,
 and `recorded_cure` echoes the folded margin status. `input_digest` includes
-the overlay and repayment bounds. Both digests are versioned local canonical
+the overlay and repayment bounds and the captured authorization decision.
+Both digests are versioned local canonical
 SHA256 identifiers. Identical captured inputs reproduce the results. The vectors in
 `tests/vectors/cure_quote.json` pin the bounded scenario reports. Exit 0
 when evaluated, 1 on internal failure, 2 on argument misuse.
