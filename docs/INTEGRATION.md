@@ -1324,13 +1324,18 @@ reduce it to 90,270 KRW. F04 retains the default-day 90,000 KRW throughout.
 Recovery is `NOT_APPLICABLE` for advances that never defaulted. A legacy
 default with no anchor is `NOT_BOUND` with `DEFAULT_ANCHOR_NOT_BOUND`. Interest
 checks compare each posting's draw day to the clock at draw and reconcile its
-span to the applicable tick while principal is outstanding. For CLOSED advances
-the final F04 repayment ends the check. For defaulted advances the recorded
+span and principal to the applicable tick. A tick at F04 journal length `N`
+uses accepted F04 entries with indexes below `N`, less principal allocated by
+earlier `POST_DEFAULT` recovery entries in overlay order. For CLOSED advances
+the final F04 repayment ends the check. An empty posting sequence can verify
+zero interest when terms and the clock were bound before draw and no tick
+required a posting. For defaulted advances the recorded
 writeoff eligibility day caps accrual, and the final principal recovery or
 actual writeoff can end the required clock sequence. A tick that crosses the
 eligibility day must have a posting ending on that day. Missing terms yield
 `TERMS_BINDING_NOT_BOUND`.
-Absent postings or gaps in the required spans yield `ACCRUAL_NOT_BOUND`.
+Missing postings, gaps in the required spans, or a principal mismatch yield
+`ACCRUAL_NOT_BOUND`.
 Only checks with supporting evidence publish amounts, so
 an unsupported interest bucket or writeoff opening cannot publish a claim
 based on raw fold defaults. Independently verified principal and other rows

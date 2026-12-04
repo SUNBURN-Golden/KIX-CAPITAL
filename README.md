@@ -702,8 +702,10 @@ to zero while retaining a separate residual claim. Subsequent receipts reduce
 that claim as a single amount. The report also checks unpaid interest on CLOSED
 advances separately. The measures overlap, so portfolio coverage reports counts.
 
-Interest checks require a posting for each applicable recorded clock tick while
-principal is outstanding, up to the recovery cutoff where applicable. Exit 0
+Interest checks require a posting with the journal-derived principal for each
+applicable clock tick, up to the recovery cutoff. With terms and the clock
+already bound at draw, a same-day payoff with no applicable tick verifies zero
+interest. Exit 0
 means `COMPLETE`. Exit 1 means `INCOMPLETE` (such as a missing default anchor
 or a gap in accrual, with unverified amounts shown as null) or
 `AUDIT_FAILED` (rows null). Exit 2 means argument misuse. Authentication, actual

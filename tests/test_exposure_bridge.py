@@ -227,6 +227,14 @@ class ExposureBridgeTests(unittest.TestCase):
     def test_missing_accrual_preserves_verified_principal_and_raw_zero_buckets(self):
         service = self.defaulted(accrued=False)
         service.overlay_command(recover(service, 1000, 'early'))
+        self.assert_amounts(self.row(service), {'recovery_interest_krw': 0,
+                                               'recovery_default_interest_krw': 0,
+                                               'recovery_claim_krw': 89000})
+        tick(service, 'day2', 1, 2)
+        posting = next(e for e in service.overlay_entries if e['kind'] == overlay.KIND_INTEREST)
+        self.assertEqual(posting['payload']['principal'], 89000)
+        self.assertIsNotNone(self.row(service)['amounts']['recovery_claim_krw'])
+        service.overlay_entries.remove(posting)
         row = self.row(service, 'INCOMPLETE')
         self.assert_amounts(row, VECTOR['missing_accrual'])
         self.assertEqual(row['fold_values']['position'], {'principal_krw': 89000, 'interest_krw': 0,
@@ -270,6 +278,26 @@ class ExposureBridgeTests(unittest.TestCase):
         self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': 0,
                                   'closed_unpaid_default_interest_krw': 0})
 
+    def test_same_day_close_after_clock_binding_has_evidenced_zero_interest(self):
+        service = self.service()
+        tick(service, 'before-draw', 0, 5)
+        self.closed(service=service, accrued=False)
+        tick(service, 'after-close', 5, 6)
+        self.assertFalse(any(e['kind'] == overlay.KIND_INTEREST for e in service.overlay_entries))
+        raw = self.capture(service)
+
+        result = self.cli('--workspace', str(self.directory))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['status'], 'COMPLETE')
+        row, = report['rows']
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': 0,
+                                  'closed_unpaid_default_interest_krw': 0})
+        ids = {ref['entry_id'] for ref in self.checks(row)['closed_unpaid_interest_krw']['references']}
+        self.assertTrue({'before-draw:terms', 'before-draw', 'sim-a-principal'} <= ids)
+        self.assertNotIn('after-close', ids)
+        self.assertEqual(self.path.read_bytes(), raw)
+
     def test_resealed_closed_book_missing_later_posting_has_incomplete_accrual(self):
         service = self.service()
         draw_book(service)
@@ -302,6 +330,53 @@ class ExposureBridgeTests(unittest.TestCase):
             self.assertTrue({'day10:interest:sim-a', 'day70'} <= ids)
             self.assertFalse({'after-payoff', 'after-close'} & ids)
         self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_resealed_posting_principal_must_match_f04_at_the_tick(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day10', 0, 10)
+        self.assertEqual(run(service, 'repay', 'sim-a', 'principal',
+                             amount=90000, sequence=1)['outcome'], 'ACCEPTED')
+        self.assertEqual(run(service, 'close', 'sim-a', 'close')['outcome'], 'ACCEPTED')
+        self.assert_amounts(self.row(service), {'closed_unpaid_interest_krw': 172})
+
+        posting = next(e['payload'] for e in service.overlay_entries if e['kind'] == overlay.KIND_INTEREST)
+        self.assertEqual((posting['principal'], posting['posted_contract_krw']), (90000, 172))
+        half = overlay.parse_exact(posting['cumulative_contract_exact']) / 2
+        posting.update(principal=45000, cumulative_contract_exact=overlay.exact_text(half),
+                       posted_contract_krw=86)
+        raw = self.capture(service)
+        result = self.cli('--workspace', str(self.directory))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertTrue(report['source']['audit']['ok'])
+        self.assertEqual(report['status'], 'INCOMPLETE')
+        row, = report['rows']
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': None,
+                                  'closed_unpaid_default_interest_krw': None})
+        check = self.checks(row)['closed_unpaid_interest_krw']
+        self.assertEqual((check['status'], check['reason'], check['observed_krw']),
+                         ('NOT_CHECKED', 'ACCRUAL_NOT_BOUND', 86))
+        ids = {ref['entry_id'] for ref in check['references']}
+        self.assertTrue({'day10', 'day10:interest:sim-a'} <= ids)
+        self.assertTrue({'offer', 'draw', 'repay'} <= {ref['kind'] for ref in check['references']})
+        self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_closed_postings_use_the_f04_principal_before_each_tick(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day10', 0, 10)
+        self.assertEqual(run(service, 'repay', 'sim-a', 'partial',
+                             amount=45000, sequence=1)['outcome'], 'ACCEPTED')
+        tick(service, 'day20', 10, 20)
+        self.assertEqual(run(service, 'repay', 'sim-a', 'final',
+                             amount=45000, sequence=2)['outcome'], 'ACCEPTED')
+        self.assertEqual(run(service, 'close', 'sim-a', 'close')['outcome'], 'ACCEPTED')
+        row = self.row(service)
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': 258,
+                                  'closed_unpaid_default_interest_krw': 0})
+        ids = {ref['entry_id'] for ref in self.checks(row)['closed_unpaid_interest_krw']['references']}
+        self.assertTrue({'partial', 'day10:interest:sim-a', 'day20:interest:sim-a'} <= ids)
 
     def test_resealed_posting_draw_day_must_match_the_clock_at_draw(self):
         service = self.service()
