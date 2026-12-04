@@ -168,6 +168,7 @@ class BindingTests(unittest.TestCase):
         self.assertIn('entries.revenue_participation.value', provenance['terms_entry_path'])
         self.assertEqual(provenance['decision_id'], 'participation-window-decision')
         self.assertEqual(provenance['terms_decision_id'], 'settlement-policy-decision')
+        self.assertEqual(provenance['term_end'], 'earlier of cap reached or adjustment window end')
 
     def test_missing_notes_report_not_bound_without_numbers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -207,6 +208,48 @@ class BindingTests(unittest.TestCase):
                 '"ratio_bps_of_base": 2000', '"ratio_bps_of_base": "2000"', 1), encoding='utf-8')
             self.assertEqual(replay(simple_book(), settlement=settlement)['status'],
                              'SHADOW_NOT_BOUND')
+
+    def test_settlement_override_requires_the_supported_term_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            override = Path(tmp) / SETTLEMENT.name
+            block, = decision_ledger.extract_blocks(SETTLEMENT.read_text(encoding='utf-8'))
+            entry = block['entries']['revenue_participation']
+            terms = entry['value'].copy()
+            terms.pop('term_end')
+            for override_term in ({}, {'term_end': None}, {'term_end': ''},
+                                  {'term_end': 'after all windows close'}):
+                with self.subTest(override_term=override_term):
+                    entry['value'] = {**terms, **override_term}
+                    override.write_text(f'```capital-decision-v1\n{canonical(block)}\n```\n',
+                                        encoding='utf-8')
+                    result = DecisionNoteShadow(path=override).participation_replay(simple_book())
+                    assert_envelope(self, result, 'SHADOW_NOT_BOUND')
+                    self.assertEqual(result['reasons'][0]['code'], 'DECISION_NOT_BOUND')
+                    self.assertEqual(integer_shadow_keys(result), [])
+                    self.assertNotIn('trace', result)
+
+    def test_replay_horizon_must_fit_the_full_window(self):
+        row = claim('c1', 0)
+        value = book([row], [original(row, 'o1', 800)], end=0, as_of=0)
+        with tempfile.TemporaryDirectory() as tmp:
+            override = Path(tmp) / WINDOW.name
+            block, = decision_ledger.extract_blocks(WINDOW.read_text(encoding='utf-8'))
+            entries = block['entries']
+            days = entries['adjustment_window_boundary']['value']['days_after_anchor']
+            bounds = entries['disposable_replay_bounds']['value']
+            for span, status in ((days - 1, 'SHADOW_NOT_BOUND'), (days, 'SHADOW_COMPUTED')):
+                with self.subTest(span=span):
+                    bounds['max_day_span'] = span
+                    override.write_text(f'```capital-decision-v1\n{canonical(block)}\n```\n',
+                                        encoding='utf-8')
+                    result = DecisionNoteShadow(participation_path=override).participation_replay(value)
+                    assert_envelope(self, result, status)
+                    if status == 'SHADOW_NOT_BOUND':
+                        self.assertEqual(result['reasons'][0]['code'], 'DECISION_NOT_BOUND')
+                        self.assertEqual(integer_shadow_keys(result), [])
+                        self.assertNotIn('trace', result)
+                    else:
+                        self.assertEqual(result['statements'][0]['closing_day'], days)
 
     def test_ledger_invalid_metadata_unbinds_window_and_settlement(self):
         with tempfile.TemporaryDirectory() as tmp:

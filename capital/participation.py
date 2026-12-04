@@ -161,26 +161,26 @@ def load_participation_policy(window_note=None, settlement_note=None):
             if errors:
                 return unbound('invalid decision schema: ' + name)
         entries = window['block']['entries']
-        values = {}
         for key, supported in _SEMANTICS.items():
             entry = entries[key]
             if entry['status'] != 'ADOPTED' or entry['provisional'] is not True:
                 return unbound('required window entry is not adopted: ' + key)
             value = entry['value'].copy()
-            values[key] = value.copy()
             if key == 'adjustment_window_boundary':
-                days = value.pop('days_after_anchor')
-                if not _int(days, 0, 365) or value.pop('predicate') != (
-                        f'anchor_day <= adjustment_day <= anchor_day + {days}'):
+                window_days = value.pop('days_after_anchor')
+                if not _int(window_days, 0, 365) or value.pop('predicate') != (
+                        f'anchor_day <= adjustment_day <= anchor_day + {window_days}'):
                     return unbound('unsupported window predicate')
             if key == 'disposable_replay_bounds':
-                bounds = tuple(value.pop(name) for name in _BOUND_KEYS)
+                bounds = {name: value.pop(name) for name in _BOUND_KEYS}
                 # The CLI allows one extra byte to detect input over the limit.
-                if (any(type(n) is not int or n <= 0 for n in bounds) or
-                        bounds[_BOUND_KEYS.index('max_input_bytes')] >= sys.maxsize):
+                if (any(type(n) is not int or n <= 0 for n in bounds.values()) or
+                        bounds['max_input_bytes'] >= sys.maxsize):
                     return unbound('unusable capacity bounds')
             if canonical(value) != canonical(supported):
                 return unbound('unsupported window semantics: ' + key)
+        if window_days > bounds['max_day_span']:
+            return unbound('replay horizon is shorter than the adjustment window')
         # Settlement terms are read here, never inferred from worked examples.
         terms = settlement['block']['entries']['revenue_participation']
         value = terms['value']
@@ -190,12 +190,14 @@ def load_participation_policy(window_note=None, settlement_note=None):
         version = value['policy_version']
         if not _int(ratio, 0, 10000) or not _int(cap, 1, 10**12) or not _label(version):
             return unbound('unusable participation terms')
+        term_end = value.get('term_end')
+        if term_end != 'earlier of cap reached or adjustment window end':
+            return unbound('missing or unsupported participation term_end')
         source.update(decision_id=window['block']['decision_id'],
                       terms_decision_id=settlement['block']['decision_id'], policy_version=version, ratio_bps=ratio, cap_bps=cap,
-                      window_days=values['adjustment_window_boundary']['days_after_anchor'],
-                      capacity_bounds=dict(zip(_BOUND_KEYS, bounds)))
+                      term_end=term_end, window_days=window_days, capacity_bounds=bounds)
         return ParticipationBinding('SHADOW_BOUND', '', canonical(source), version, ratio, cap,
-                                    values['adjustment_window_boundary']['days_after_anchor'], bounds)
+                                    window_days, tuple(bounds.values()))
     except (KeyError, TypeError, AttributeError, ValueError, RecursionError):
         return unbound('missing or malformed required entries')
 
