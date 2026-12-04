@@ -9634,6 +9634,97 @@ from the final evidence reproduced both staged files byte for byte. The
 `SIMULATED` evidence is in
 `build/repayment-recovery-round2-verify.9DMOtc/acceptance.json`.
 
+## overlay-outcome-metrics
+
+`GET /api/metrics` exposes 78 process-local cells under
+`counters.overlay_commands`. Scripted loopback requests compare the full
+matrix after every attempt. They cover clock and write-off dispatch, repayment,
+recovery, slice registration and opening, and external facts. The tests also
+check HTTP status-class totals, the five JSONL keys, and metric label privacy.
+When an external fact occupies a generated terms entry ID, slice registration
+and clock advancement each return JSON `409 IDEMPOTENCY_CONFLICT` and increment
+one `CONFLICT` cell. The workspace and overlay entries stay identical.
+
+A principal repayment adds one journal entry and one derived F04 receipt
+with a single overlay success. Repeating it leaves workspace bytes,
+fingerprints, F04 and overlay state digests, and manifest content digest
+identical. Reopening the workspace resets all 78 cells. Retrying the stored
+command in that instance increments only `REPLAY`. The file-workspace test
+injects permission failures into atomic replacement and temporary-file cleanup.
+The endpoint returns `503 WORKSPACE_WRITE_FAILED`. For principal repayments the
+journal and derived receipt roll back, and the persisted workspace and in-memory
+overlay entries stay identical. The failed save increments
+`PERSISTENCE_FAILURE` and the next degraded-workspace attempt increments
+`REFUSAL`. These checks use `SIMULATED` fixtures.
+
+| Local command | Result |
+| --- | --- |
+| `python3 scripts/finance_vectors.py --write` before full discovery | Exit 0. Refreshed the facade contract group. |
+| `python3 -m unittest discover -s tests -p 'test_observability.py' -v` | 23 passed in 10.607 s on the final focused run. |
+| `python3 -m unittest discover -s tests -p 'test_facade_contract.py' -v` | 7 passed in 0.715 s. |
+| `python3 -m unittest tests.test_provider_capture_recon -v` | 41 passed in 2.382 s. |
+| `python3 -m unittest discover -s tests -v` | 1,773 passed in 500.707 s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Both exited 0. |
+| `npm run test:browser` | 123 passed in 3.7 min. |
+| `python3 scripts/build_release.py --out build/overlay-metrics-release-a`, repeated with `build/overlay-metrics-release-b`, then `cmp` and `python3 scripts/smoke_release.py build/overlay-metrics-release-a/capital-*.pyz` | The builds were byte-identical. All 11 smoke checks passed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0. Covered 38 routes, 277 artifacts, and nine stages. |
+| `python3 scripts/acceptance.py --evidence build/overlay-metrics-first.json` | All nine stages passed. The evidence records `ok: true`, `SIMULATED`, and `funds_executed: false`. |
+| `python3 scripts/closeout_digest.py --write --evidence build/overlay-metrics-first.json` then `python3 scripts/finance_vectors.py --write` | Both exited 0. The finance pack changed only in `facade_read_model` and `closeout_digest`. |
+| `python3 scripts/acceptance.py --evidence build/overlay-metrics-final.json` | All nine stages passed again, including 1,773 unit tests, 19 storage checks, 8 vendor tests, 123 Chromium tests, 11 package smoke checks, the seeded demo, and 9 simulated journeys. |
+| `python3 scripts/closeout_digest.py --check-evidence --evidence build/overlay-metrics-final.json` | The final evidence reproduced the 8,097-byte closeout digest. |
+| `python3 scripts/closeout_digest.py --check`, `python3 scripts/finance_vectors.py --check`, and `python3 scripts/docs_surface.py --check` | All exited 0. The closeout matches its embedded copy, and the 106,732-byte finance pack reproduced. |
+
+The branch fast-forwarded five commits to `origin/main` at `9cb7d13`.
+All 69 current vendor locks verified, and the five historical `7481b0e`
+locks verified in the pre-repin Git tree. The vendor directory and legacy
+export match `origin/main` byte for byte.
+
+Browser and acceptance commands use isolated loopback networking because
+another local service owns port 8765. The offline npm cache lacked a
+Playwright tarball, so the browser ran with the locally installed Playwright
+1.58.2 and cached Chromium. The package SHA256 is
+`b2919955b3949b128f170e444f14c782146a3a34ada03f6a7d8638b97c05c534`.
+
+The acceptance claim stage records 283 passes and two documented
+divergences. The optional external read-model citation check reported
+`SKIPPED`. The private namespace had zero listening TCP sockets after
+verification. Logs are in `build/overlay-metrics-logs/`.
+
+### Fix round 1
+
+The two loopback regressions reproduced against `a6bb109` and passed after
+the fixes. The pending merge incorporates `origin/main` at `031c5e8`.
+The finance vector incorporates the merged facade contract.
+
+Two Chromium tests timed out on the first acceptance run. Both passed on
+two focused reruns with the original timeouts. The full repeat passed all
+nine stages in an isolated loopback namespace, including 1,804 unit tests,
+19 storage checks, eight pinned vendor tests, 123 Chromium tests, 11 package
+smoke checks and nine simulated journeys. The `SIMULATED` evidence is in
+`build/overlay-metrics-fix1/acceptance-retry.json`. The closeout digest matches
+that evidence and its embedded copy in the finance vector.
+
+### Fix round 2
+
+The service requires the interest posting kind when reconstructing a clock
+receipt from the clock's interest ID prefix. The `SIMULATED` loopback regression
+reproduced a dropped response before the fix with the external fact recorded
+on either side of the tick. It now checks that the first tick increments only
+`NEW_SUCCESS`, the identical retry increments only `REPLAY`, and receipt
+lookup returns the same interest postings. The saved workspace compares equal
+before and after the retry.
+
+The pending merge incorporates `origin/main` at `8432a90`. The local acceptance
+run passed eight stages, including 1,809 unit tests, 19 storage checks, eight
+pinned F04 tests, 11 packaged smoke checks, and nine simulated journeys. Its
+Chromium stage reached the 600-second limit. The unanchored recovery case
+passed on a focused rerun, and the standalone `npm run test:browser` passed
+all 150 cases in 5.9 minutes with the existing test settings. Both runs used
+an isolated loopback namespace. Python compilation, JavaScript syntax, and
+`python3 scripts/docs_surface.py --check` passed. Two package builds matched
+byte for byte. The evidence and browser logs are under
+`build/overlay-metrics-fix2/`.
 ## Workspace boundary isolation (2026-12-04 KST)
 
 The builder fast-forwarded from `449e73b` to `origin/main` at `9cb7d13`.

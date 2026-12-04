@@ -17,7 +17,7 @@ from capital.auth import (
     DEFAULT_ROLE, OP_PERMISSIONS, OVERLAY_COMMAND, PROVENANCE as ROLE_PROVENANCE,
     ROLES, UNLABELED, Principal, require, LocalRoleAuthorizer,
 )
-from capital.observability import Observability
+from capital.observability import OVERLAY_OPERATIONS, Observability
 from capital.decisions import DecisionIndex
 from capital.export import VOLATILE_KEYS, UnsignedSigner, build_manifest, manifest_status
 from capital.gate_producer import GateProtocolError, TransportLost
@@ -1569,154 +1569,183 @@ class CapitalService:
         if overlay.section_size(payload, merged) > bounds['ENVELOPE_MAX_BYTES']:
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'ENVELOPE_MAX_BYTES'})
 
-    def overlay_command(self, body, role=DEFAULT_ROLE):
-        """advance_day, the only writer of sim_day, and post_repayment. One atomic save each.
-
-        advance_day never touches the F04 journal; post_repayment issues only the principal portion.
-        """
-        with self.lock:
-            principal = Principal(role if type(role) is str else '')
-            if type(body) is dict and body.get('op') == observation_record.OP:
-                if principal.role != 'organizer':
-                    raise ApiError('FACT_AGENT_FORBIDDEN' if principal.role == 'agent' else 'FACT_ROLE_FORBIDDEN', 403)
-            if principal.role == 'agent' and type(body) is dict and type(body.get('op')) is str and body['op'] in slices.COMMANDS:
-                raise ApiError('SLICE_AGENT_FORBIDDEN', 403)
-            if principal.role == 'agent' and type(body) is dict and (
-                    body.get('op') in recovery.COMMANDS or 'writeoff' in body):
-                raise ApiError('RECOVERY_AGENT_FORBIDDEN', 403)
-            require(self.authorizer, principal, OVERLAY_COMMAND)
-            if self.workspace_status != 'ACTIVE':
-                raise ApiError(self.workspace_status, 503)
-            if type(body) is not dict:
-                raise ApiError('INVALID_COMMAND')
-            self._overlay_volatile(body)
-            if body.get('op') == observation_record.OP:
-                return self._post_external_fact(body, principal)
-            if type(body.get('op')) is str and body['op'] in slices.COMMANDS:
-                return self._post_slice_command(body, principal)
-            if body.get('op') in recovery.COMMANDS:
-                return self._post_recovery_command(body, principal)
-            if body.get('op') == overlay.COMMAND_REPAY:
-                return self._post_repayment(body, principal)
-            if set(body) - {'writeoff'} != {'instance_id', 'operation_id', 'op', 'from_sim_day', 'to_sim_day', 'reason'}:
-                raise ApiError('INVALID_COMMAND')
-            if body['instance_id'] != self.instance_id:
-                raise ApiError('SESSION_CHANGED', 409)
-            if body['op'] != overlay.COMMAND_OP:
-                raise ApiError('UNSUPPORTED_OPERATION')
-            operation_id = body['operation_id']
-            if type(operation_id) is not str or _OVERLAY_ID.match(operation_id) is None:
-                raise ApiError('INVALID_OPERATION_ID')
-            from_day, to_day, reason = body['from_sim_day'], body['to_sim_day'], body['reason']
-            self._require_day(from_day)
-            self._require_day(to_day)
-            if type(reason) is not str or not reason.strip() or len(reason) > _REASON_MAX:
-                raise ApiError('INVALID_ARGUMENTS')
-            directive = body.get('writeoff')
-            if 'writeoff' in body:
-                if type(directive) is not dict or 'op' in directive or 'instance_id' in directive:
-                    raise ApiError('INVALID_COMMAND')
-                normalized = self._validate_recovery_command({**directive, 'op': 'post_writeoff', 'instance_id': self.instance_id}, principal)
-                directive = {k: v for k, v in normalized.items() if k != 'op'} | {'operation_id': directive['operation_id']}
-                if directive['operation_id'] == operation_id or directive['at_sim_day'] != to_day:
-                    raise ApiError('INVALID_ARGUMENTS')
-            prior = overlay.operation_receipt(self.overlay_entries, operation_id)
-            if prior is not None:
-                recorded_directive = next((e['payload'].get('tick_directive') for e in self.overlay_entries if e['overlay_id'] == operation_id), None)
-                if directive != recorded_directive:
-                    raise ApiError('IDEMPOTENCY_CONFLICT', 409)
-                if prior['op'] != overlay.COMMAND_OP or (
-                        prior['from_sim_day'], prior['to_sim_day'], prior['reason']) != (from_day, to_day, reason):
-                    raise ApiError('IDEMPOTENCY_CONFLICT', 409)
-                prior.update(self._overlay_receipt_common(principal), transport_duplicate=True)
-                return prior
-            if any(e['overlay_id'] == operation_id for e in self.overlay_entries):
+    def _overlay_check_entry_ids(self, entries, new):
+        used = {entry['overlay_id'] for entry in entries}
+        for entry in new:
+            entry_id = entry['overlay_id']
+            if entry_id in used:
                 raise ApiError('IDEMPOTENCY_CONFLICT', 409)
-            status = self._overlay_terms()
-            if status is None:
-                raise self._overlay_not_bound()
-            state = overlay.fold(self.overlay_entries)
-            binding = state['terms_binding']
-            if binding is not None and binding['terms_version'] != status['terms_version']:
-                raise self._overlay_not_bound('terms version mismatch')
-            if from_day != state['sim_day']:
-                raise ApiError('SIM_CLOCK_STALE', 409, {'sim_day': state['sim_day']})
-            if to_day <= from_day:
-                raise ApiError('SIM_CLOCK_NOT_ADVANCING')
-            if to_day - from_day > self.overlay_bounds['max_step_days']:
-                raise ApiError('SIM_CLOCK_STEP')
-            journal = self.machine.export_journal()
-            frozen = self._machine_frozen()
-            subjects = []
-            drawn = self._overlay_subjects(self.overlay_entries)
-            for subject in drawn:
-                terms = self._ledger_terms(subject)
-                if terms is not None:
-                    subjects.append({**subject, 'terms': terms})
-            binding = {'terms_version': status['terms_version'], 'status': status['status']}
-            # Margin rules journal only against a source whose settlement views can change
-            # (a disposable book). Immutable workspace fixtures are reported, never journaled.
-            margin_subjects = self._margin_subjects(drawn) if margin.views_mutable(self.fixtures) else []
-            cures = margin.plan_cures(state, margin_subjects, operation_id=operation_id,
-                                      journal_length=len(journal), day=from_day)
-            scheduled = margin.plan_rules(state, margin_subjects, operation_id=operation_id,
-                                          journal_length=len(journal), day=to_day) if margin_subjects else []
-            for subject in subjects:
-                ref = subject['advance_id']
-                terms = dict(subject['terms'])
-                maturity = recovery.effective_maturity(state, ref, terms['maturity_day'])
-                for event in scheduled:
-                    if event['kind'] == overlay.KIND_MARGIN_ACCELERATION and event['payload']['advance_id'] == ref:
-                        maturity = min(maturity, event['payload']['maturity_after'])
-                a = recovery.anchor(state, ref)
-                if a:
-                    maturity = min(maturity, a['default_sim_day'])
-                terms.update(maturity_day=maturity, term_days=maturity - subject['draw_day'])
-                terms['writeoff_day'] = a['writeoff_eligible_sim_day'] if a else None
-                if a or maturity != subject['terms']['maturity_day']:
-                    terms['recovery_witness'] = {'policy_version': 'DEFAULT_RECOVERY_V1',
-                                                 'denominator': terms['denominator'],
-                                                 'stop_day': terms['writeoff_day']}
-                subject['terms'] = terms
-                r = recovery.recovered(state, ref)
-                subject['principal'] -= r['principal_recovered_krw'] + r['written_off_krw']
-            new = overlay.advance_entries(
-                operation_id, state, len(journal), to_day=to_day, reason=reason,
-                binding=binding, subjects=subjects, margin_before=cures)
-            if margin_subjects:
-                try:
-                    stepped = overlay.fold(self.overlay_entries + new, len(journal))
-                except ValueError:
-                    raise ApiError('READ_ONLY_INVARIANT', 500)
-                new += margin.plan_rules(stepped, margin_subjects, operation_id=operation_id,
-                                         journal_length=len(journal), day=to_day)
-            if directive is not None:
-                if any(e['overlay_id'] == directive['operation_id'] for e in self.overlay_entries + new):
-                    raise ApiError('IDEMPOTENCY_CONFLICT', 409)
-                clock = next(e for e in new if e['kind'] == overlay.KIND_CLOCK)
-                clock['payload']['tick_directive'] = copy.deepcopy(directive)
-                stepped = overlay.fold(self.overlay_entries + new, len(journal))
-                command = {**directive, 'op': 'post_writeoff', 'instance_id': self.instance_id}
-                new.append(self._plan_recovery_command(command, principal, stepped, self.overlay_entries + new))
-            payload = {'receipts': self.receipts, 'journal': journal,
-                       'case_fixtures': dict(self.case_fixtures), 'state_digest': self.machine.state_digest()}
-            self._overlay_check_capacity(self.overlay_entries, new, to_day, payload)
-            candidate = self.overlay_entries + new
+            used.add(entry_id)
+
+    def overlay_command(self, body, role=DEFAULT_ROLE):
+        """Dispatch and classify one submitted overlay command under the service lock."""
+        with self.lock:
+            operation = body.get('op') if type(body) is dict else None
+            if type(operation) is not str or operation not in OVERLAY_OPERATIONS:
+                operation = 'other'
             try:
-                overlay.fold(candidate, len(journal))
+                receipt = self._dispatch_overlay_command(body, role)
+            except Exception as exc:
+                outcome = 'REFUSAL'
+                if isinstance(exc, ApiError):
+                    if isinstance(exc.__cause__, WorkspaceError):
+                        outcome = 'PERSISTENCE_FAILURE'
+                    elif exc.code in ('IDEMPOTENCY_CONFLICT', 'FACT_IDEMPOTENCY_CONFLICT'):
+                        outcome = 'CONFLICT'
+                    elif exc.code == 'SIMULATION_CAPACITY':
+                        outcome = 'CAPACITY'
+                self.observability.record_overlay_command(operation, outcome)
+                raise
+            outcome = 'REPLAY' if receipt['transport_duplicate'] else 'NEW_SUCCESS'
+            self.observability.record_overlay_command(operation, outcome)
+            return receipt
+
+    def _dispatch_overlay_command(self, body, role):
+        principal = Principal(role if type(role) is str else '')
+        if type(body) is dict and body.get('op') == observation_record.OP:
+            if principal.role != 'organizer':
+                raise ApiError('FACT_AGENT_FORBIDDEN' if principal.role == 'agent' else 'FACT_ROLE_FORBIDDEN', 403)
+        if principal.role == 'agent' and type(body) is dict and type(body.get('op')) is str and body['op'] in slices.COMMANDS:
+            raise ApiError('SLICE_AGENT_FORBIDDEN', 403)
+        if principal.role == 'agent' and type(body) is dict and (
+                body.get('op') in recovery.COMMANDS or 'writeoff' in body):
+            raise ApiError('RECOVERY_AGENT_FORBIDDEN', 403)
+        require(self.authorizer, principal, OVERLAY_COMMAND)
+        if self.workspace_status != 'ACTIVE':
+            raise ApiError(self.workspace_status, 503)
+        if type(body) is not dict:
+            raise ApiError('INVALID_COMMAND')
+        self._overlay_volatile(body)
+        if body.get('op') == observation_record.OP:
+            return self._post_external_fact(body, principal)
+        if type(body.get('op')) is str and body['op'] in slices.COMMANDS:
+            return self._post_slice_command(body, principal)
+        if body.get('op') in recovery.COMMANDS:
+            return self._post_recovery_command(body, principal)
+        if body.get('op') == overlay.COMMAND_REPAY:
+            return self._post_repayment(body, principal)
+        if set(body) - {'writeoff'} != {'instance_id', 'operation_id', 'op', 'from_sim_day', 'to_sim_day', 'reason'}:
+            raise ApiError('INVALID_COMMAND')
+        if body['instance_id'] != self.instance_id:
+            raise ApiError('SESSION_CHANGED', 409)
+        if body['op'] != overlay.COMMAND_OP:
+            raise ApiError('UNSUPPORTED_OPERATION')
+        operation_id = body['operation_id']
+        if type(operation_id) is not str or _OVERLAY_ID.match(operation_id) is None:
+            raise ApiError('INVALID_OPERATION_ID')
+        from_day, to_day, reason = body['from_sim_day'], body['to_sim_day'], body['reason']
+        self._require_day(from_day)
+        self._require_day(to_day)
+        if type(reason) is not str or not reason.strip() or len(reason) > _REASON_MAX:
+            raise ApiError('INVALID_ARGUMENTS')
+        directive = body.get('writeoff')
+        if 'writeoff' in body:
+            if type(directive) is not dict or 'op' in directive or 'instance_id' in directive:
+                raise ApiError('INVALID_COMMAND')
+            normalized = self._validate_recovery_command({**directive, 'op': 'post_writeoff', 'instance_id': self.instance_id}, principal)
+            directive = {k: v for k, v in normalized.items() if k != 'op'} | {'operation_id': directive['operation_id']}
+            if directive['operation_id'] == operation_id or directive['at_sim_day'] != to_day:
+                raise ApiError('INVALID_ARGUMENTS')
+        prior = self._overlay_operation_receipt(self.overlay_entries, operation_id)
+        if prior is not None:
+            recorded_directive = next((e['payload'].get('tick_directive') for e in self.overlay_entries if e['overlay_id'] == operation_id), None)
+            if directive != recorded_directive:
+                raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+            if prior['op'] != overlay.COMMAND_OP or (
+                    prior['from_sim_day'], prior['to_sim_day'], prior['reason']) != (from_day, to_day, reason):
+                raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+            prior.update(self._overlay_receipt_common(principal), transport_duplicate=True)
+            return prior
+        if any(e['overlay_id'] == operation_id for e in self.overlay_entries):
+            raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+        status = self._overlay_terms()
+        if status is None:
+            raise self._overlay_not_bound()
+        state = overlay.fold(self.overlay_entries)
+        binding = state['terms_binding']
+        if binding is not None and binding['terms_version'] != status['terms_version']:
+            raise self._overlay_not_bound('terms version mismatch')
+        if from_day != state['sim_day']:
+            raise ApiError('SIM_CLOCK_STALE', 409, {'sim_day': state['sim_day']})
+        if to_day <= from_day:
+            raise ApiError('SIM_CLOCK_NOT_ADVANCING')
+        if to_day - from_day > self.overlay_bounds['max_step_days']:
+            raise ApiError('SIM_CLOCK_STEP')
+        journal = self.machine.export_journal()
+        frozen = self._machine_frozen()
+        subjects = []
+        drawn = self._overlay_subjects(self.overlay_entries)
+        for subject in drawn:
+            terms = self._ledger_terms(subject)
+            if terms is not None:
+                subjects.append({**subject, 'terms': terms})
+        binding = {'terms_version': status['terms_version'], 'status': status['status']}
+        # Margin rules journal only against a source whose settlement views can change
+        # (a disposable book). Immutable workspace fixtures are reported, never journaled.
+        margin_subjects = self._margin_subjects(drawn) if margin.views_mutable(self.fixtures) else []
+        cures = margin.plan_cures(state, margin_subjects, operation_id=operation_id,
+                                  journal_length=len(journal), day=from_day)
+        scheduled = margin.plan_rules(state, margin_subjects, operation_id=operation_id,
+                                      journal_length=len(journal), day=to_day) if margin_subjects else []
+        for subject in subjects:
+            ref = subject['advance_id']
+            terms = dict(subject['terms'])
+            maturity = recovery.effective_maturity(state, ref, terms['maturity_day'])
+            for event in scheduled:
+                if event['kind'] == overlay.KIND_MARGIN_ACCELERATION and event['payload']['advance_id'] == ref:
+                    maturity = min(maturity, event['payload']['maturity_after'])
+            a = recovery.anchor(state, ref)
+            if a:
+                maturity = min(maturity, a['default_sim_day'])
+            terms.update(maturity_day=maturity, term_days=maturity - subject['draw_day'])
+            terms['writeoff_day'] = a['writeoff_eligible_sim_day'] if a else None
+            if a or maturity != subject['terms']['maturity_day']:
+                terms['recovery_witness'] = {'policy_version': 'DEFAULT_RECOVERY_V1',
+                                             'denominator': terms['denominator'],
+                                             'stop_day': terms['writeoff_day']}
+            subject['terms'] = terms
+            r = recovery.recovered(state, ref)
+            subject['principal'] -= r['principal_recovered_krw'] + r['written_off_krw']
+        new = overlay.advance_entries(
+            operation_id, state, len(journal), to_day=to_day, reason=reason,
+            binding=binding, subjects=subjects, margin_before=cures)
+        self._overlay_check_entry_ids(self.overlay_entries, new)
+        if margin_subjects:
+            try:
+                stepped = overlay.fold(self.overlay_entries + new, len(journal))
             except ValueError:
                 raise ApiError('READ_ONLY_INVARIANT', 500)
-            try:
-                self._persist(candidate)
-            except WorkspaceError as exc:
-                self.workspace_status = exc.code
-                raise ApiError(exc.code, 503)
-            self.overlay_entries = candidate
-            self._machine_same(frozen)
-            receipt = overlay.operation_receipt(candidate, operation_id)
-            receipt.update(self._overlay_receipt_common(principal), transport_duplicate=False,
-                           overlay_state_digest=overlay.state_digest(overlay.fold(candidate)))
-            return receipt
+            rules = margin.plan_rules(stepped, margin_subjects, operation_id=operation_id,
+                                      journal_length=len(journal), day=to_day)
+            self._overlay_check_entry_ids(self.overlay_entries + new, rules)
+            new += rules
+        if directive is not None:
+            if any(e['overlay_id'] == directive['operation_id'] for e in self.overlay_entries + new):
+                raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+            clock = next(e for e in new if e['kind'] == overlay.KIND_CLOCK)
+            clock['payload']['tick_directive'] = copy.deepcopy(directive)
+            stepped = overlay.fold(self.overlay_entries + new, len(journal))
+            command = {**directive, 'op': 'post_writeoff', 'instance_id': self.instance_id}
+            new.append(self._plan_recovery_command(command, principal, stepped, self.overlay_entries + new))
+        payload = {'receipts': self.receipts, 'journal': journal,
+                   'case_fixtures': dict(self.case_fixtures), 'state_digest': self.machine.state_digest()}
+        self._overlay_check_capacity(self.overlay_entries, new, to_day, payload)
+        candidate = self.overlay_entries + new
+        try:
+            overlay.fold(candidate, len(journal))
+        except ValueError:
+            raise ApiError('READ_ONLY_INVARIANT', 500)
+        try:
+            self._persist(candidate)
+        except WorkspaceError as exc:
+            self.workspace_status = exc.code
+            raise ApiError(exc.code, 503) from exc
+        self.overlay_entries = candidate
+        self._machine_same(frozen)
+        receipt = self._overlay_operation_receipt(candidate, operation_id)
+        receipt.update(self._overlay_receipt_common(principal), transport_duplicate=False,
+                       overlay_state_digest=overlay.state_digest(overlay.fold(candidate)))
+        return receipt
 
     def _post_external_fact(self, body, principal):
         try:
@@ -1889,7 +1918,7 @@ class CapitalService:
             self._require_day(command['at_sim_day'])
             if 'expected_days' in command:
                 self._require_day(command['expected_days'])
-            prior = overlay.operation_receipt(self.overlay_entries, body['operation_id'])
+            prior = self._overlay_operation_receipt(self.overlay_entries, body['operation_id'])
             if prior is not None:
                 if prior.get('entry', {}).get('command') != command:
                     raise ApiError('IDEMPOTENCY_CONFLICT', 409)
@@ -1940,6 +1969,7 @@ class CapitalService:
             if state['terms_binding'] is None:
                 binding = {'overlay_id': body['operation_id'] + ':terms', 'after_journal_index': index, 'sim_day': state['sim_day'], 'kind': overlay.KIND_TERMS, 'payload': {'terms_version': self.terms.version, 'status': self.terms.status()['status']}}
                 additions.append(binding)
+                self._overlay_check_entry_ids(self.overlay_entries, additions)
                 state = overlay.fold(self.overlay_entries + additions)
             entry = slices.entry(body['operation_id'], kind, state, index, {**ident, 'command': command, 'policy': context['policy'], 'witness': context['witness']})
             candidate = self.overlay_entries + additions + [entry]
@@ -2059,7 +2089,7 @@ class CapitalService:
 
     def _post_recovery_command(self, body, principal):
         command = self._validate_recovery_command(body, principal)
-        prior = overlay.operation_receipt(self.overlay_entries, body['operation_id'])
+        prior = self._overlay_operation_receipt(self.overlay_entries, body['operation_id'])
         if prior is not None:
             if prior.get('entry', {}).get('command') != command:
                 raise ApiError('IDEMPOTENCY_CONFLICT', 409)
@@ -2116,7 +2146,7 @@ class CapitalService:
             raise ApiError('INVALID_ARGUMENTS')
         if 'proposal_id' in body and not agent_ident(proposal):
             raise ApiError('INVALID_ARGUMENTS')
-        prior = overlay.operation_receipt(self.overlay_entries, operation_id)
+        prior = self._overlay_operation_receipt(self.overlay_entries, operation_id)
         if prior is not None:
             wanted = (overlay.COMMAND_REPAY, ref, day, amount, evidence, proposal)
             recorded = (prior['op'], prior.get('advance_ref'), prior.get('at_sim_day'), prior.get('amount_krw'),
@@ -2233,12 +2263,22 @@ class CapitalService:
                 self.receipts.pop(f04[0], None)
                 self._rollback_machine(journal)
             self.workspace_status = exc.code
-            raise ApiError(exc.code, 503)
+            raise ApiError(exc.code, 503) from exc
         self.overlay_entries = candidate
-        receipt = overlay.operation_receipt(candidate, operation_id)
+        receipt = self._overlay_operation_receipt(candidate, operation_id)
         receipt.update(self._overlay_receipt_common(principal), f04_journal_written=part > 0, transport_duplicate=False,
                        overlay_state_digest=overlay.state_digest(overlay.fold(candidate)))
         return receipt
+
+    @staticmethod
+    def _overlay_operation_receipt(entries, operation_id):
+        """Limit a clock receipt's interest prefix to entries of the interest kind."""
+        if any(entry['overlay_id'] == operation_id and entry['kind'] == overlay.KIND_CLOCK
+               for entry in entries):
+            prefix = f'{operation_id}:interest:'
+            entries = [entry for entry in entries
+                       if entry['kind'] == overlay.KIND_INTEREST or not entry['overlay_id'].startswith(prefix)]
+        return overlay.operation_receipt(entries, operation_id)
 
     def _overlay_receipt_common(self, principal):
         return {'label': OVERLAY_LABEL, 'instance_id': self.instance_id, 'clock_source': overlay.CLOCK_SOURCE,
@@ -2417,7 +2457,7 @@ class CapitalService:
                                     'advances': recovery_rows, 'reserve_binding': 'NOT_BOUND',
                                     'reserve_step_version': 'UNBUILT_V1'}
                 if operation_id is not None:
-                    receipt = overlay.operation_receipt(self.overlay_entries, operation_id)
+                    receipt = self._overlay_operation_receipt(self.overlay_entries, operation_id)
                     body['operation'] = receipt if receipt is not None else {
                         'outcome': 'UNKNOWN', 'operation_id': operation_id, 'retry_authorized': False}
                 return self._terms_envelope(body)
