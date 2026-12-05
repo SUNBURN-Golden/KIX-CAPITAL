@@ -8,8 +8,10 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 from capital import audit, overlay, recovery, residuals, store
@@ -38,6 +40,15 @@ OUTCOME_FIELDS = ('outcome', 'transport_duplicate', 'sim_day', 'from_sim_day', '
 
 def _digest(value):
     return hashlib.sha256(store.canonical_bytes(value)).hexdigest()
+
+
+def _read_regular_file(path):
+    # Nonblocking open avoids waiting for a FIFO writer. Check the descriptor
+    # used for the read so replacing the path cannot bypass the file type check.
+    with open(path, 'rb', opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK)) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError('comparison input must be a regular file')
+        return stream.read()
 
 
 class ComparisonError(ValueError):
@@ -344,7 +355,7 @@ def compare_workspace(directory, specification):
     service = None
     try:
         try:
-            raw = (Path(directory) / store.FILE_NAME).read_bytes()
+            raw = _read_regular_file(Path(directory) / store.FILE_NAME)
         except (OSError, TypeError, ValueError):
             raw = None
         audited = audit.audit_workspace_bytes(raw, workspace=str(directory))
@@ -409,7 +420,7 @@ def main(argv=None):
     parser.add_argument('--schedule', required=True, type=Path)
     args = parser.parse_args(argv)
     try:
-        spec = loads(args.schedule.read_bytes())
+        spec = loads(_read_regular_file(args.schedule))
     except (OSError, ValueError, UnicodeError, RecursionError):
         report = _new_report()
         report['reason'] = 'INVALID_SCHEDULE_JSON'

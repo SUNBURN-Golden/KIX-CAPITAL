@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -614,6 +615,28 @@ class RepaymentCompareTests(unittest.TestCase):
             self.assertRejected(json.loads(result.stdout), 'INVALID_PAYMENT_AMOUNT')
         result = subprocess.run([sys.executable, '-m', 'capital.repayment_compare'], cwd=ROOT, capture_output=True)
         self.assertEqual(result.returncode, 2)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'requires named pipes')
+    def test_cli_rejects_named_pipe_workspace_and_schedule(self):
+        schedule = self.directory / 'schedules.json'
+        schedule.write_bytes(store.canonical_bytes(specification()))
+        command = [sys.executable, '-m', 'capital.repayment_compare', '--workspace', str(self.directory),
+                   '--schedule', str(schedule)]
+        for path, reason in ((self.path, 'WORKSPACE_AUDIT_FAILED'), (schedule, 'INVALID_SCHEDULE_JSON')):
+            with self.subTest(path=path.name):
+                regular = path.with_suffix('.backup')
+                path.rename(regular)
+                try:
+                    os.mkfifo(path, 0o600)
+                    result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=5)
+                finally:
+                    regular.replace(path)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertRejected(report, reason)
+                self.assertEqual(report['branches'], [])
+                if path == self.path:
+                    self.assertEqual(report['source']['audit']['failed_check'], 'workspace_file')
 
 
 if __name__ == '__main__':
