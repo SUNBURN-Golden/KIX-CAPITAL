@@ -200,10 +200,8 @@ def fixture_bytes(document, historical, current, day, spec, grants):
 
 def write_inputs(directory, raw, context, spec):
     (directory / store.FILE_NAME).write_bytes(raw)
-    context_bytes = store.canonical_bytes(context) + b'\n'
-    (directory / compare.CONTEXT_NAME).write_bytes(context_bytes)
+    (directory / compare.CONTEXT_NAME).write_bytes(store.canonical_bytes(context) + b'\n')
     (directory / 'orders.json').write_bytes(store.canonical_bytes(spec) + b'\n')
-    return {hashlib.sha256(raw).hexdigest(): hashlib.sha256(context_bytes).hexdigest()}
 
 
 def grant(ref, source_id, amount, labels=HUMAN, role='organizer'):
@@ -218,9 +216,8 @@ class RecoveryCompareTests(unittest.TestCase):
         raw, context = fixture_bytes(*fixture, spec, grants)
         if edit_context:
             edit_context(context)
-        pins = write_inputs(self.directory, raw, context, spec)
-        with patch.dict(compare.CONTEXT_PINS, pins):
-            return compare.compare_workspace(self.directory, self.directory / 'orders.json')
+        write_inputs(self.directory, raw, context, spec)
+        return compare.compare_workspace(self.directory, self.directory / 'orders.json')
 
     def assert_complete(self, report):
         self.assertEqual(report['status'], 'COMPLETE', report['reason'])
@@ -350,7 +347,7 @@ class RecoveryCompareTests(unittest.TestCase):
         self.assertEqual((result.returncode, json.loads(result.stdout)['reason']), (1, 'INVALID_SPEC'))
         self.assertEqual(subprocess.run(cmd[:-2], cwd=ROOT, capture_output=True).returncode, 2)
 
-    def test_context_requires_both_raw_pins(self):
+    def test_published_vector_checks_context_pin_and_exact_workspace_binding(self):
         source = VECTORS / 'reversal'
         for filename in (store.FILE_NAME, compare.CONTEXT_NAME, 'orders.json'):
             (self.directory / filename).write_bytes((source / filename).read_bytes())
@@ -365,7 +362,39 @@ class RecoveryCompareTests(unittest.TestCase):
         ctx_path.write_bytes(original)
         path = self.directory / store.FILE_NAME
         path.write_bytes(path.read_bytes() + b' ')
-        self.assert_unsupported(compare.compare_workspace(self.directory, spec_path), 'FIXTURE_NOT_PINNED')
+        self.assert_unsupported(compare.compare_workspace(self.directory, spec_path), 'FIXTURE_CONTEXT_BINDING')
+
+    def test_cli_audits_and_compares_caller_selected_snapshot(self):
+        doc, historical, current, day = build_fixture(shared_cash=140_000)
+        spec = orders(current, day)
+        grants = [grant(ref, 'S', amount) for ref in (A, B) for amount in (80_000, 10_000)]
+        raw, context = fixture_bytes(doc, historical, current, day, spec, grants)
+        write_inputs(self.directory, raw, context, spec)
+        args = [sys.executable, '-m', 'capital.recovery_compare', '--workspace', str(self.directory),
+                '--spec', str(self.directory / 'orders.json')]
+        output = subprocess.run(args, cwd=ROOT, capture_output=True, check=True)
+        report = json.loads(output.stdout)
+        self.assert_complete(report)
+        self.assertEqual(report['hashes']['workspace_sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(report['hashes']['context_sha256'],
+                         hashlib.sha256((self.directory / compare.CONTEXT_NAME).read_bytes()).hexdigest())
+        for scenario, order in zip(report['scenarios'], ((A, B), (B, A)), strict=True):
+            self.assertEqual([(row['advance_id'], row['recovery_krw']) for row in scenario['attempts']],
+                             [(order[0], 80_000), (order[1], 10_000)])
+            source = scenario['sources']['S']
+            self.assertEqual((source['opening']['available_krw'], source['consumption_krw'], source['remainder_krw']),
+                             (90_000, 90_000, 0))
+
+        # Rebind the context to invalid workspace bytes. A matching raw hash
+        # still requires the workspace itself to pass the audit.
+        doc['payload_sha256'] = '0' * 64
+        raw, context = fixture_bytes(doc, historical, current, day, spec, grants)
+        write_inputs(self.directory, raw, context, spec)
+        output = subprocess.run(args, cwd=ROOT, capture_output=True)
+        self.assertEqual(output.returncode, 1)
+        report = json.loads(output.stdout)
+        self.assert_unsupported(report, 'WORKSPACE_AUDIT_FAILED')
+        self.assertEqual(report['audit']['failed_check'], 'payload_sha256')
 
     def test_unlisted_funded_capped_refused_and_missing_primaries(self):
         fixture = build_fixture(primary_cash=30_000)

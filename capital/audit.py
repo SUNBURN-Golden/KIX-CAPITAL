@@ -197,7 +197,7 @@ def audit_workspace(directory, mode=None):
 def audit_workspace_bytes(raw, *, workspace, mode=None, fixtures=None, service_options=None):
     """Audit captured bytes with the same stages as audit_workspace.
 
-    None represents a failed file capture. A pinned historical fixture set can
+    None represents a failed file capture. A captured historical fixture set can
     be supplied for all three replay consumers. Service options let the caller
     reuse its captured policies and bounds for restore.
     """

@@ -3,15 +3,25 @@
 ## Recovery order rehearsal
 
 Run `python3 -m capital.recovery_compare --workspace DIR --spec orders.json`
-from the checkout. The command reads `DIR/workspace.json` once and verifies the
-raw file's SHA-256 against the repository's pinned fixtures. It verifies the
-digest of the fixed sibling `DIR/recovery-context.json` before parsing it. This
-`READ_ONLY_FIXTURE` context binds the workspace hash and logical day to historical
-fixture profiles, complete comparison-time views and synthetic action approvals.
-The offline auditor replays the historical views. Each scenario starts from the
-audited payload and overlay digests in separate `InMemoryStorage` and reads its
-own copy of the comparison-time views. The CLI can run while the original lock
-is held and leaves workspace files and both recorded journals intact.
+from the checkout. Select a local synthetic snapshot with `--workspace`. The
+command captures `DIR/workspace.json` and its sibling `DIR/recovery-context.json`
+once and reports the SHA-256 of each file's raw bytes. For the published example
+workspaces, the CLI also checks the context against its committed digest. The
+offline auditor replays the captured workspace using historical fixture views.
+Each scenario starts from the audited payload and overlay digests in separate
+`InMemoryStorage` and reads its own copy of the comparison-time views. The CLI
+can run while the original lock is held and leaves workspace files and both
+recorded journals intact.
+
+The sibling context supplies `label` (`READ_ONLY_FIXTURE`), `workspace_sha256`
+(the raw workspace digest), `sim_day`, `historical`, `comparison` and `approvals`.
+Both view sets supply `rows`, `profiles`, `beneficiaries` and `projection_ids`.
+Include the full evidence for all eligible primary lines, holders and historical
+consumers, including those outside the scenario. The captured workspace must
+establish each selected advance's complete same-day approval history. The
+context records any existing synthetic action approvals in `approvals`. Each
+row includes `workspace_sha256`, `sim_day`, `op` (`post_recovery`), `advance_id`,
+`claim_id`, `payee_label`, `source_cut`, `amount_krw`, `role` and `approvals`.
 
 The strict JSON spec has exactly five fields.
 

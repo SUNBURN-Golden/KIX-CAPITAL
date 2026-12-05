@@ -24,8 +24,8 @@ from capital.strict_json import loads
 from capital.terms import DecisionNoteTermsPolicy, read_decision_block
 
 CONTEXT_NAME = 'recovery-context.json'
-# Raw workspace SHA-256 -> raw sibling context SHA-256. Both files are reviewed
-# together. A caller-supplied spec can select attempts only.
+# Published vector workspace SHA-256 -> reviewed sibling context SHA-256.
+# Other snapshots use the same context binding, audit and evidence checks.
 CONTEXT_PINS = {
     # tests/vectors/recovery_compare/reversal
     'e683926d9341b4e1f29077b80d8ecf664c94d4effc72c63dc2dcd27a47e0288f':
@@ -234,14 +234,14 @@ def approval_index(rows):
 
 
 def read_context(directory, workspace_hash, hashes):
-    expected = CONTEXT_PINS.get(workspace_hash)
-    check(expected is not None, 'FIXTURE_NOT_PINNED')
     try:
         raw = (directory / CONTEXT_NAME).read_bytes()
     except OSError as exc:
         raise ComparisonError('FIXTURE_CONTEXT_UNREADABLE') from exc
     hashes['context_sha256'] = raw_sha(raw)
-    check(hashes['context_sha256'] == expected, 'FIXTURE_CONTEXT_HASH_MISMATCH')
+    expected = CONTEXT_PINS.get(workspace_hash)
+    if expected is not None:
+        check(hashes['context_sha256'] == expected, 'FIXTURE_CONTEXT_HASH_MISMATCH')
     context = loads(raw)
     check(shape(context, {'label', 'workspace_sha256', 'sim_day', 'historical', 'comparison', 'approvals'})
           and context['label'] == 'READ_ONLY_FIXTURE' and context['workspace_sha256'] == workspace_hash
