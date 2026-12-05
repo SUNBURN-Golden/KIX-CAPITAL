@@ -396,6 +396,37 @@ class RecoveryCompareTests(unittest.TestCase):
         self.assert_unsupported(report, 'WORKSPACE_AUDIT_FAILED')
         self.assertEqual(report['audit']['failed_check'], 'payload_sha256')
 
+    def test_cli_rejects_contradictory_comparison_cash(self):
+        doc, historical, current, day = build_fixture(shared_cash=140_000)
+        args = [sys.executable, '-m', 'capital.recovery_compare', '--workspace', str(self.directory),
+                '--spec', str(self.directory / 'orders.json')]
+        cases = (
+            ('inflated beneficiary line', 'organizer', {}, 30_000),
+            ('inflated fee line', 'platform', {}, 10_000),
+            ('overdrawn confirmed cash', 'organizer', {'distributed_cash': 160_000}, 30_000),
+            ('unreconciled recovery due', None, {'recovery_due': 20_000}, 10_000),
+        )
+        for name, payee, totals, second_amount in cases:
+            with self.subTest(name=name):
+                comparison = copy.deepcopy(current)
+                claim = comparison['rows'][SHARED]['claim']
+                if payee is not None:
+                    line = next(row for row in claim['obligations'] if row['payee'] == payee)
+                    line['distributed'] += 20_000
+                    line['outstanding'] -= 20_000
+                claim.update(totals)
+                # Recompute the source cut and bind the approvals to amounts
+                # the inconsistent view would otherwise let the scenario post.
+                spec = orders(comparison, day)
+                grants = [grant(ref, 'S', amount) for ref in (A, B) for amount in (80_000, second_amount)]
+                raw, context = fixture_bytes(doc, historical, comparison, day, spec, grants)
+                write_inputs(self.directory, raw, context, spec)
+                output = subprocess.run(args, cwd=ROOT, capture_output=True)
+                report = json.loads(output.stdout)
+                self.assertTrue(report['audit']['ok'])
+                self.assertEqual(output.returncode, 1, report['totals'])
+                self.assert_unsupported(report, 'SOURCE_CASH_MISMATCH')
+
     def test_unlisted_funded_capped_refused_and_missing_primaries(self):
         fixture = build_fixture(primary_cash=30_000)
         _, _, current, day = fixture

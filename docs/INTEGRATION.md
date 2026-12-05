@@ -17,11 +17,15 @@ The sibling context supplies `label` (`READ_ONLY_FIXTURE`), `workspace_sha256`
 (the raw workspace digest), `sim_day`, `historical`, `comparison` and `approvals`.
 Both view sets supply `rows`, `profiles`, `beneficiaries` and `projection_ids`.
 Include the full evidence for all eligible primary lines, holders and historical
-consumers, including those outside the scenario. The captured workspace must
-establish each selected advance's complete same-day approval history. The
-context records any existing synthetic action approvals in `approvals`. Each
-row includes `workspace_sha256`, `sim_day`, `op` (`post_recovery`), `advance_id`,
-`claim_id`, `payee_label`, `source_cut`, `amount_krw`, `role` and `approvals`.
+consumers, including those outside the scenario. For each comparison-time
+claim, all payee distributions and recovery-due amounts must sum to their
+respective claim totals. Distributed plus undistributed cash must equal
+confirmed cash. A mismatch returns `UNSUPPORTED / SOURCE_CASH_MISMATCH`.
+The captured workspace must establish each selected advance's complete
+same-day approval history. The context records any existing synthetic action
+approvals in `approvals`. Each row includes `workspace_sha256`, `sim_day`,
+`op` (`post_recovery`), `advance_id`, `claim_id`, `payee_label`, `source_cut`,
+`amount_krw`, `role` and `approvals`.
 
 The strict JSON spec has exactly five fields.
 

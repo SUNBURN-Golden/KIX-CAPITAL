@@ -435,6 +435,10 @@ def classify_observations(service, historical, current, state):
                       and line['distributed'] >= before[payee]['distributed']
                       and line['recovery_due'] <= line['distributed'] <= line['face']
                       for payee, line in lines.items()), 'SOURCE_LINES_INCOMPLETE')
+        check(sum(line['distributed'] for line in lines.values()) == facts['distributed_cash']
+              and facts['distributed_cash'] + facts['undistributed_cash'] == facts['confirmed_cash']
+              and sum(line['recovery_due'] for line in lines.values()) == facts['recovery_due'],
+              'SOURCE_CASH_MISMATCH')
         by_claim[key] = lines
 
     for entry in service.overlay_entries:
