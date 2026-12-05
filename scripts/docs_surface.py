@@ -130,6 +130,8 @@ VECTOR_NEEDLES = {
     'facts/': ('tests/vectors/facts/', 'scripts/facts_vectors.py --check'),
     'manifest/': ('tests/vectors/manifest/', 'scripts/manifest_vectors.py --check'),
     'workspace/': ('tests/vectors/workspace/', 'scripts/workspace_vectors.py --check'),
+    'recovery_compare/': ('tests/vectors/recovery_compare/',
+                          'python3 -m unittest discover -s tests -p test_recovery_compare.py -v'),
     'http/': ('tests/vectors/http/', 'scripts/http_hostile.py --check'),
     'pack/': ('tests/vectors/pack/', 'scripts/pack_vectors.py --check'),
     'finance_vectors.json': (

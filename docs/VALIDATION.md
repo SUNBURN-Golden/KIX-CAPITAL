@@ -9667,3 +9667,48 @@ The worktree used cached Playwright 1.58.2 and Chromium revision 1208.
 Unit discovery and Chromium reported zero skipped tests. The unit suite
 exercised the expected citation skip responses for commands run without a
 Protocol checkout. Verification logs are under `build/workspace-boundary-isolation/`.
+
+## Recovery order rehearsal (2026-12-05 KST)
+
+The pinned reversal fixture starts with 150,000 KRW of observed eligible cash.
+Recorded recovery accounts for 30,000 KRW and the active holder protects
+20,000 KRW. Both orders recover 100,000 KRW in total. The first advance
+recovers 80,000 KRW and the second recovers 20,000 KRW. Taking A-first minus
+B-first gives +60,000 KRW for A, −60,000 KRW for B, and zero total difference.
+The exhaustion fixture starts with 80,000 KRW available after the same
+deductions, including 20,000 KRW retained by a resolved holder. In A-first,
+B records `SOURCE_EXHAUSTED` on S and `BENEFICIARY_MISMATCH` on T. T retains
+40,000 KRW and B retains its 80,000 KRW claim.
+
+The focused tests reconcile active and resolved holder service, outside
+recovery and slice recourse, both journals and recorded receipt hashes.
+They cover unlisted, capped and refused primary sources, the 40M + 20M KRW
+approval example, threshold equality, earlier successes in the same bucket,
+missing anchored history, interest-first allocation and tick-attached
+writeoff. They also compare repeated CLI stdout under a held lock and
+check that workspace, context, order and lock bytes stay identical.
+
+The current workspace schema gives standalone slice commands a slice
+bucket. Waiver and advance-linked slice history are `NOT_BOUND` for this
+schema. Unknown records fail closed at audit. All measured amounts and
+approval labels come from SIMULATED fixtures.
+
+| Command | Local result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_recovery_compare.py -v` | 12 passed |
+| `python3 -m unittest discover -s tests -p test_workspace_audit.py -v` | 17 passed |
+| `python3 -m unittest discover -s tests -p test_coverage.py -v` | 7 passed after moving the requirements section below the guarded header |
+| `python3 -m unittest discover -s tests -p test_seams.py -v` | 6 passed after documenting the new service parameters |
+| `python3 scripts/docs_surface.py --check` | 38 routes, 285 artifacts, 9 stages |
+| `python3 scripts/decision_bindings.py --check` | Passed |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Passed |
+| `npm ci` | Installed the locked browser runner |
+| `PLAYWRIGHT_BROWSERS_PATH=/home/box/.cache/ms-playwright unshare --user --map-root-user --net sh -c 'ip link set lo up && npm run test:browser'` | 150 Chromium tests passed. The initial host run hit an occupied port 8765 |
+| `python3 scripts/build_release.py --out /tmp/capital-recovery-compare-dist`, repeated for `/tmp/capital-recovery-compare-dist2` | Archive bytes matched with `cmp` |
+| `python3 scripts/smoke_release.py /tmp/capital-recovery-compare-dist/capital-*.pyz` | 11 smoke checks passed |
+| `git diff --exit-code origin/main -- capital/vendor capital/export.py .aiops DECISION_REQUIRED.md` | Protected paths matched the baseline |
+| `python3 scripts/finance_properties.py --seeds 200 --check` | 6 properties, 200 cases each, 0 violations |
+| `python3 scripts/acceptance.py` in the isolated loopback namespace | The unit stage reached the runner's 900-second timeout. All eight other stages passed, including 150 Chromium tests and nine simulated journeys |
+| `python3 -m unittest discover -s tests -p test_workspace_vectors.py -v` | 9 passed after the workspace-vector subprocess timed out during a Python 3.13 full run |
+| `python3.12 -m unittest discover -s tests -v` | 1,810 passed with Python 3.12.15, the CI interpreter series |

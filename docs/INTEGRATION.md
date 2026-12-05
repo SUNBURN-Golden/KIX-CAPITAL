@@ -1,5 +1,72 @@
 # Capital local API and future integration
 
+## Recovery order rehearsal
+
+Run `python3 -m capital.recovery_compare --workspace DIR --spec orders.json`
+from the checkout. Select a local synthetic snapshot with `--workspace`. The
+command captures `DIR/workspace.json` and its sibling `DIR/recovery-context.json`
+once and reports the SHA-256 of each file's raw bytes. For the published example
+workspaces, the CLI also checks the context against its committed digest. The
+offline auditor replays the captured workspace using historical fixture views.
+Each scenario starts from the audited payload and overlay digests in separate
+`InMemoryStorage` and reads its own copy of the comparison-time views. The CLI
+can run while the original lock is held and leaves workspace files and both
+recorded journals intact.
+
+The sibling context supplies `label` (`READ_ONLY_FIXTURE`), `workspace_sha256`
+(the raw workspace digest), `sim_day`, `historical`, `comparison` and `approvals`.
+Both view sets supply `rows`, `profiles`, `beneficiaries` and `projection_ids`.
+Include the full evidence for all eligible primary lines, holders and historical
+consumers, including those outside the scenario. For each comparison-time
+claim, all payee distributions and recovery-due amounts must sum to their
+respective claim totals. Distributed plus undistributed cash must equal
+confirmed cash. A mismatch returns `UNSUPPORTED / SOURCE_CASH_MISMATCH`.
+The captured workspace must establish each selected advance's complete
+same-day approval history. The context records any existing synthetic action
+approvals in `approvals`. Each row includes `workspace_sha256`, `sim_day`,
+`op` (`post_recovery`), `advance_id`, `claim_id`, `payee_label`, `source_cut`,
+`amount_krw`, `role` and `approvals`.
+
+The strict JSON spec has exactly five fields.
+
+| Field | Shape |
+| --- | --- |
+| `contract` | `CAPITAL-RECOVERY-COMPETITION-V1` |
+| `sim_day` | Integer day matching the workspace and context |
+| `sources` | 1–8 rows with `source_id`, `claim_id`, `payee_label` and `source_cut`. The cut hashes the full canonical claim. Each canonical claim/payee pair can appear once |
+| `advances` | 2–4 rows with `advance_id` and a nonempty `attempts` list. Each attempt has `source_id` and positive integer `requested_ceiling_krw`. Each advance must be `DEFAULTED` with a positive recoverable claim |
+| `scenarios` | 2–4 distinct `scenario_id` and `order` pairs, each `order` a different complete permutation of the selected advance IDs |
+
+At least two advances must share an eligible requested line. Every scenario uses
+the same attempts and ceilings, bounded at 32 attempts per scenario and 128
+overall. The CLI preserves the relative order of attempts within the primary
+and secondary steps. Any funded eligible primary, including an unlisted one,
+blocks that advance's secondary recovery. The command refreshes the existing
+quote for each step and tests the full capped amount against the same-day
+historical and scenario approval bucket. Only fixture approvals matching the
+exact workspace, verb, day, advance, claim, payee, cut and candidate amount
+qualify. The terms threshold is strictly exceeded before two distinct synthetic
+labels are required. Proposal references supply zero approvals.
+
+The report contains raw and canonical input hashes, historical receipt references,
+approval history, scenario receipts, and earlier-minus-later deltas. Each source
+witness records raw distribution, recovery due, eligible cash `O`, historical
+advance recovery and slice recourse `C`, active and retained holder service `H`,
+and scenario recovery `R`. Its closing availability reconciles against
+`max(0, O − C − H − R)` and the existing slice availability calculation. Every
+successful attempt goes through the existing `post_recovery` overlay command.
+The scenario receipt cites the disposable posting and has `persisted:false` and
+`executionAuthorized:false`. Post-writeoff recovery reduces the residual claim
+with `allocation:null`. F04 stays terminal throughout.
+
+Exit 0 produces `COMPLETE`, including measured step refusals and no-effect
+attempts. Exit 1 produces `REFUSED` for rejected input or `UNSUPPORTED` for
+unavailable evidence, policy or semantics. Unsupported reports have null totals
+and deltas. Exit 2 is CLI misuse. The audited schema supports standalone slice
+buckets and has no accepted waiver or advance-linked slice record shape. An
+attempt to introduce such history fails closed during audit. Set-off and holder
+priority remain provisional working assumptions pending professional review.
+
 ## Workspace relocation rehearsal
 
 `python3 scripts/relocation_rehearsal.py` runs unsigned and DEV_ONLY-keyset cases
@@ -472,7 +539,7 @@ The scope is shared-HMAC integrity for local test data. Authentication remains
 
 `capital/contract/facade-v1.json` describes this loopback facade: every route, the command request, response shapes, and error codes. The namespace is `capital-local-facade/1`. A stdlib checker validates a scripted journey and rejects an unknown field. Those names are not the promoted 40-command catalogue (`kix:fixture:lifecycle:0.3`).
 
-`capital/ports.py` gathers `StoragePort`, `ProjectionPort` (V1 `SimulationProjection`; the additive `CAPITAL-COA-V1` candidate `CoaCandidateProjection` is the `coa_projection` service keyword, selected only by `GET /api/projection?mode=coa-candidate`), `AuthorizerPort`, `SignaturePort`, `ProducerPort`, `TermsPolicyPort` (defined in `capital/terms.py` and re-exported), `SettlementPolicyPort` (defined in `capital/policy.py` and re-exported), `UnderwritingPort` (defined in `capital/underwriting.py` and re-exported; the local implementation is `DecisionNoteUnderwriting`), `SetoffQuotePort` (defined in `capital/setoff.py` and re-exported; the local implementation is `DecisionNoteSetoff`), and `ShadowPolicyPort` (defined in `capital/shadow.py` and re-exported; the local implementation is `DecisionNoteShadow`). `CapitalService` takes `storage`, `authorizer`, `signer`, and keyword-only `projection`, `coa_projection`, `producer`, `terms`, `policy`, `underwriting`, `setoff`, `observability`, `decisions`, `shadow`, `overlay_bounds`, `repayment_bounds`. `coa_projection` defaults to `CoaCandidateProjection()` and is consulted only for `mode=coa-candidate`. The default terms port is `DecisionNoteTermsPolicy`. The default settlement port is `DecisionNoteSettlementPolicy`. The default underwriting port is `DecisionNoteUnderwriting`, built over the terms port. The default setoff port is `DecisionNoteSetoff`, built over the terms and settlement ports. `observability` defaults to `Observability` and `decisions` to `DecisionIndex`. The default shadow port is `DecisionNoteShadow`; every result is `SHADOW_NOT_APPLIED` and moves no funds. `overlay_bounds` defaults to `overlay.load_bounds()`, which reads `overlay_capacity_bounds` from `CAPITAL_OVERLAY_STATE.md` and `clock_command_authority` from `CAPITAL_OVERLAY_DIGEST_EXPORT.md` under `docs/decisions/`; it returns `None` (`NOT_BOUND`) when either is absent or invalid, and then the overlay ledger refuses to run. `repayment_bounds` defaults to `overlay.load_repayment_bounds()`, which reads `capacity_and_envelope_effect` and `unapplied_cash_handling` from `CAPITAL_REPAYMENT_POSTING.md`; `None` makes `post_repayment` refuse as `NOT_BOUND`. Those bounds are provisional local inputs, not an upstream adoption. `--terms-note PATH` and `--policy-note PATH` point those ports at other files. The default producer is `PinnedFsmProducer`, which forwards commands to the pinned credit FSM and reads the immutable settlement fixtures. `docs/SEAMS.md` lists each port, the local class, the upstream contract expected to replace it, the readiness row, and the status. No row is `ADOPTED`.
+`capital/ports.py` gathers `StoragePort`, `ProjectionPort` (V1 `SimulationProjection`; the additive `CAPITAL-COA-V1` candidate `CoaCandidateProjection` is the `coa_projection` service keyword, selected only by `GET /api/projection?mode=coa-candidate`), `AuthorizerPort`, `SignaturePort`, `ProducerPort`, `TermsPolicyPort` (defined in `capital/terms.py` and re-exported), `SettlementPolicyPort` (defined in `capital/policy.py` and re-exported), `UnderwritingPort` (defined in `capital/underwriting.py` and re-exported; the local implementation is `DecisionNoteUnderwriting`), `SetoffQuotePort` (defined in `capital/setoff.py` and re-exported; the local implementation is `DecisionNoteSetoff`), and `ShadowPolicyPort` (defined in `capital/shadow.py` and re-exported; the local implementation is `DecisionNoteShadow`). `CapitalService` takes `storage`, `authorizer`, `signer`, and keyword-only `projection`, `coa_projection`, `producer`, `terms`, `policy`, `underwriting`, `setoff`, `observability`, `decisions`, `shadow`, `overlay_bounds`, `repayment_bounds`, `recovery_policy`, and `slice_policy`. The last two accept resolved decision values for disposable restores and otherwise load their decisions through the injected terms port. `coa_projection` defaults to `CoaCandidateProjection()` and is consulted only for `mode=coa-candidate`. The default terms port is `DecisionNoteTermsPolicy`. The default settlement port is `DecisionNoteSettlementPolicy`. The default underwriting port is `DecisionNoteUnderwriting`, built over the terms port. The default setoff port is `DecisionNoteSetoff`, built over the terms and settlement ports. `observability` defaults to `Observability` and `decisions` to `DecisionIndex`. The default shadow port is `DecisionNoteShadow`; every result is `SHADOW_NOT_APPLIED` and moves no funds. `overlay_bounds` defaults to `overlay.load_bounds()`, which reads `overlay_capacity_bounds` from `CAPITAL_OVERLAY_STATE.md` and `clock_command_authority` from `CAPITAL_OVERLAY_DIGEST_EXPORT.md` under `docs/decisions/`; it returns `None` (`NOT_BOUND`) when either is absent or invalid, and then the overlay ledger refuses to run. `repayment_bounds` defaults to `overlay.load_repayment_bounds()`, which reads `capacity_and_envelope_effect` and `unapplied_cash_handling` from `CAPITAL_REPAYMENT_POSTING.md`; `None` makes `post_repayment` refuse as `NOT_BOUND`. Those bounds are provisional local inputs, not an upstream adoption. `--terms-note PATH` and `--policy-note PATH` point those ports at other files. The default producer is `PinnedFsmProducer`, which forwards commands to the pinned credit FSM and reads the immutable settlement fixtures. `docs/SEAMS.md` lists each port, the local class, the upstream contract expected to replace it, the readiness row, and the status. No row is `ADOPTED`.
 
 `tests/test_producer_port.py` exports `run_producer_vectors(factory)`. The factory returns a fresh `ProducerPort`. Positive and negative command vectors run through it, so a later adapter must pass the same function. That pass is not SEMANTIC_CONFORMANCE. CAP-16 stays `NOT_BOUND` for the exact Protocol/Commerce producer, SDK, and profile tuple. The local schema does not replace that tuple.
 
