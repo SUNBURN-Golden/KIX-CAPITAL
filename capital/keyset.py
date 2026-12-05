@@ -23,7 +23,10 @@ def open_nofollow(path):
     path = os.fsdecode(path)
     # Preserve components such as symlink/.. so each directory is checked.
     parts = path.split('/')
-    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    # Traversal only needs search permission. O_DIRECTORY also rejects symlinks
+    # when O_PATH would otherwise open the link itself with O_NOFOLLOW.
+    directory_access = getattr(os, 'O_SEARCH', getattr(os, 'O_PATH', os.O_RDONLY))
+    directory_flags = directory_access | os.O_DIRECTORY | os.O_NOFOLLOW
     directory = os.open('/' if path.startswith('/') else '.', directory_flags)
     try:
         for component in parts[:-1]:

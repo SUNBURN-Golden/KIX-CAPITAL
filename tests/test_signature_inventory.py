@@ -354,6 +354,35 @@ class SignatureInventoryTests(unittest.TestCase):
             self.assertEqual(self.audit()['keyset_error'], 'SIGNATURE_KEYSET_INVALID')
             self.assertEqual(self.keyset.read_bytes(), raw)
 
+    @unittest.skipUnless(hasattr(os, 'O_SEARCH') or hasattr(os, 'O_PATH'),
+                         'requires search-only directory handles')
+    def test_both_clis_accept_search_only_ancestors(self):
+        ancestor = self.directory / 'search-only'
+        inputs = ancestor / 'inputs'
+        inputs.mkdir(parents=True)
+        keyset = inputs / self.keyset.name
+        keyset.hardlink_to(self.keyset)
+        manifest = inputs / self.active.name
+        shutil.copyfile(self.active, manifest)
+        self.addCleanup(ancestor.chmod, 0o700)
+        ancestor.chmod(0o111)
+        if os.access(ancestor, os.R_OK):
+            self.skipTest('requires a user subject to directory read permissions')
+
+        for module in ('capital.signature_inventory', 'capital.verify'):
+            with self.subTest(module=module):
+                proc = subprocess.run([sys.executable, '-m', module, '--keyset-file',
+                                       str(keyset), str(manifest)],
+                                      cwd=ROOT, capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.stderr, '')
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                report = json.loads(proc.stdout)
+                if module == 'capital.signature_inventory':
+                    self.assertTrue(report['summary']['all_dev_signatures_verified'])
+                    report = report['files'][0]['verification']
+                self.assertEqual(report['signature'], 'VERIFIED_DEV_ONLY_INTEGRITY')
+                self.assertEqual(report['authentication'], 'NOT_BOUND')
+
     def test_cli_refuses_symlinked_snapshot_components(self):
         file_link = self.directory / 'linked-snapshot.json'
         file_link.symlink_to(self.keyset)

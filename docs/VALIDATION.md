@@ -39,8 +39,11 @@ No existing test, verifier semantics or CI gate was weakened.
 Plan deviations: added the explicit JSON depth limit for consistent resource
 handling; used `PYTHONPATH=tests` for the repository's test-module imports; used
 cached npm dependencies and an isolated loopback network namespace for browser
-verification. No signature adapter was necessary. No export, keyset loader,
-evidence-pack format, server/UI or upstream reference change was needed.
+verification. The read-only keyset loader now opens paths component by component
+with no-follow directory descriptors, shared with the inventory's manifest
+reader. It uses `O_SEARCH` or `O_PATH` when available so the directory walk
+works with search permission alone. Both inventory and `capital.verify` use
+this loader for a supplied `--keyset-file` and require exact mode `0600`.
 
 Full-unit and browser suites ran sequentially. Logs and the captured byte
 baseline/preservation checker are under ignored `build/signature-inventory/`;
