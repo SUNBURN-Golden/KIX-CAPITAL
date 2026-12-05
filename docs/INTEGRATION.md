@@ -1497,9 +1497,10 @@ length. The CLI writes `store.canonical_bytes(report)` followed by a newline.
 The `KIX_CAPITAL_EXPOSURE_BRIDGE_V1` envelope is labeled `SIMULATED` and
 `READ_ONLY_EXPOSURE_BRIDGE`. `source` contains `workspace_sha256`, the audited
 `payload_sha256` and F04 `state_digest`, the folded `overlay_state_digest`,
-`sim_day`, and the original `audit` result. The audit retains its supplied path
-and saved metadata. Repeated runs on the same capture, path and local audit
-inputs produce identical output. The reader performs no saves or locks.
+`terms_note_sha256` for the loaded terms, `sim_day`, and the original `audit`
+result. The audit retains its supplied path and saved metadata. Repeated runs
+on the same capture, path and local audit inputs produce identical output. The
+reader performs no saves or locks.
 
 Rows sort by `advance_id` and carry the F04 `phase`. `fold_values` retains
 `f04_exposure_krw`, the recovery `anchor`, `recovered` and `position`, and the
@@ -1544,15 +1545,18 @@ eligibility day must have a posting ending on that day. Missing terms yield
 `TERMS_BINDING_NOT_BOUND`.
 Missing postings, gaps in the required spans, or a principal mismatch yield
 `ACCRUAL_NOT_BOUND`.
-The bridge checks the day split at the recorded maturity and independently
-recomputes each bucket's cumulative exact accrual from the recorded principal
-and basis-point rate. Each entry's posted delta must equal the difference of
-successive cumulative floors. For ordinary postings the day-count denominator
-and minimum days come from the adopted terms matching the recorded version.
-Recovery-witness postings use the stamped denominator and elapsed days.
-Unavailable matching terms for an ordinary posting yield
-`TERMS_BINDING_NOT_BOUND`. Inconsistent day splits, fractions or deltas yield
-`ACCRUAL_ARITHMETIC_DIFFERS` and leave dependent checks `NOT_CHECKED`.
+The bridge verifies the draw receipt gate against the replayed F04 advance. The
+adopted terms matching the recorded version supply the tier, rates, standard
+maturity, day-count denominator and minimum days. The bridge applies margin
+acceleration to its triggering tick, and manual acceleration and the default
+anchor to subsequent ticks. The anchor day and adopted delay determine the
+writeoff cutoff. The recovery witness must agree with these terms and events.
+The bridge then recalculates the day split and each bucket's cumulative exact
+accrual. Each posted delta must equal the difference of successive cumulative
+floors. Unavailable terms or draw pricing evidence yield
+`TERMS_BINDING_NOT_BOUND`. Inconsistent maturity, rates, witnesses, day splits,
+fractions or deltas yield `ACCRUAL_ARITHMETIC_DIFFERS` and leave dependent
+checks `NOT_CHECKED`.
 Only checks with supporting evidence publish amounts, so
 an unsupported interest bucket or writeoff opening cannot publish a claim
 based on raw fold defaults. Independently verified principal and other rows

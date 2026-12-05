@@ -383,6 +383,17 @@ class ExposureBridgeTests(unittest.TestCase):
              {'contractual_days': 9, 'default_days': 1,
               'cumulative_contract_exact': '11340/73', 'posted_contract_krw': 155,
               'cumulative_default_exact': '1800/73', 'posted_default_krw': 24}),
+            ('consistent amounts for a false maturity',
+             {'maturity_day': 0, 'contractual_days': 0, 'default_days': 10,
+              'cumulative_contract_exact': '0/1', 'posted_contract_krw': 0,
+              'cumulative_default_exact': '18000/73', 'posted_default_krw': 246}),
+            ('consistent amounts for false rates',
+             {'contract_bps': 1400, 'default_bps': 2000,
+              'cumulative_contract_exact': '25200/73', 'posted_contract_krw': 345}),
+            ('consistent amounts for the wrong adopted tier',
+             {'tier': 'T2', 'contract_bps': 1300, 'default_bps': 1600,
+              'cumulative_contract_exact': '23400/73', 'posted_contract_krw': 320}),
+            ('false default rate before maturity', {'default_bps': 2000}),
         )
         for label, changes in cases:
             with self.subTest(label=label):
@@ -406,6 +417,72 @@ class ExposureBridgeTests(unittest.TestCase):
                     ids = {ref['entry_id'] for ref in check['references']}
                     self.assertTrue({'day10', 'day10:interest:sim-a'} <= ids)
                 self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_resealed_recovery_witness_cannot_override_the_adopted_denominator(self):
+        service = self.defaulted()
+        tick(service, 'day20', 10, 20)
+        self.assert_amounts(self.row(service), {'recovery_interest_krw': 172,
+                                               'recovery_default_interest_krw': 246,
+                                               'recovery_claim_krw': 90418})
+
+        posting = next(e['payload'] for e in service.overlay_entries
+                       if e['overlay_id'] == 'day20:interest:sim-a')
+        posting['recovery_witness']['denominator'] //= 2
+        posting.update(cumulative_default_exact='36000/73', posted_default_krw=493)
+        raw = self.capture(service)
+        row = self.row(status='INCOMPLETE')
+        self.assert_amounts(row, {'recovery_principal_krw': 90000, 'recovery_interest_krw': None,
+                                  'recovery_default_interest_krw': None, 'recovery_claim_krw': None})
+        check = self.checks(row)['recovery_default_interest_krw']
+        self.assertEqual((check['reason'], check['observed_krw']), ('ACCRUAL_ARITHMETIC_DIFFERS', 493))
+        self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_resealed_posting_without_matching_adopted_terms_stays_unverified(self):
+        service = self.closed()
+        for entry in service.overlay_entries:
+            if entry['kind'] in (overlay.KIND_TERMS, overlay.KIND_INTEREST):
+                entry['payload']['terms_version'] = 'SIMULATED-UNKNOWN-TERMS'
+        raw = self.capture(service)
+        row = self.row(status='INCOMPLETE')
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': None,
+                                  'closed_unpaid_default_interest_krw': None})
+        self.assertEqual(row['reasons'], ['TERMS_BINDING_NOT_BOUND'])
+        self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_manual_acceleration_applies_to_the_tick_after_the_entry(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day10', 0, 10)
+        service.overlay_command(cmd(service, 'record_acceleration', 'accelerate',
+                                    event='BENEFICIARY_INSOLVENCY_NOTICE'))
+        tick(service, 'day20', 10, 20)
+        run(service, 'repay', 'sim-a', 'principal', amount=90000, sequence=1)
+        run(service, 'close', 'sim-a', 'close')
+
+        row = self.row(service)
+        self.assert_amounts(row, {'closed_unpaid_interest_krw': 172, 'closed_unpaid_default_interest_krw': 246})
+        ids = {ref['entry_id'] for ref in self.checks(row)['closed_unpaid_default_interest_krw']['references']}
+        self.assertTrue({'accelerate', 'day10:interest:sim-a', 'day20:interest:sim-a'} <= ids)
+
+    def test_margin_acceleration_applies_to_the_triggering_tick(self):
+        source = margin.ScenarioReplaySource()
+        service = self.service(source)
+        draw_book(service, amount=48000)
+        tick(service, 'day10', 0, 10)
+        source.replay_refund_before_distribution('sim-committed')
+        tick(service, 'call', 10, 20)
+        tick(service, 'accelerate', 20, 40)
+        run(service, 'repay', 'sim-a', 'principal', amount=48000, sequence=1)
+        run(service, 'close', 'sim-a', 'close')
+
+        row = self.row(service)
+        self.assert_amounts(row, {'closed_unpaid_interest_krw': 230, 'closed_unpaid_default_interest_krw': 197})
+        refs = self.checks(row)['closed_unpaid_default_interest_krw']['references']
+        acceleration = next(ref for ref in refs if ref['kind'] == overlay.KIND_MARGIN_ACCELERATION)
+        posting = next(ref for ref in refs if ref['entry_id'] == 'accelerate:interest:sim-a')
+        self.assertEqual(acceleration['sim_day'], posting['sim_day'])
+        self.assertGreater(acceleration['index'], posting['index'])
+        self.assertIn(overlay.KIND_MARGIN_CALL, {ref['kind'] for ref in refs})
 
     def test_closed_postings_use_the_f04_principal_before_each_tick(self):
         service = self.service()
@@ -565,6 +642,8 @@ class ExposureBridgeTests(unittest.TestCase):
             store.canonical_bytes(json.loads(raw)['payload'])).hexdigest())
         self.assertEqual(source['state_digest'], service.machine.state_digest())
         self.assertEqual(source['overlay_state_digest'], overlay.state_digest(overlay.fold(service.overlay_entries)))
+        terms_note = ROOT / 'docs/decisions/CAPITAL_FINANCIAL_TERMS.md'
+        self.assertEqual(source['terms_note_sha256'], hashlib.sha256(terms_note.read_bytes()).hexdigest())
         self.assertEqual(source['sim_day'], 100)
         self.assertEqual(source['audit'], audit.audit_workspace(self.directory))
         row = report['rows'][0]
