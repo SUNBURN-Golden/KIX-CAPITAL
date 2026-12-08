@@ -1223,3 +1223,38 @@ python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule 
 이자 발생은 각 구간의 F04 미상환 원금으로 검증하며, 기록된 상환은 당시 잔액과 공용 충당 순서에 따라 다시 확인한다. 선택하지 않은 선지급이 종결된 경우에도 이자 발생과 상환 근거가 확인되고 잔액이 모두 소거되어야 그 정산 재원을 사용할 수 있다. 이자 기록이 누락되거나 기장된 충당 내역이 어긋나면 해당 재원 또는 의무가 `NOT_BOUND`가 된다.
 
 `EVALUATED_HYPOTHETICAL`은 종료 코드 0이다. 입력 오류 `INVALID_INPUT`과 미평가 `UNEVALUATED`는 1이며, 행별 `NOT_BOUND` 사유와 작업공간 감사의 `failed_check`를 확인할 수 있다. 잘못된 CLI 인자에는 2를 반환한다. `SIMULATED`, `READ_ONLY_FIXTURE`, `HYPOTHETICAL_FUNDING_GAP`는 합성 재원과 상환 의무의 비교를 뜻한다. 가정은 잠정이며, 실행 권한은 `NOT_AUTHORIZED`이다.
+
+<!-- handbook-section:interest-trace-desk -->
+
+### interest-trace-desk
+
+`/#desk`의 **이자 발생 설명 (interest-trace) · 읽기 전용**(`#desk-interest-trace`)은
+organizer와 auditor(`projection:read`) 전용 패널이다. `GET /api/cases/{advance_id}/interest-trace?instance_id=`만
+조회하며, 명령 POST·상환 입력·면제·승인·자동 새로고침·브라우저 산술을 수행하지 않는다.
+observer나 권한 거절 세션에서는 trace GET 요청을 보내지 않는다.
+
+- **표시 내용**: 절단면·다이제스트 결합(`trace_digest`, `cut.state_digest`, `cut.overlay_state_digest`, `terms_binding`),
+  구분된 서버 합계(`posted_krw`, `cumulative_exact`, `due_reader`, `repayment`, `recovery_paid`,
+  `writeoff_adjustments`, `residual_recovery_krw`, `recovery_fold`), 서버 진단(`diagnostics`),
+  발생 구간별 계약·연체 정확 분수(`exact_increment`, `cumulative_before/after`, `remainder_before/after`,
+  `0 KRW` 반올림 이월 포함), `UNVERIFIED_ASSERTED` 상환·회수 증거, 맥락 이벤트(`default_anchor`, `WRITEOFF`, 마진·가속)와 원본 JSON.
+- **근거 이동**: 구간·지급·이벤트의 오버레이 참조(`overlay_index`, `overlay_id`)와
+  연결 F04 영수증·저널 참조(`f04_operation_id`, `journal_index`) 버튼은 auditor의
+  `#desk-audit-chain`이 열려 있으면 그 일치 행으로, organizer이거나 auditor 체인이
+  숨겨진 경우 `#desk-timeline-rows`의 일치 행으로 강조 표시와 키보드 초점을 옮긴다.
+  항상 패널 내 `#desk-trace-drilldown`에 서버 기록 원본 JSON을 함께 표시하며, 매니페스트를
+  사용할 수 없거나 이자 전용 상환·회수처럼 `f04_receipt`가 `null`인 경우 안내 문구와 함께
+  패널 상세로 초점을 옮긴다.
+- **접근성 상태와 무효화**: `idle`, `loading`(`aria-busy="true"`), `ready`, `empty`
+  (`NO_POSTINGS_YET` 또는 `NOT_APPLICABLE / NOT_DRAWN`), `unavailable`(`NOT_BOUND`, 계산 숫자 없음),
+  `error`(조회·중단·응답 검증 실패 시 본문 비움 및 재시도), `forbidden` 상태를 구분한다.
+  사례를 바꾸거나 새로고침·역할 전환·데스크 이탈 시 진행 중이거나 이전 사례의 응답을
+  즉시 무효화하므로 이전 사례의 숫자가 새 사례에 표시되지 않는다.
+- **키보드·좁은 화면**: `#desk-trace-open`에서 Enter/Space로 열고, `role="region" tabindex="0"`
+  표 영역에서 가로 스크롤하며, 근거 버튼 Enter로 대상 행에 이동하고 `#desk-trace-close`로 닫으면
+  초점이 열기 버튼으로 돌아온다. 375px 폭에서 페이지 가로 넘침이 없다.
+
+모두 `SIMULATED`이며 지급·회수는 `UNVERIFIED_ASSERTED`(실제 입금·은행 관측 아님)다.
+검증: `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+
+<!-- /handbook-section -->

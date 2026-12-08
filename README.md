@@ -422,6 +422,25 @@ for local integrity only, with no authentication claim. No hypothetical repricin
 waivers, maturity extension, UI, financial-term choices or external execution.
 Tests: `tests/test_interest_trace.py`.
 
+### Interest trace desk · SIMULATED
+
+`/#desk` adds a read-only `#desk-interest-trace` panel (`SIMULATED`) for
+`organizer` and `auditor` (`projection:read`) consuming
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`. It displays server
+cut/digest bindings, accrual intervals, contractual/default exact fraction
+carry (`exact_increment`, `cumulative_before/after`, `remainder_before/after`,
+`posted_krw` including `0 KRW` carry), `UNVERIFIED_ASSERTED` repayments and
+recoveries, context events, diagnostics, and separated totals verbatim with
+zero browser arithmetic. Entry and linked F04 receipt references jump to
+matching evidence rows in `#desk-audit-chain` (auditor when visible) or
+`#desk-timeline-rows`, plus an in-panel verbatim drill-down (`#desk-trace-drilldown`).
+Loading, unavailable terms (`NOT_BOUND`), empty history (`NO_POSTINGS_YET` /
+`NOT_DRAWN`), request/validation errors, and unauthorized roles (`observer`
+issues zero trace GETs) have distinct accessible states; changing cases or
+refreshing invalidates prior responses. No repayment entry, waiver controls,
+approval workflows, command POSTs, or queued repayment desk changes are added.
+Tests: `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+
 ### Advance case dossier · SIMULATED
 
 `GET /api/cases/{advance_id}/dossier?instance_id=` returns a deterministic

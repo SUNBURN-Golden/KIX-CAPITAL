@@ -263,3 +263,19 @@ F04 노출 중복 합산·케이스 간 현금 상계·shortfall 중복 합산�
 결정하지 않는다. 새 저장 형식·workspace 변경·명세서 재분류·HTTP/UI 변경도 없다.
 Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계는 그대로다.
 검증 계약과 종료 코드는 [INTEGRATION.md](INTEGRATION.md#residual-obligations-report)에 있다.
+
+### interest-trace-desk
+
+`/#desk`의 `#desk-interest-trace` 읽기 전용 패널(`capital/static/index.html`,
+`capital/static/app.js`, `capital/static/style.css`)은 organizer와 auditor가
+기존 `GET /api/cases/{advance_id}/interest-trace?instance_id=` 응답을 조회해
+발생 구간, 계약·연체 정확 분수 반올림 이월(`0 KRW` 이월 포함), `UNVERIFIED_ASSERTED`
+상환·회수 증거, 맥락 이벤트, 진단과 분리된 서버 합계를 브라우저 산술 없이 그대로
+검사하게 한다. 오버레이·연결 F04 영수증 참조는 보이는 `#desk-audit-chain` 또는
+`#desk-timeline-rows`의 일치 행과 패널 내 원본 상세(`#desk-trace-drilldown`)로
+이동하며, 사례 전환·새로고침·역할 전환 시 이전 응답을 즉시 무효화한다. 로딩,
+조건 미연결(`NOT_BOUND`), 빈 이력(`NO_POSTINGS_YET`/`NOT_DRAWN`), 조회·검증 실패는
+구분된 접근성 상태를 유지하고 권한 없는 역할(`observer`)은 trace GET을 보내지 않는다.
+상환 입력, 면제, 승인 워크플로, 명령 POST, 서버/계약/내보내기/COA 변경은 범위 밖이다.
+모두 `SIMULATED`이며 기존 CAP 상태·사람 수용 PENDING·upstream NOT_BOUND 경계는 유지된다.
+검증: `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
