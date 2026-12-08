@@ -120,6 +120,28 @@ class ShadowVectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, r'^purchase-t1-one-floor \(claim_purchase\) result\.shadow_discount:'):
             conformance.run_shadow_vectors(self.corrupt_envelope('claim_purchase', early_floor))
 
+    def test_rejects_rounding_slice_face_and_discount_to_nearest(self):
+        def round_face(result, vector):
+            if result['status'] == 'SHADOW_COMPUTED' and result['tier'] == 'T1_COMMIT_OBSERVED':
+                net = vector['outstanding'] - vector['open_refund_face']
+                face = round(net * 8500 / 10000)
+                discount = face * 700 * vector['expected_days'] // (10000 * 365)
+                result['shadow_slice_face_max'] = face
+                result['shadow_discount'] = discount
+                result['shadow_price'] = face - discount
+
+        def round_discount(result, vector):
+            if result['status'] == 'SHADOW_COMPUTED' and result['tier'] == 'T1_COMMIT_OBSERVED':
+                face = result['shadow_slice_face_max']
+                discount = round(face * 700 * vector['expected_days'] / (10000 * 365))
+                result['shadow_discount'] = discount
+                result['shadow_price'] = face - discount
+
+        with self.assertRaisesRegex(AssertionError, r'^purchase-t1-floor-not-round \(claim_purchase\) result\.shadow_slice_face_max:'):
+            conformance.run_shadow_vectors(self.corrupt_envelope('claim_purchase', round_face))
+        with self.assertRaisesRegex(AssertionError, r'^purchase-t1-floor-not-round \(claim_purchase\) result\.shadow_discount:'):
+            conformance.run_shadow_vectors(self.corrupt_envelope('claim_purchase', round_discount))
+
     def test_rejects_reversed_tie_priority(self):
         def reverse_tie(operation):
             def divide(total, weighted):
@@ -130,6 +152,50 @@ class ShadowVectorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(AssertionError, r'^divide-tie-codepoint \(divide\) result\[0\]\[1\]:'):
             conformance.run_shadow_vectors(self.faulty('divide', reverse_tie))
+
+    def test_rejects_awarding_leftover_units_in_label_order(self):
+        def label_order(operation):
+            def divide(total, weighted):
+                operation(total, weighted)
+                weight_sum = sum(weight for _, weight in weighted)
+                quotas = {label: total * weight // weight_sum for label, weight in weighted}
+                leftover = total - sum(quotas.values())
+                for label in sorted(quotas)[:leftover]:
+                    quotas[label] += 1
+                return [(label, quotas[label]) for label, _ in weighted]
+            return divide
+
+        with self.assertRaisesRegex(AssertionError, r'^divide-unequal-remainders \(divide\) result\[0\]\[1\]:'):
+            conformance.run_shadow_vectors(self.faulty('divide', label_order))
+
+    def test_rejects_reverse_input_order_and_case_insensitive_ties(self):
+        def reverse_input(operation):
+            def divide(total, weighted):
+                operation(total, weighted)
+                weight_sum = sum(weight for _, weight in weighted)
+                quotas = {label: total * weight // weight_sum for label, weight in weighted}
+                leftover = total - sum(quotas.values())
+                for label, _ in reversed(weighted[-leftover:] if leftover else ()):
+                    quotas[label] += 1
+                return [(label, quotas[label]) for label, _ in weighted]
+            return divide
+
+        def case_insensitive_tie(operation):
+            def divide(total, weighted):
+                operation(total, weighted)
+                weight_sum = sum(weight for _, weight in weighted)
+                quotas = {label: total * weight // weight_sum for label, weight in weighted}
+                leftover = total - sum(quotas.values())
+                ranked = sorted(weighted, key=lambda row: (-((total * row[1]) % weight_sum), row[0].lower()))
+                for label, _ in ranked[:leftover]:
+                    quotas[label] += 1
+                return [(label, quotas[label]) for label, _ in weighted]
+            return divide
+
+        with self.assertRaisesRegex(AssertionError, r'^divide-remainder-and-tie \(divide\) result\[1\]\[1\]:'):
+            conformance.run_shadow_vectors(self.faulty('divide', reverse_input))
+        with self.assertRaisesRegex(AssertionError, r'^divide-remainder-and-tie \(divide\) result\[2\]\[1\]:'):
+            conformance.run_shadow_vectors(self.faulty('divide', case_insensitive_tie))
 
     def test_rejects_input_mutation_on_exception(self):
         def mutate_on_error(operation):
@@ -217,6 +283,52 @@ class ShadowVectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) repeated result\.cumulative\.lines: shares'):
             conformance.run_shadow_vectors(self.faulty('refund', reuse_previous_lines))
 
+    def test_rejects_replacing_and_clearing_the_first_result_lines(self):
+        def clear_previous_lines(operation):
+            previous = None
+
+            def refund(vector):
+                nonlocal previous
+                result = operation(vector)
+                if previous is not None and previous.get('cumulative') is not None:
+                    lines = previous['cumulative']['lines']
+                    previous['cumulative']['lines'] = deepcopy(lines)
+                    lines.clear()
+                previous = result
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) first result after repeat\.cumulative\.lines:.*replaced'):
+            conformance.run_shadow_vectors(self.faulty('refund', clear_previous_lines))
+
+    def test_rejects_internal_aliasing_within_one_result(self):
+        def alias_refund_and_cumulative_lines(operation):
+            def refund(vector):
+                result = operation(vector)
+                if result.get('cumulative') is not None and len(result['refunds']) == 1 and result['refunds'][0]['lines'] is not None:
+                    result['cumulative']['lines'] = result['refunds'][0]['lines']
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc2-partial \(refund\) result\.cumulative\.lines: shares'):
+            conformance.run_shadow_vectors(self.faulty('refund', alias_refund_and_cumulative_lines))
+
+    def test_rejects_reordering_first_result_keys_on_repeat(self):
+        def reorder_previous_keys(operation):
+            previous = None
+
+            def refund(vector):
+                nonlocal previous
+                result = operation(vector)
+                if previous is not None and previous.get('cumulative') is not None:
+                    previous['cumulative']['lines'] = previous['cumulative'].pop('lines')
+                previous = result
+                return result
+            return refund
+
+        with self.assertRaisesRegex(AssertionError, r'^refund-rc1-split \(refund\) first result after repeat\.cumulative: dictionary key order changed'):
+            conformance.run_shadow_vectors(self.faulty('refund', reorder_previous_keys))
+
     def test_rejects_sharing_a_nested_container_with_input(self):
         def share_bounds(result, vector):
             if 'registry_check' in result:
@@ -258,6 +370,49 @@ class ShadowVectorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(AssertionError, r'^partition-uc1-before-uc2 \(residual_partition\) result\.shadow_uc1: expected 100, got 80'):
             conformance.run_shadow_vectors(self.corrupt_envelope('residual_partition', prioritize_refunds))
+
+    def test_rejects_treating_unclassified_cash_as_uc4(self):
+        def use_uc4_for_unclassified_cash(result, vector):
+            if result['detail'] == 'undistributed cash fits no UC state':
+                result.update(status='SHADOW_COMPUTED', detail=None,
+                              shadow_uc1=0, shadow_uc2=0, shadow_uc3=0,
+                              shadow_uc4=vector['undistributed_cash'])
+
+        with self.assertRaisesRegex(AssertionError, r'^partition-uc4-no-overpayment \(residual_partition\) result\.status:'):
+            conformance.run_shadow_vectors(self.corrupt_envelope('residual_partition', use_uc4_for_unclassified_cash))
+
+    def test_rejects_reversing_platform_before_organizer_for_ru3(self):
+        def prioritize_platform(result, vector):
+            if result['status'] == 'SHADOW_COMPUTED' and 'chargeback_amount' in vector:
+                seller_recovery = result['shadow_recovery_due'][0]['shadow_recovery_due']
+                remaining = vector['chargeback_amount'] - seller_recovery
+                platform_reversal = min(remaining, vector['platform_due'])
+                organizer, platform = result['shadow_resale_line_reversal']
+                platform['shadow_reversal'] = platform_reversal
+                organizer['shadow_reversal'] = remaining - platform_reversal
+
+        with self.assertRaisesRegex(
+            AssertionError,
+            r'^resale-ru3-organizer-priority \(resale\) result\.shadow_resale_line_reversal\[0\]\.shadow_reversal:',
+        ):
+            conformance.run_shadow_vectors(self.corrupt_envelope('resale', prioritize_platform))
+
+    def test_rejects_reversing_platform_before_organizer_for_ru1(self):
+        def prioritize_platform_ru1(result, vector):
+            if (result['status'] == 'SHADOW_COMPUTED'
+                    and vector['trigger'] == 'RU1_EVENT_CANCELLED_AFTER_TRANSFER'
+                    and vector['P_r'] >= vector['P_p']):
+                needed = result['shadow_holder_entitlement'] - vector['P_p']
+                platform_reversal = min(needed, vector['platform_due'])
+                _seller, organizer, platform = result['shadow_resale_line_reversal']
+                platform['shadow_reversal'] = platform_reversal
+                organizer['shadow_reversal'] = needed - platform_reversal
+
+        with self.assertRaisesRegex(
+            AssertionError,
+            r'^resale-ru1-small-premium \(resale\) result\.shadow_resale_line_reversal\[1\]\.shadow_reversal:',
+        ):
+            conformance.run_shadow_vectors(self.corrupt_envelope('resale', prioritize_platform_ru1))
 
     def test_requires_each_digest_on_success_and_every_failure_status(self):
         cases = {

@@ -91,8 +91,16 @@ def _assert_detached(result, path, earlier):
         identity = id(container)
         if identity in earlier:
             raise AssertionError(f'{location}: shares a mutable container with {earlier[identity][0]}')
+        if identity in references:
+            raise AssertionError(f'{location}: shares a mutable container with {references[identity][0]}')
         references[identity] = (location, container)
     return references
+
+
+def _assert_original_containers(value, path, originals):
+    for location, container in _mutable_containers(value, path):
+        if container is not originals[location]:
+            raise AssertionError(f'{location}: mutable container was replaced')
 
 
 def _call(method, args, error):
@@ -111,9 +119,7 @@ def _call(method, args, error):
         return result
     finally:
         _assert_equal(snapshot, args, 'args', check_key_order=True)
-        for path, container in _mutable_containers(args, 'args'):
-            if container is not containers[path]:
-                raise AssertionError(f'{path}: mutable container was replaced')
+        _assert_original_containers(args, 'args', containers)
 
 
 def _assert_envelope(expected, actual):
@@ -170,14 +176,16 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
     else:
         _assert_equal(expected, first, 'result')
     inputs = {id(container): (path, container) for path, container in _mutable_containers(args, 'args')}
-    # Keep the original containers alive even if the repeat rewires the first result.
     original_first = _assert_detached(first, 'result', inputs)
+    # Preserve each path and keep its original container alive across the repeat.
+    first_containers = dict(_mutable_containers(first, 'first result after repeat'))
     snapshot = copy.deepcopy(first)
     second = _call(operation, args, None)
-    _assert_equal(snapshot, first, 'first result after repeat')
+    _assert_equal(snapshot, first, 'first result after repeat', check_key_order=True)
     _assert_equal(snapshot, second, 'repeated result')
     live_first = _assert_detached(first, 'first result after repeat', inputs)
     _assert_detached(second, 'repeated result', {**inputs, **original_first, **live_first})
+    _assert_original_containers(first, 'first result after repeat', first_containers)
 
 
 def run_shadow_vectors(factory: Callable[[str], ShadowPolicyPort]) -> tuple[str, ...]:

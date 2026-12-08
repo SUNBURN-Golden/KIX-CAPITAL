@@ -280,6 +280,34 @@
         ]
       }
     },
+    "resale-ru1-small-premium": {
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 103000,
+      "seller_due": 92700,
+      "organizer_due": 5150,
+      "platform_due": 5150,
+      "primary": {
+        "gross": 100000,
+        "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+        "obligations": [
+          {
+            "payee": "organizer",
+            "face": 95000,
+            "distributed": 92000,
+            "cancelled_unpaid": 0,
+            "outstanding": 3000
+          },
+          {
+            "payee": "platform",
+            "face": 5000,
+            "distributed": 5000,
+            "cancelled_unpaid": 0,
+            "outstanding": 0
+          }
+        ]
+      }
+    },
     "resale-ru1-discount": {
       "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
       "P_p": 100000,
@@ -330,6 +358,15 @@
       "organizer_due": 6500,
       "platform_due": 6500,
       "chargeback_amount": 50000
+    },
+    "resale-ru3-organizer-priority": {
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500,
+      "chargeback_amount": 120000
     },
     "resale-missing-dues": {
       "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
@@ -419,6 +456,14 @@
       "open_refund_face": 0,
       "tier": "T1_COMMIT_OBSERVED",
       "expected_days": 62
+    },
+    "purchase-t1-floor-not-round": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 101,
+      "open_refund_face": 0,
+      "tier": "T1_COMMIT_OBSERVED",
+      "expected_days": 60
     },
     "purchase-t1-registry": {
       "vector_id": "sim-purchase",
@@ -512,6 +557,16 @@
       "reclassified": false,
       "pg_adjustment_outstanding": 12,
       "obligations": [{"face": 100, "distributed": 100, "cancelled_unpaid": 0, "outstanding": 0}]
+    },
+    "partition-uc4-no-overpayment": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 105,
+      "undistributed_cash": 5,
+      "refund_outstanding": 0,
+      "reclassified": false,
+      "pg_adjustment_outstanding": 0,
+      "obligations": [{"face": 105, "distributed": 100, "cancelled_unpaid": 5, "outstanding": 0}]
     },
     "partition-missing-input": {
       "vector_id": "sim-partition",
@@ -1007,6 +1062,38 @@
       "reconciliation": "NOT_COMPARABLE",
       "primary_refund_reconciliation": "MATCHES_PINNED_FSM"
     },
+    "resale-ru1-small-premium": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 103000,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 92700,
+      "shadow_primary_refund_by_line": [
+        {
+          "payee": "organizer",
+          "shadow_reversal": 95000,
+          "shadow_cancelled_unpaid": 3000,
+          "shadow_recovery_due": 92000
+        },
+        {
+          "payee": "platform",
+          "shadow_reversal": 5000,
+          "shadow_cancelled_unpaid": 0,
+          "shadow_recovery_due": 5000
+        }
+      ],
+      "shadow_resale_line_reversal": [
+        {"line": "seller_due", "shadow_reversal": 0},
+        {"line": "organizer_due", "shadow_reversal": 3000},
+        {"line": "platform_due", "shadow_reversal": 0}
+      ],
+      "shadow_recovery_due": [],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": "MATCHES_PINNED_FSM"
+    },
     "resale-ru1-discount": {
       "status": "SHADOW_COMPUTED",
       "detail": null,
@@ -1088,6 +1175,24 @@
       "shadow_primary_refund_by_line": null,
       "shadow_resale_line_reversal": [{"line": "organizer_due", "shadow_reversal": 0}, {"line": "platform_due", "shadow_reversal": 0}],
       "shadow_recovery_due": [{"line": "seller_due", "shadow_recovery_due": 50000}],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": null
+    },
+    "resale-ru3-organizer-priority": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 0,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 0,
+      "shadow_primary_refund_by_line": null,
+      "shadow_resale_line_reversal": [
+        {"line": "organizer_due", "shadow_reversal": 3000},
+        {"line": "platform_due", "shadow_reversal": 0}
+      ],
+      "shadow_recovery_due": [{"line": "seller_due", "shadow_recovery_due": 117000}],
       "reconciliation": "NOT_COMPARABLE",
       "primary_refund_reconciliation": null
     },
@@ -1179,6 +1284,18 @@
       "shadow_discount": 1,
       "shadow_price": 84
     },
+    "purchase-t1-floor-not-round": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "tier": "T1_COMMIT_OBSERVED",
+      "shadow_slice_face_max": 85,
+      "shadow_discount": 0,
+      "shadow_price": 85
+    },
     "purchase-t1-registry": {
       "status": "SHADOW_COMPUTED",
       "detail": null,
@@ -1267,6 +1384,14 @@
       "shadow_uc2": 0,
       "shadow_uc3": 0,
       "shadow_uc4": 5
+    },
+    "partition-uc4-no-overpayment": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "undistributed cash fits no UC state",
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": []
     },
     "partition-missing-input": {
       "status": "SHADOW_INPUT_UNKNOWN",
@@ -1357,6 +1482,13 @@
       "expected": "resale-ru1-premium"
     },
     {
+      "id": "resale-ru1-small-premium",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru1-small-premium"],
+      "expected": "resale-ru1-small-premium"
+    },
+    {
       "id": "resale-ru1-discount",
       "profile": "bound",
       "method": "resale",
@@ -1383,6 +1515,13 @@
       "method": "resale",
       "args": ["resale-ru3-partial"],
       "expected": "resale-ru3-partial"
+    },
+    {
+      "id": "resale-ru3-organizer-priority",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru3-organizer-priority"],
+      "expected": "resale-ru3-organizer-priority"
     },
     {
       "id": "resale-missing-dues",
@@ -1448,6 +1587,13 @@
       "expected": "purchase-t1-one-floor"
     },
     {
+      "id": "purchase-t1-floor-not-round",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-t1-floor-not-round"],
+      "expected": "purchase-t1-floor-not-round"
+    },
+    {
       "id": "purchase-t1-registry",
       "profile": "bound",
       "method": "claim_purchase",
@@ -1490,6 +1636,13 @@
       "expected": "partition-uc4-overpayment"
     },
     {
+      "id": "partition-uc4-no-overpayment",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-uc4-no-overpayment"],
+      "expected": "partition-uc4-no-overpayment"
+    },
+    {
       "id": "partition-missing-input",
       "profile": "bound",
       "method": "residual_partition",
@@ -1514,8 +1667,15 @@
       "id": "divide-unequal-remainders",
       "profile": "bound",
       "method": "divide",
-      "args": [7, [["z", 5], ["a", 2], ["m", 1]]],
-      "expected": [["z", 4], ["a", 2], ["m", 1]]
+      "args": [7, [["a", 5], ["z", 2], ["m", 1]]],
+      "expected": [["a", 4], ["z", 2], ["m", 1]]
+    },
+    {
+      "id": "divide-remainder-and-tie",
+      "profile": "bound",
+      "method": "divide",
+      "args": [8, [["c", 2], ["z", 5], ["B", 2], ["a", 2]]],
+      "expected": [["c", 1], ["z", 4], ["B", 2], ["a", 1]]
     },
     {
       "id": "divide-zero-total",
