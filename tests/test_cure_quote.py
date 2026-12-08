@@ -18,7 +18,7 @@ from capital import cure_quote, margin, overlay
 from capital.auth import DEFAULT_ROLE, MATRIX, OVERLAY_COMMAND, Decision, LocalRoleAuthorizer
 from capital.producer import PinnedFsmProducer
 from capital.resources import read_note
-from capital.service import ApiError, CapitalService
+from capital.service import ApiError, CapitalService, f04_repayment_operation_id
 from capital.store import canonical_bytes
 from capital.terms import DecisionNoteTermsPolicy
 from tests.test_margin import MARGIN, T1_RATE
@@ -368,6 +368,18 @@ class WitnessTests(unittest.TestCase):
         self.assertEqual(minimality['result'], 'STILL_BREACHED')
         self.assertIs(minimality['predicate']['breach'], True)
         self.assertIs(minimality['minimum_confirmed'], True)
+
+    def test_fresh_witness_id_avoids_f04_repayment_operation_id_collision(self):
+        service, advance = scenario('breach-tier1')
+        original = cure_quote.quote(service, advance)
+        taken_id = original['witnesses']['sufficiency']['operation_id']
+        run(service, 'offer', 'sim-b', f04_repayment_operation_id(taken_id),
+            fixture_id='sim-pending', amount=10_000)
+        witnesses = cure_quote.quote(service, advance)['witnesses']
+        self.assertNotEqual(witnesses['sufficiency']['operation_id'], taken_id)
+        self.assertEqual(witnesses['sufficiency']['operation_id'], witnesses['minimality']['operation_id'])
+        self.assertEqual(witnesses['sufficiency']['result'], 'COVERAGE_SATISFIED')
+        self.assertIs(witnesses['minimality']['minimum_confirmed'], True)
 
     def test_both_principal_postings_fit_the_quoted_entry_byte_cap(self):
         source, service = cure_quote._disposable()

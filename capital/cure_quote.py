@@ -51,7 +51,7 @@ from capital.export import strip_volatile
 from capital.idp_fake import FakeIdpAuthorizer
 from capital.producer import PinnedFsmProducer
 from capital.resources import as_resource, note_path, read_note
-from capital.service import ApiError, CapitalService, _F04_DOMAIN
+from capital.service import ApiError, CapitalService, f04_repayment_operation_id
 from capital.store import canonical_bytes
 from capital.terms import BPS_SCALE, DecisionNoteTermsPolicy
 
@@ -449,7 +449,7 @@ def _fresh_witness_id(service):
     credit_ids = journal_ids | service.receipts.keys()
     for suffix in count():
         operation_id = _WITNESS_ID if suffix == 0 else f'{_WITNESS_ID}-{suffix}'
-        f04_id = 'rp-' + hashlib.sha256((_F04_DOMAIN + operation_id).encode()).hexdigest()[:32]
+        f04_id = f04_repayment_operation_id(operation_id)
         if operation_id not in overlay_ids and f04_id not in credit_ids:
             return operation_id
 
