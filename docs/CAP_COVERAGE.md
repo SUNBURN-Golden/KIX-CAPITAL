@@ -37,3 +37,12 @@ detached offline claim shock report (`capital/event_stress.py`,
 implementation mapping: docs/decisions/CAPITAL_EVENT_STRESS_BINDING.md.
 Both remain provisional SIMULATED. Shared allocation and historical policy
 authentication remain NOT_BOUND; no production permission or financial posting.
+
+`interest-trace-desk` extends CAP-01/CAP-04/CAP-20 locally with a read-only
+`SIMULATED` browser explanation panel (`#desk-interest-trace` in
+`capital/static/index.html`, `app.js`, `style.css`) over existing
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`, with verbatim
+accrual/carry/payment display, evidence drill-down, zero client arithmetic, and
+zero command POSTs (`tests/test_interest_trace_desk.py`,
+`tests/browser/interest-trace-desk.spec.cjs`). All 20 CAP row statuses, human
+acceptance PENDING, and upstream NOT_BOUND boundaries remain unchanged.

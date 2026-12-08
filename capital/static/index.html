@@ -60,6 +60,26 @@
 <h3>사례 문서 (dossier) · SIMULATED · read-only</h3>
 <button id="desk-dossier" type="button" class="quiet" disabled>dossier 다운로드</button>
 <p id="desk-dossier-note" role="status"></p><pre id="desk-dossier-result" hidden></pre>
+<section id="desk-interest-trace" aria-labelledby="desk-interest-trace-title" data-state="idle">
+<div class="trace-head"><h3 id="desk-interest-trace-title">이자 발생 설명 (interest-trace) · 읽기 전용</h3><span class="badge neutral">SIMULATED</span></div>
+<p class="muted">GET /api/cases/{advance_id}/interest-trace의 서버 기록을 그대로 보여 줍니다. 이 화면은 이자·반올림 이월·배분을 계산하지 않으며, 상환·면제·승인·명령 POST를 실행하지 않습니다. 지급·회수 기록은 UNVERIFIED_ASSERTED이며 실제 입금·은행 관측이 아닙니다.</p>
+<div class="desk-bar"><button id="desk-trace-open" type="button" aria-describedby="desk-trace-status" aria-expanded="false" disabled>이자 설명 열기 (GET)</button><button id="desk-trace-close" type="button" class="quiet" hidden>이자 설명 닫기</button></div>
+<p id="desk-trace-status" role="status" aria-live="polite" aria-atomic="true">사례를 선택한 뒤 이자 설명 열기(GET)를 눌러 서버 기록을 조회하세요.</p>
+<div id="desk-trace-body" hidden aria-busy="false">
+<h4>절단면 · 다이제스트 결합 (SIMULATED · read-only)</h4>
+<dl id="desk-trace-cut"></dl>
+<h4>구분 합계 · 서버 대사값 (브라우저 합산 없음)</h4>
+<dl id="desk-trace-totals"></dl>
+<h4>서버 진단 (diagnostics)</h4>
+<ul id="desk-trace-diagnostics" aria-label="이자 설명 진단"></ul>
+<div class="table-wrap" id="desk-trace-segments-region" role="region" aria-label="이자 발생 구간 및 반올림 이월" tabindex="0"><table><caption>발생 구간 · 계약·연체 exact_increment · cumulative · remainder 이월 (서버 분수 그대로 · 0 KRW 이월 포함)</caption><thead><tr><th scope="col">항목 · 경계</th><th scope="col">기간 · 기준</th><th scope="col">원금 · 금리(bps)</th><th scope="col">계약 이자 (exact · 이월 · 기장)</th><th scope="col">연체 이자 (exact · 이월 · 기장)</th><th scope="col">근거</th></tr></thead><tbody id="desk-trace-segments"></tbody></table></div>
+<div class="table-wrap" id="desk-trace-payments-region" role="region" aria-label="상환 및 회수 증거" tabindex="0"><table><caption>지급·회수 증거 · UNVERIFIED_ASSERTED (은행 관측·실지급 아님)</caption><thead><tr><th scope="col">항목 · 경계</th><th scope="col">구분 · basis</th><th scope="col">금액 · 배분(서버 기록)</th><th scope="col">증인 · F04 참조</th><th scope="col">근거 이동</th></tr></thead><tbody id="desk-trace-payments"></tbody></table></div>
+<div class="table-wrap" id="desk-trace-events-region" role="region" aria-label="이자 관련 맥락 이벤트" tabindex="0"><table><caption>맥락 이벤트 · 마진·가속·부도 기준일·상각 조정 (서버 기록 그대로)</caption><thead><tr><th scope="col">항목 · 경계</th><th scope="col">sim_day</th><th scope="col">이벤트</th><th scope="col">상세(서버 기록)</th><th scope="col">근거</th></tr></thead><tbody id="desk-trace-events"></tbody></table></div>
+<p id="desk-trace-nav-status" role="status" aria-live="polite" aria-atomic="true"></p>
+<section id="desk-trace-drilldown" hidden tabindex="-1" aria-labelledby="desk-trace-drilldown-title"><h4 id="desk-trace-drilldown-title">선택한 근거 상세 (서버 기록 원본)</h4><pre id="desk-trace-drilldown-json"></pre></section>
+<details><summary>이자 설명 원본 JSON · KIX_CAPITAL_INTEREST_TRACE_V1</summary><pre id="desk-trace-raw"></pre></details>
+</div>
+</section>
 <section id="desk-slices" aria-labelledby="desk-slices-title">
 <h3 id="desk-slices-title">Claim-slice registry · 읽기 전용 검사</h3>
 <p class="muted">SIMULATED · SHADOW_NOT_APPLIED · SIMULATION_ONLY_NOT_OFFERED_V1. 금융채권의 소유권·인증 근거가 아닙니다. 자금 이동·명의 이전·명령 실행 없음.</p>

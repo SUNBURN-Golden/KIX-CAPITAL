@@ -9700,3 +9700,38 @@ The worktree used cached Playwright 1.58.2 and Chromium revision 1208.
 Unit discovery and Chromium reported zero skipped tests. The unit suite
 exercised the expected citation skip responses for commands run without a
 Protocol checkout. Verification logs are under `build/workspace-boundary-isolation/`.
+
+## interest-trace-desk (2026-12-08 KST)
+
+Fast-forwarded `agent/capital-interest-trace-desk` from `402e747` to
+`origin/main` at `aada2b9` to resolve `V1Unchanged` baseline drift and integrate
+`recovery-posting-desk`. Added the read-only, `SIMULATED` `#desk-interest-trace`
+panel to `capital/static/index.html`, `capital/static/app.js`, and
+`capital/static/style.css` consuming
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`, with zero client-side
+financial arithmetic, zero command POSTs, `UNVERIFIED_ASSERTED` payment labels,
+evidence drill-down to `#desk-audit-chain` / `#desk-timeline-rows` / in-panel
+verbatim inspector, distinct accessible states (`idle`, `loading`, `ready`,
+`empty`, `unavailable`, `error`, `forbidden`), and race-free invalidation across
+case switches, refresh, and role changes. All data is local `SIMULATED` /
+`READ_ONLY_FIXTURE`; `funds_executed: false`; unbound terms (`NOT_BOUND`),
+external settlement, and production authentication remain `NOT_BOUND`.
+
+| Command | Result |
+| --- | --- |
+| `git merge --ff-only origin/main` | Fast-forwarded 5 commits from `402e747` to `aada2b9`. |
+| `PYTHONPATH=tests python3 -m unittest tests.test_interest_trace_desk tests.test_operator_desk tests.test_portfolio_cashflow_desk tests.test_risk_scenario_desk tests.test_handbook tests.test_docs_surface tests.test_coverage tests.test_closeout_digest tests.test_finance_vectors -v` | Exit 0; 179 tests passed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 38 routes, 289 artifacts, 9 stages. |
+| `python3 scripts/auth_matrix.py --check` and `python3 scripts/decision_bindings.py --check` | Exit 0 each. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Exit 0 each. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 8 pinned mock tests passed. |
+| `npm ci --ignore-scripts --no-audit --no-fund` | Exit 0; restored gitignored `node_modules/` (`@playwright/test@1.58.2`); `package.json` and `package-lock.json` unchanged. |
+| `unshare --user --map-root-user --net sh -c 'ip link set lo up && npx playwright test tests/browser/interest-trace-desk.spec.cjs'` | Exit 0; 9 Chromium tests passed in 18.3s. |
+| `unshare --user --map-root-user --net sh -c 'ip link set lo up && npm run test:browser'` | Exit 0; all 159 Chromium tests passed in 4.5m. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all 1,833 unit tests passed in 527.639s. |
+
+Browser tests ran in an isolated loopback network namespace
+(`unshare --user --map-root-user --net`) with unmodified `playwright.config.cjs`
+and cached Chromium 1208 because an unrelated host listener occupied port 8765.
+No server routes, contracts, exports, vendor files, `.aiops/`, `docs/decisions/`,
+or historical root `DECISION_REQUIRED.md` were modified.
