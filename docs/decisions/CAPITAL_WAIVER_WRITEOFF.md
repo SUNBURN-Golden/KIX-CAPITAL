@@ -13,7 +13,7 @@ Sonnet CLI 세 번과 후속 Fable CLI 한 번이 모두 로그인 단계에서 
 |---|---|---|---|
 | `waiver_command_existence` | 열린 선지급에 명시적 이자 면제 명령을 허용한다. | CAP-01, CAP-04 | 면제 명령 처리기 |
 | `waiver_scope_interest_only_vs_principal` | 미납 약정·연체이자만 면제한다. 상각 시 미상환 원금과 순이자로 회수 한도를 대사한다. | CAP-01, CAP-04 | 이자·회수 투영 |
-| `waiver_authority_and_two_person_threshold` | 제안·승인 주체를 분리하고 당일 누적액이 임계값을 초과하면 제3자 승인을 요구한다. | CAP-04, CAP-09 | 승인 검증 |
+| `waiver_authority_and_two_person_threshold` | 합성 제안·승인 주체를 분리하고 선지급 공통 누적을 검사한다. 수익자의 당일 면제 누적액이 임계값을 초과하면 제3자 승인을 요구한다. | CAP-04, CAP-09 | 승인 검증 |
 | `waiver_caps_and_sim_day_recording` | 버킷 잔액과 세 누적 예산을 모두 적용하고 현재 논리 일에 게시한다. | CAP-01, CAP-04 | 한도 검증·재생 |
 | `unapplied_cash_release_or_refund` | 상환 배분 후 원천 lot의 대사 잔액을 합성 원송금자에게 해제한다. | CAP-02, CAP-05 | 보관액 처리기 |
 | `close_gate_reconsideration` | 유효 면제를 순이자 판정에 반영하고 나머지 종결 조건을 모두 적용한다. | CAP-01, CAP-04, CAP-20 | 종결 자문 |
@@ -57,7 +57,14 @@ Sonnet CLI 세 번과 후속 Fable CLI 한 번이 모두 로그인 단계에서 
 
 ### 3.3 `waiver_authority_and_two_person_threshold`
 
-`SIM_OPERATOR`가 제안하고 별도의 `SIM_FINANCE_REVIEWER`가 승인한다. 동일 수익자의 현재 논리 일 확정 면제액에 제안액을 더해 `CAPITAL-TERMS-V1.underwriting_depth.two_person_threshold_krw`를 **초과**하면 두 사람과 다른 `SIM_FINANCE_OWNER`의 승인도 필요하다. 임계값과 같으면 두 주체로 충분하다. 주체 ID로 구별하고 분할 제안도 누적한다. 게시 시 대상·버킷별 금액·사유·일자·상태 및 정책 digest와 현재 역할을 다시 확인한다. 결속값이 달라지면 재승인한다.
+`SIM_OPERATOR`가 제안하고 별도의 `SIM_FINANCE_REVIEWER`가 승인한다. 이 명칭은 승인 증거의 합성 직무이며, 기존 운영자 권한으로 하나의 명령을 제출한다. 참여자는 승인 표식 `approver_label`로 구별한다. 증거에는 `LOCAL_OPERATOR_SESSION_NOT_AUTHENTICATED`를 표시한다. [CAPITAL_SECOND_APPROVER.md §§3.1–3.2](CAPITAL_SECOND_APPROVER.md)
+
+`TermsPolicyPort`가 읽은 `CAPITAL-TERMS-V1.underwriting_depth.two_person_threshold_krw`를 두 누적 검사에 동일하게 적용한다.
+
+- 현재 논리 일의 정규 선지급 ID에 대해 이미 확정된 부도·회수·가속·상각·면제 및 해당 선지급에 연결된 slice 명령의 누적액에 이번 면제액을 한 번 더한다. 임계값을 **초과**하면 공통 규칙이 두 개 이상의 서로 다른 승인 표식을 요구한다. 기본 운영자와 검토자의 표식으로 이 요건을 충족할 수 있다. 미완전한 필수 이력은 `NOT_BOUND`다. [CAPITAL_SECOND_APPROVER.md §§3.3–3.4](CAPITAL_SECOND_APPROVER.md)
+- 동일 수익자의 현재 논리 일에 확정된 면제액에 이번 면제액을 더해 임계값을 **초과**하면 두 주체와 다른 `SIM_FINANCE_OWNER`의 승인도 필요하다. 임계값과 같으면 기본 두 주체로 충분하다.
+
+게시 시 대상·버킷별 금액·사유·일자·상태 및 정책 digest와 현재 승인 결속을 다시 확인한다. 결속값이 달라지면 재승인한다. 공통 승인 평가를 `payload.authority`에 기록하고 영수증의 `two_person`에 인용한다. 거절된 명령, agent 제안, 멱등 재생은 누적에 추가하지 않는다. [CAPITAL_SECOND_APPROVER.md §§3.4–3.6](CAPITAL_SECOND_APPROVER.md)
 
 ### 3.4 `waiver_caps_and_sim_day_recording`
 
@@ -67,7 +74,7 @@ Sonnet CLI 세 번과 후속 Fable CLI 한 번이 모두 로그인 단계에서 
 
 `release_unapplied_cash`로 선행 상환 정책에 합성 해제 경로를 추가한다. 확정 원천 영수증과 보관 lot를 대사하고, 같은 범위에서 확정 가능한 상환 배분을 먼저 수행한다. 남은 가용액 이내의 양의 KRW 정수만 **해당 lot의 합성 원송금자**에게 부분 또는 전액 해제한다. 귀속 불명, 분쟁, 반환 제한, 보호채무, 진행 중 예약, `UNKNOWN`은 차단한다.
 
-별도 운영자·검토자가 원천 lot, 수취인, 금액, 사유, 현재 일과 상태·정책 digest에 결속한다. 원송금자의 당일 누적 해제액에 제안액을 더해 §3.3 임계값을 초과하면 제3의 금융책임자도 승인한다. 보관액 감소와 `SIMULATED_RELEASE` 기록은 원자적이다. 이자 면제로 해제액이 자동 발생하지 않으며 외부 지급은 실행하지 않는다.
+§3.3의 서로 다른 합성 운영자·검토자 표식을 원천 lot, 수취인, 금액, 사유, 현재 일과 상태·정책 digest에 결속한다. 원송금자의 당일 누적 해제액에 제안액을 더해 §3.3 임계값을 초과하면 제3의 금융책임자도 승인한다. 보관액 감소와 `SIMULATED_RELEASE` 기록은 원자적이다. 이자 면제로 해제액이 자동 발생하지 않으며 외부 지급은 실행하지 않는다.
 
 ### 3.6 `close_gate_reconsideration`
 
@@ -177,12 +184,21 @@ payload는 작업 ID, 대상, 금액, 사유, 근거·승인, 기준 overlay dig
         "proposer": "SIM_OPERATOR",
         "reviewer": "DISTINCT_SIM_FINANCE_REVIEWER",
         "threshold_ref": "CAPITAL-TERMS-V1.underwriting_depth.two_person_threshold_krw",
+        "threshold_read_via": "TermsPolicyPort",
+        "shared_advance_aggregation_ref": "docs/decisions/CAPITAL_SECOND_APPROVER.md#same_advance_aggregation",
+        "shared_advance_candidate": "SUM_OF_CURRENT_WAIVER_INTEREST_BUCKETS",
+        "shared_advance_threshold_effect": "REQUIRE_TWO_DISTINCT_APPROVER_LABELS",
+        "missing_approval_history": "NOT_BOUND_REJECT",
         "threshold_basis": "BENEFICIARY_SIM_DAY_WAIVERS_INCLUDING_PROPOSAL",
         "threshold_comparison": "GREATER_THAN",
         "above_threshold": "ADDITIONAL_DISTINCT_SIM_FINANCE_OWNER",
-        "distinctness": "SUBJECT_IDENTITY_NOT_ROLE_LABEL",
+        "distinctness": "DISTINCT_SYNTHETIC_APPROVER_LABELS",
+        "identity_model_ref": "docs/decisions/CAPITAL_SECOND_APPROVER.md#approver_identity_model",
+        "authority_mode": "LOCAL_OPERATOR_SESSION_NOT_AUTHENTICATED",
+        "authority_evidence_ref": "docs/decisions/CAPITAL_SECOND_APPROVER.md#evidence_citation_shape",
+        "new_route_roles": false,
         "approval_binding": ["TARGET", "BUCKET_AMOUNTS", "REASON", "STATE_DIGEST", "POLICY_DIGEST", "SIM_DAY"],
-        "posting_check": "CURRENT_ROLES_AND_APPROVAL_BINDING",
+        "posting_check": "CURRENT_OPERATOR_ADMISSION_AND_APPROVAL_BINDING",
         "state_change": "REAPPROVE",
         "agent_approval": false
       },
@@ -226,6 +242,7 @@ payload는 작업 ID, 대상, 금액, 사유, 근거·승인, 기준 overlay dig
         "priority": "EXISTING_CONFIRMED_REPAYMENT_ALLOCATION_FIRST_THEN_RECALCULATE",
         "blockers": ["UNKNOWN", "DISPUTE", "UNRESOLVED_OWNERSHIP", "PROTECTED_OBLIGATION", "RETURN_RESTRICTION", "PENDING_RESERVATION"],
         "approval": "DISTINCT_OPERATOR_AND_REVIEWER",
+        "approval_identity_model": "SAME_SYNTHETIC_LABEL_MODEL_AS_WAIVER",
         "approval_binding": ["SOURCE_LOT", "RECIPIENT", "AMOUNT", "REASON", "SIM_DAY", "STATE_DIGEST", "POLICY_DIGEST"],
         "additional_owner_threshold_ref": "CAPITAL-TERMS-V1.underwriting_depth.two_person_threshold_krw",
         "threshold_basis": "ORIGINAL_REMITTER_SIM_DAY_RELEASES_INCLUDING_PROPOSAL",
@@ -365,7 +382,7 @@ payload는 작업 ID, 대상, 금액, 사유, 근거·승인, 기준 overlay dig
 | 개시 한도 대사 | §3.2와 §4는 독립적으로 산출한 `P+C+D`와 snapshot 한도의 일치를 요구한다. 10원 면제 사례의 기대 결과는 110원 통과, 120원 거절이다. |
 | 재생 위치 | §3.7과 §4는 두 종류 모두에 최상위 `after_journal_index`와 `sim_day`를 요구한다. |
 | 종결·실행 경계 | §3.6에 전용 재검토 경로와 자문 범위를 명시했다. `funds_executed=false`, production `NOT_AUTHORIZED`다. |
-| 저장본 수용 | supervisor가 `docs/decisions/CAPITAL_WAIVER_WRITEOFF.md`를 저장한 뒤 별도 CI에서 `python3 scripts/decision_ledger.py`의 노드 상태 `PROVISIONAL_PRODUCT_DECISION` 및 종료 코드 0, `python3 -m unittest tests.test_decisions tests.test_decisions_surface`의 종료 코드 0을 확인한다. 이번 제출의 검증은 메모리 단위다. |
+| 저장본 수용 | `python3 scripts/decision_ledger.py`가 노드를 `PROVISIONAL_PRODUCT_DECISION`으로 표시하고, `python3 -m unittest tests.test_decisions tests.test_decisions_surface`가 결정 블록과 읽기 전용 노출을 검증한다. |
 
 ## 6. Open risks
 
@@ -375,5 +392,5 @@ payload는 작업 ID, 대상, 금액, 사유, 근거·승인, 기준 overlay dig
 ## 7. 후속 작업
 
 1. 소비 노드는 110원·120원 개시 사례, 같은 날 회수와 면제의 순서, 두 종류 각각의 최상위 필드 누락과 일자 불일치를 재생 검증한다.
-2. 해제와 상환 배분의 경합, 임계값 일치·초과·분할, 재전송, 원금이 남은 종결 요청을 검증한다. 저장본의 문서 등록은 `python3 scripts/docs_surface.py --check`로 확인한다.
+2. 해제와 상환 배분의 경합, 공통 선지급 누적과 별도 수익자 누적의 임계값 일치·초과·분할, 재전송, 원금이 남은 종결 요청을 검증한다. 저장본의 문서 등록은 `python3 scripts/docs_surface.py --check`로 확인한다.
 3. 회계·세무·법무 검토 결과는 지정 target별로 기록한다. upstream 채택 판정에는 별도 영수증이 필요하다.
