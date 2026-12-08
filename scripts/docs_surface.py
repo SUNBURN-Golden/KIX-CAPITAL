@@ -64,7 +64,8 @@ _STAGE_ANCHOR = 'stage id'
 # one prose sentence that names them — the generated matrix repeats those
 # names and is stripped before the search.
 ROUTE_NEEDLES = {
-    ('GET', '/api/cases/'): ('`GET /api/cases/{advance_id}/dossier',),
+    ('GET', '/api/cases/'): ('`GET /api/cases/{advance_id}/dossier',
+                           '`GET /api/cases/{advance_id}/interest-trace'),
     ('GET', '/api/state'): ('- `GET /api/state`:',),
     ('GET', '/api/permissions'): ('- `GET /api/permissions`:',),
     ('GET', '/api/scenarios'): ('`GET /api/scenarios` and `/api/scenarios/{id}`',),
@@ -121,6 +122,7 @@ ROUTE_NEEDLES = {
 # needles must stay in README.md — the artifact path itself plus the --check
 # command that pins its bytes.
 VECTOR_NEEDLES = {
+    'uc3_replay.json': ('tests/vectors/uc3_replay.json', 'scripts/uc3_replay.py --check'),
     'observation_triage/': ('tests/vectors/observation_triage/', 'scripts/observation_triage_vectors.py --check'),
     'event_stress.json': ('tests/vectors/event_stress.json', 'scripts/event_stress_vectors.py --check'),
     'dossiers/': ('tests/vectors/dossiers/', 'scripts/dossier_vectors.py --check'),
@@ -140,6 +142,8 @@ VECTOR_NEEDLES = {
         'tests/vectors/compat/', 'scripts/compat_preflight.py --check'),
     'forecast_vectors.json': (
         'tests/vectors/forecast_vectors.json', 'scripts/forecast_vectors.py --check'),
+    'funding_gap/': (
+        'tests/vectors/funding_gap/', 'scripts/funding_gap_vectors.py --check'),
     'risk_scenarios.json': (
         'tests/vectors/risk_scenarios.json', 'scripts/risk_scenario_vectors.py --check'),
     'workspace_crash.json': (
@@ -155,6 +159,8 @@ VECTOR_NEEDLES = {
 JOURNEY_NEEDLES = {
     'journey_n1_sim.json': ('N1-sim', 'tests/golden/journey_n1_sim.json'),
     'journey_n2_sim.json': ('N2-sim', 'tests/golden/journey_n2_sim.json'),
+    'journey_n3_sim.json': ('N3-sim', 'tests/golden/journey_n3_sim.json'),
+    'journey_n4_sim.json': ('N4-sim', 'tests/golden/journey_n4_sim.json'),
     'journey_n5_sim.json': ('N5-sim', 'tests/golden/journey_n5_sim.json'),
 }
 JOURNEY_COMMAND = 'python3 scripts/sim_journeys.py --check'

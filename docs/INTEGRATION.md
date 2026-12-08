@@ -1,5 +1,75 @@
 # Capital local API and future integration
 
+## Workspace relocation rehearsal
+
+`python3 scripts/relocation_rehearsal.py` runs unsigned and DEV_ONLY-keyset cases
+independently; `--case unsigned` and `--case dev-keyset` select one. There is no
+live-workspace option. All writes, including archive construction and staged keysets,
+are inside disposable temporary directories. Every zipapp child, including the keyset
+permission probe, uses loopback port 0, a scrubbed `PYTHONPATH`, and `-I -S -B` to
+isolate Python and disable site initialization. Every child is stopped and reaped.
+
+The harness reuses release subprocess helpers and the offer/approve/bind/draw command
+fixtures from `smoke_release.STEPS`. With immutable `FixtureViews`, it advances the
+logical clock, posts the existing synthetic interest-plus-1000-principal repayment,
+defaults after overlay creation, reads the write-off day from the recovery view and
+explicitly posts write-off then. It registers/opens a slice on `demo-delta-small` with
+the current quote and F04 journal index. Slice face is a synthetic one fifth of the
+observed quote maximum, following the existing seed/test sizing pattern; this adds no
+financial term. Existing synthetic approval labels are reused. Required nonempty
+history kinds are `repayment`, `default_anchor`, `WRITEOFF`, `SLICE_PROPOSE`, `SLICE_OPEN`.
+
+After live evidence capture the writer must exit before `workspace.json` is read once.
+`audit_workspace_bytes` checks those exact bytes and reconciles them against the live
+cut. A separate capture directory is never opened by writable storage. The harness
+removes only its stopped disposable lock artifact, physically moves the populated
+workspace to a different runtime root, and verifies the old path is absent. The
+runtime stages exactly the zipapp, document and optional committed synthetic keyset
+(copied to exact mode 0600 before loading). Presence and byte hashes are checked before
+launch, avoiding empty-book or missing-key generation fallbacks. A third unrelated
+working directory contains no runtime inputs. Bundled provenance and every release
+manifest file hash are checked against the staged archive.
+
+Stable internal evidence compares both complete journals, F04 receipt/fingerprint maps
+including original writer identities, command lookup cores, all statement categories
+and totals, fixture/source/policy provenance, slice views, reconciliation results and
+the independently verified export manifest `content_digest`. Each manifest must be
+unsigned in the unsigned case or verify with the staged DEV_ONLY keyset in the keyset
+case. The stable comparison excludes the top-level session identities on policy
+envelopes and retains nested fields.
+F04 duplicates retain original receipt identity; overlay duplicate envelopes carry the
+current session. Recovery POST uses the generic overlay memo label while lookup retains
+its recorded SIMULATED label; both are checked. Old tokens get `403 LOCAL_TOKEN_REQUIRED`;
+stale command instances and F04 receipt lookup get `409 SESSION_CHANGED`. Every submitted
+body is replayed under the fresh instance, must return `transport_duplicate`, and must
+preserve original lookup results. Changed bodies on both command routes must return
+`409 IDEMPOTENCY_CONFLICT`. Business evidence, counts, totals and document bytes must
+remain unchanged. Process counters are not treated as business evidence.
+
+Truncation, unresealed payload checksum damage and a re-folded/resealed invalid
+F04-default link are tested in separate disposable copies. Each must fail the offline
+audit and restore, return `WORKSPACE_UNREADABLE` and 503 on both valid command routes,
+and preserve the damaged bytes. The DEV_ONLY-keyset case also rejects mode 0644 without repair. The zipapp itself
+remains unsigned; DEV_ONLY applies only to export integrity.
+The final destination is audited again; preserved capture bytes and its complete tree
+inventory must still match.
+
+Stdout is one allowlisted `KIX_CAPITAL_RELOCATION_REHEARSAL_V1` JSON report: `label:
+SIMULATED`, `workspace_kind: LOCAL_FILE_WORKSPACE`, `funds_executed: false`,
+`authentication: NOT_BOUND`, `stage5_durable_transactions: NOT_BOUND`,
+`stage7_authenticated_export: false`, per-case checks/evidence/session/corruption checks,
+and limitations. Evidence contains hashes, counts, totals and check outcomes; tokens,
+keysets, key bytes, session identities, local paths and raw diagnostics are excluded.
+Hashes incorporating original writer identities may vary between independent rehearsals;
+stability is asserted across each actual relocation. Exit 0 requires every selected
+case to pass; failure is exit 1 with sanitized codes; CLI misuse is exit 2.
+
+This is a stopped-writer, one-host LOCAL_FILE_WORKSPACE rehearsal. It implements no
+backup service, live snapshot copying, automatic repair, disaster-recovery certification,
+cross-host fencing or new storage format. Recovery coverage means default/write-off
+history, not observed cash recovery. CAP-11/stage5 and stage7 remain NOT_BOUND.
+Shared-HMAC DEV_ONLY integrity is not authentication. No provider calls or funds execute.
+
 ## Offline portfolio migration contract
 
 `python3 -m capital.portfolio_migrations --before DIR_A --after DIR_B` requires two
@@ -137,9 +207,9 @@ detects individually valid artifacts that were captured from different cuts of a
 workspace. Each explicit input is read once — no lock, no write, no repair — and
 verified with the existing offline verifiers: `audit.audit_workspace_bytes` over
 the captured workspace bytes, `verify.verify_manifest` over the strict-parsed
-manifest, and `facts.verify_raw_pages` over the captured page files (the same
-replay code `facts.verify_dir` delegates to), so the bytes verified are exactly
-the bytes compared. Optional mutually
+manifest, and `facts.verify_raw_pages` over the page bytes captured with the
+same bounded reader as `facts.verify_dir`. Verification and comparison use
+the same capture. Optional mutually
 exclusive `--key-file`/`--keyset-file` arguments feed the manifest signature only,
 through the same DEV_ONLY loaders as `capital.verify`; they are integrity
 material, never credentials, and are never printed. Python callers can use
@@ -149,8 +219,9 @@ for the same report dict.
 The canonical sorted-key JSON format is `KIX_CAPITAL_EVIDENCE_CROSSCUT_V1`,
 `mode` `EVIDENCE_CROSSCUT_CHECK`, labeled `SIMULATED`/`LOCAL_ONLY`.
 `inputs.{workspace,manifest,facts}` each carry `path`, `ok`, `reason`, the full
-inner verifier `report`, and `sha256` of the captured bytes (a composite over
-the ordered page files for facts). `checks` is an ordered list of
+inner verifier `report`, and `sha256` of the captured bytes. For facts,
+`sha256` is a composite over the ordered page files and is null when the
+directory capture is empty or incomplete. `checks` is an ordered list of
 `{id, status, reason, detail}` where status is `MATCHED`, `MISMATCH` or
 `NOT_CHECKED`: `workspace_audit`, `manifest_verify`, `facts_verify`, then the
 cross-artifact checks `journal_content`, `f04_commitment`, `overlay_presence`,
@@ -206,6 +277,20 @@ funds_executed=false; no storage, recording, producer calls or network access oc
 Transmission metadata is separate from normalized item content. Same scoped item
 key/content dedups; changed content retains the original and flags CONFLICT.
 UNMATCHED stays diagnostic with no effects. CAP-14/CAP-16 remain NOT_BOUND.
+
+`ObservationHttpAdapter` (`capital/observation_http.py`) is a bounded loopback
+exercise of the same port, not a service constructor argument or `/api` route.
+It posts `{"facts": [...], "bindings": [...]}` once per `fold` to
+`LOCAL_FAKE_OBSERVATION` (`scripts/fake_observation.py`, a `127.0.0.1`-only
+stdlib server delegating to `LocalFakeObservation`). The client refuses
+non-loopback destinations and redirects. Request and reply bodies are each
+capped at 1 MiB. The adapter defaults to a five-second
+transport deadline, configurable up to 30 seconds. Oversized requests fail
+before connecting. Dropped, incomplete or timed-out replies raise
+`OBSERVATION_UNAVAILABLE`. Malformed, duplicate-key, oversized or stamp-altered
+replies raise protocol errors. `tests/test_observation_http.py` runs
+`run_observation_vectors(factory)` over that transport plus the fault cases.
+The label is SIMULATED and not SEMANTIC_CONFORMANCE.
 
 The fixture profile `LOCAL_SYNTHETIC_JSON_SHA256_V1` derives `sim-event-<sha256>`
 from canonical local JSON `{profile, key}`, where `key` contains provider, account
@@ -348,6 +433,27 @@ Envelope v2 (overlay): every save writes `envelope_version: 2` (`format` stays t
 
 `payload.receipts` maps operation id to `{fingerprint, receipt}`. `payload.journal` is `CreditMachine.export_journal()`. `payload.case_fixtures` maps advance id to the synthetic fixture id. `payload.state_digest` must equal the digest of the machine restored from that journal. A new `instance_id` is always generated after restore. Stored receipts keep the instance that wrote them.
 
+Two simultaneous loopback services in one interpreter can reuse case, operation
+and proposal IDs. Each service keeps its own `SIMULATED` history and in-memory
+proposal registry. This also applies to file-backed services using separate
+directories. `READ_ONLY_FIXTURE` inputs can be shared.
+
+With the default local authorizer, tokenless reads use the synthetic organizer
+role, and `GET /api/state` supplies that service's organizer token. A command or
+receipt lookup that presents another service's token returns `403 LOCAL_TOKEN_REQUIRED`.
+With a valid local token and a foreign or stale `instance_id`, it returns
+`409 SESSION_CHANGED`. These refusals leave cases, receipts and the journal
+unchanged. After restarting a file-backed service, fetch the new session from
+`GET /api/state` and look up the operation with
+`GET /api/operations/{id}?instance_id={current}`. A known operation returns its
+original receipt, including the old writer's `instance_id`. Another running
+service keeps its own session and receipts.
+
+Each file workspace can use a distinct mode-0600 `DEV_ONLY` keyset. Even when
+the key IDs collide, each manifest verifies with its matching key material.
+The scope is shared-HMAC integrity for local test data. Authentication remains
+`NOT_BOUND` and `stage7_authenticated_export` stays `false`.
+
 | code | when | server behavior |
 |---|---|---|
 | `WORKSPACE_UNREADABLE` | truncated, tampered, bad checksum, duplicate JSON key, journal/receipt/fixture/digest mismatch | reads stay up, including an explicit workspace status; POST `/api/commands` is 503; the file is not replaced with an empty book |
@@ -370,6 +476,14 @@ Envelope v2 (overlay): every save writes `envelope_version: 2` (`format` stays t
 
 `tests/test_producer_port.py` exports `run_producer_vectors(factory)`. The factory returns a fresh `ProducerPort`. Positive and negative command vectors run through it, so a later adapter must pass the same function. That pass is not SEMANTIC_CONFORMANCE. CAP-16 stays `NOT_BOUND` for the exact Protocol/Commerce producer, SDK, and profile tuple. The local schema does not replace that tuple.
 
+`run_value_isolation_vectors(factory)` in the same module checks caller ownership
+of nested command results, views, journals, previews, arguments and restored
+books against detached expected values. It exercises `PinnedFsmProducer`
+in-process and `GateHttpProducer` through the loopback `LOCAL_FAKE_GATE`. The
+`SIMULATED` checks support existing first-result and non-mutation claims.
+CAP-16 remains `NOT_BOUND`.
+[Port registry and claim mappings](SEAMS.md)
+
 `python3 scripts/seed_demo.py --producer gate-fake` and `python3 -m capital.server --producer gate-fake` opt in to `GateHttpProducer`. The default remains `PinnedFsmProducer`. The fake gate is `scripts/fake_gate.py`, a stdlib server that binds a loopback address only and wraps the same pinned FSM. Its label is `LOCAL_FAKE_GATE`. It checks the pinned OpenAPI and SDK delivery bytes locally. The rehearsal is not SEMANTIC_CONFORMANCE. CAP-16 stays `NOT_BOUND`. Command bodies reject unknown fields. `operationId` must equal `operation_id`. `actor` is not authentication. If the gate applies a command and drops the response, the client reports `UNKNOWN`, does not POST again, and a later GET of that receipt returns the original receipt. The gate also accepts armed fault hooks `drop-before`, `drop-after`, `timeout`, `error-5xx`, and `malformed-json`, and answers `409 IDEMPOTENCY_CONFLICT` when a replayed `operationId` carries a different action or body (the first receipt is never replaced). The facade maps a lost or dropped command response to an `UNKNOWN` outcome with `retry_authorized` false and never resends; a gate 5xx becomes a `502 GATE_FAILED` and an unparseable gate body `502 INVALID_JSON`, neither a business rejection. `tests/vectors/gate_faults.json` (format `KIX_CAPITAL_GATE_FAULTS_V1`) pins accept, 5xx, malformed JSON, dropped-connection, delayed-then-lost, and conflicting same-`operationId` replay cases; `python3 scripts/gate_faults.py --check` replays the corpus on `127.0.0.1` through the real facade and exits nonzero on drift. It rewrites nothing and is not SEMANTIC_CONFORMANCE.
 
 `make_preflighted_fake_producer` in `capital/gate_producer.py` rehearses the exact producer-tuple check before constructing that same fake. The offline stdlib checker `capital/compat_preflight.py` validates a synthetic `kix-compat-manifest/1` bundle (`tests/vectors/compat/bundle/`, `READ_ONLY_FIXTURE`) against a caller-pinned expected tuple (`tests/vectors/compat/expected.json`, format `capital-compat-expected/1`): producer identity, profile kind/revision/digest, both contract files (path, Git blob, sha256), generator and `node-24` toolchain metadata, SDK output, ordered vector hashes, and the manifest sidecar digest. Duplicate JSON keys, forbidden self-digest/finality fields, missing files, and paths escaping the fixture root are rejected. A `MISMATCH` raises `PreflightRejected` before any gate starts, so no command POST is ever attempted; a bundle whose bytes declare `SEMANTIC_CONFORMANCE` cannot open the rehearsal (`BOOTSTRAP_REHEARSAL_ONLY`) — the factory accepts `BOOTSTRAP` only. `python3 scripts/compat_preflight.py --check` verifies the pinned corpus and exits nonzero on drift. Even a `MATCHED` report keeps `semantic_consumption` `HOLD`, `semantic_conformance` `false`, and `adoption` `NOT_BOUND`: byte agreement is not semantic qualification, and CAP-16 stays `NOT_BOUND`. The manifest shape and its `kix-canonical-json/1` encoding cite the Protocol contract `docs/contracts/sdk/COMPATIBILITY_MANIFEST_V1.md` at research commit `9b462fd2cd6890cd0d8fbc2930f2cc54255e2915` (read-only; the executable vendor pin stays `8ba7f6c36373ac0ec49246f51f7471c164ac3a28`); `docs/COMPAT_PREFLIGHT.md` has the fixture contract.
@@ -387,7 +501,7 @@ Rights/repeated resale/gift/refund/admission remain Protocol/Commerce authority.
 This is a **local authorization boundary**, not authentication and not an entitlement policy.
 
 - Synthetic roles are `organizer`, `auditor`, `observer`, and `agent`, defined in `capital/auth.py` behind `AuthorizerPort`. `LocalRoleAuthorizer` is the default implementation. Opt-in `FakeIdpAuthorizer` (`--authorizer fake-idp`, `capital/idp_fake.py`, label `LOCAL_FAKE_IDP`) only changes session binding: `POST /api/session` then needs `Authorization: Bearer <token>` minted by `scripts/fake_idp.py` with a committed test-vector key (not a credential), and the bound role is the verified `role` claim (a different body role is `403 ROLE_MISMATCH`; a missing or rejected token is `401 IDP_TOKEN_REQUIRED` / `IDP_TOKEN_INVALID` with a closed `reason`). Later requests keep the loopback `X-Capital-Token`; the bootstrap organizer token is unchanged, so this adds no security. Tokens have no `jti` and can be replayed until `exp`. No subject, name or email is stored. A real identity provider would replace the port later. The `agent` role is a simulated QUERY/PROPOSE fixture (`SIMULATED_AGENT_GRANT`). It is not an upstream AgentGrant and not an ActionPermit.
-- A role is self-selected with `POST /api/session` and bound to a role-scoped loopback token. The process starts with one organizer token, returned by `GET /api/state` when no token is sent, so existing same-origin callers keep working. Choosing `auditor` or `observer` returns a different token. That token is the role: `X-Capital-Role` cannot switch it. A header that names another role is `403 ROLE_MISMATCH`. A header that names `auditor` or `observer` without a bound token is `403 SESSION_REQUIRED`. An unknown or duplicated role header is `403 ROLE_UNKNOWN`. There are no accounts, passwords, or personal data. The in-memory token table is one token per synthetic role for this process. It is not an IdP session, not a credential store, and not authentication (`identity: NOT_BOUND`, `authentication: NOT_BOUND`).
+- A role is self-selected with `POST /api/session` and bound to a role-scoped loopback token. Each service starts with one organizer token, returned by `GET /api/state` when no token is sent, so existing same-origin callers keep working. Choosing `auditor` or `observer` returns a different token. That token is the role: `X-Capital-Role` cannot switch it. A header that names another role is `403 ROLE_MISMATCH`. A header that names `auditor` or `observer` without a bound token is `403 SESSION_REQUIRED`. An unknown or duplicated role header is `403 ROLE_UNKNOWN`. There are no accounts, passwords, or personal data. Each service has its own in-memory token table with one token per bound synthetic role. It is not an IdP session, not a credential store, and not authentication (`identity: NOT_BOUND`, `authentication: NOT_BOUND`).
 - Every `/api/commands` operation maps to `command:{op}`. `POST /api/session` maps to `session:bind` (mint a synthetic token; not a financial write). `POST /api/overlay/commands` maps to `overlay:command` (organizer only; `advance_day` never touches the F04 journal, and `post_repayment` issues only the principal repay), and `GET /api/overlay` is `projection:read`. Sensitive and ordinary GETs map to `state:read`, `reference:read`, `projection:read`, `receipt:read`, `export:read`, `reconciliation:read`, `statement:read`, `metrics:read`, or `health:read`. `GET /api/evidence`, `GET /api/projection`, and `GET /api/preview/…` are `projection:read`. `GET /api/statement` is `statement:read`. `GET /api/metrics` is `metrics:read`. `GET /api/health` is `health:read`. `GET /api/decisions` is `reference:read`, like `GET /api/readiness`. `GET /api/export` and `GET /api/export/manifest` are both `export:read`. `POST /api/agent/query_grant` maps to `agent:query_grant`. `POST /api/agent/query_subject` maps to `agent:query_subject`. `POST /api/agent/propose_action` and `POST /api/agent/execute` map to `agent:propose_action`. `POST /api/agent/withdraw_proposal` maps to `agent:withdraw_proposal`. `POST /api/agent/propose_grant_change` maps to `agent:propose_grant_change`. The execute route always returns `403 EXECUTE_AUTHORITY_DISABLED` and writes nothing. `command:submit` is the coarse gate checked before a command body is read. An unmapped permission is denied. An unmapped GET or POST path is `404`. The dispatcher table and `ROUTE_PERMISSIONS` are the same list; a test fails if they diverge.
 - `organizer` holds the human placeholder matrix and does not hold the agent lane. `auditor` may read state, reference, projection, receipts, export, reconciliation, the statement, metrics, and health, and cannot write commands or call the agent lane. `observer` may read state, reference, receipts, and health only. Observer cannot read export, reconciliation, statement, projection (including evidence and preview), or metrics. `agent` may only use the simulated lane: query a fixture grant, check surface/subject membership, propose an action, withdraw a pending proposal, and store a grant-change memo. The server enforces this. A denied command returns `403 ROLE_FORBIDDEN` and does not change `operation_count`, the journal, or an existing receipt. Receipts that do get written carry `role` and `role_provenance=SYNTHETIC_LOCAL_ROLE`. A duplicate returns the original role. The idempotency fingerprint is `operation_id`, `op`, `advance_id`, and `args`. It excludes `instance_id`, `role`, `role_provenance`, an optional `proposal_id` citation, and observability counters.
 - Those two receipt fields are stored in the workspace payload and come back on save/restore. A file written before the label, with neither field, loads each such receipt as `role=UNLABELED` and `role_provenance=UNLABELED`. `UNLABELED` is not a session role: `POST /api/session` with `UNLABELED`, or `X-Capital-Role: UNLABELED`, is `403 ROLE_UNKNOWN`. Loading does not rewrite the file. The next accepted command persists the labeled copy.
@@ -467,6 +581,8 @@ Outside the route-by-role cells the table also pins these cases. Each lists what
 | unregistered GET path | `GET /api/no-such-route` | every caller: 404 NOT_FOUND |
 | unregistered POST path | `POST /api/no-such-route` | organizer, auditor, observer, agent: 404 NOT_FOUND; no-token: 403 LOCAL_TOKEN_REQUIRED |
 | near-miss GET path | `GET /api/projection/extra`, `GET /api/state/`, `GET /api/preview` | organizer: 404 NOT_FOUND |
+| near-miss interest trace path | `GET /api/cases/sim-mtx/interest-trace/`, `GET /api/cases/sim-mtx/nested/interest-trace` | organizer: 404 NOT_FOUND |
+| interest trace rejects extra or repeated arguments | `GET /api/cases/sim-mtx/interest-trace?instance_id=@instance&cash=1`, `GET /api/cases/sim-mtx/interest-trace?instance_id=@instance&instance_id=@instance` | organizer: 400 INVALID_ARGUMENTS |
 | near-miss POST path | `POST /api/session/` | organizer: 404 NOT_FOUND |
 | GET on a POST-only route | `GET /api/commands`, `GET /api/session`, `GET /api/overlay/commands`, `GET /api/agent/query_grant`, `GET /api/agent/query_subject`, `GET /api/agent/propose_action`, `GET /api/agent/withdraw_proposal`, `GET /api/agent/propose_grant_change`, `GET /api/agent/execute` | every caller: 404 NOT_FOUND |
 | POST on a GET-only route | `POST /api/state` | organizer, auditor, observer, agent: 404 NOT_FOUND; no-token: 403 LOCAL_TOKEN_REQUIRED |
@@ -487,6 +603,76 @@ Outside the route-by-role cells the table also pins these cases. Each lists what
 | static asset ignores token and role headers | `GET /`, `GET /app.js`, `GET /style.css` | bogus-token: 200 |
 | static asset ignores token and role headers | `GET /`, `GET /app.js`, `GET /style.css` (X-Capital-Role: clerk) | no-token: 200 |
 <!-- generated:auth-matrix end -->
+
+### Interest accrual trace
+
+`GET /api/cases/{advance_id}/interest-trace?instance_id=` shares the dossier's
+`projection:read` permission, session/case checks, one lock and frozen-state guard.
+It accepts only one `instance_id` parameter. Missing/stale sessions return
+`409 SESSION_CHANGED`, unknown cases `404 CASE_NOT_FOUND`, unknown/repeated
+parameters `400 INVALID_ARGUMENTS`, and malformed child paths `404 NOT_FOUND`.
+The permission-catalog prefix `/api/cases/` covers both case routes under the
+existing `projection:read` permission.
+
+The detached `SIMULATED / READ_ONLY_INTEREST_TRACE` response contains `cut`,
+`segments`, `payments`, `events`, `totals`, `diagnostics` and `trace_digest`, with
+`funds_executed`, `workspace_mutated` and `write_authorized` false. `cut` binds the
+F04 state digest and journal length, overlay fold digest and raw journal length,
+and recorded terms binding. The full overlay folds with the F04 length bound
+before case selection; identical IDs count once, conflicting IDs fail closed.
+Raw overlay indices always identify the first effective occurrence.
+
+For each interest posting, `recorded_payload` preserves the writer's principal,
+rate, tier, terms version, draw/maturity days, `from_day`, `to_day`, day counts and
+optional recovery witness. The interval endpoints are elapsed-time boundaries,
+not a new calendar inclusion rule: ordinary draw day 0 to day 3 records three
+contractual days; across maturity 60, day 59 to 61 records one contractual and
+one default day. Recovery acceleration to day 25 followed by a day-40 tick
+retains the writer's split (25 contractual and 15 default elapsed days in total).
+A default anchor at day 10 can lower effective maturity to 10. Its stored
+write-off eligibility day is the accrual stop, even if the clock jumps past it
+and the write-off command is posted later. The trace keeps posting day, segment
+end, anchor day, effective stop day and write-off posting day distinct.
+Historical day splits (including any writer minimum-day convention) are copied;
+no day is silently added or removed. Same-day commands add no accrual segment.
+
+For each contractual/default component, `exact_increment = cumulative_after -
+cumulative_before`, `remainder = cumulative_exact - floor(cumulative_exact)`,
+and `posted_krw = floor(cumulative_after) - floor(cumulative_before)`. All exact
+values are reduced fractions, including `0/1`. Rounding is independent by bucket,
+with cumulative carry across zero-KRW segments and payments. This reader never
+multiplies current principal, rates or day counts to reprice history or calls an
+accrual writer. Due values are copied from existing overlay/recovery readers.
+
+Repayment rows preserve `allocation`, `witness`, `terms_binding`, F04 operation
+and receipt references, optional evidence/proposal citations, and linked stored
+F04 receipt/journal row (null for interest-only payments). Recovery rows preserve
+stored quote/policy witnesses. All payments are `UNVERIFIED_ASSERTED`.
+`totals.repayment`, `recovery_paid`, `writeoff_adjustments` and
+`residual_recovery_krw` have distinct scopes: recovery before write-off allocates
+to interest/principal; recovery afterward reduces residual claim without an
+interest allocation. `recovery_fold` and `due_reader.recovery_position` expose
+the existing readers, whose residual-claim scope differs from displayed due
+interest after write-off. Reversed/released interest is never reported as paid.
+Direct F04 repayments are not inferred as interest payments and receive a diagnostic.
+
+Missing terms, a drawn advance without a recorded overlay terms binding,
+incompatible current/recorded terms versions, an absent draw gate, or a
+DEFAULTED case without a dated default anchor yield `NOT_BOUND` computed blocks
+containing only status/reason, with an explicit diagnostic. A legacy v1 workspace
+restores with an empty overlay and has no recorded binding. Each trace resolves
+only the requested advance's draw gate. Raw recorded payloads remain visible as
+evidence. Undrawn cases with usable terms are `NOT_APPLICABLE / NOT_DRAWN`; a
+bound case with no postings has zero posted totals and `NO_POSTINGS_YET`.
+Unexpected errors propagate. Derived report objects and accrual/repayment payloads have
+closed schemas; raw recovery/context payloads follow the dossier's opaque-evidence
+convention and are validated by the existing semantic fold.
+
+`trace_digest` excludes itself and recursively strips the established export
+volatile keys, matching dossier canonical SHA256 conventions. It is local
+integrity, not authentication or remote attestation. Reads preserve receipts,
+journals, digests, operation count, workspace bytes, dossier and export formats.
+There is no UI, command, COA posting, repricing, waiver or maturity-extension change.
 
 ### Advance case dossier
 
@@ -591,6 +777,9 @@ empty; schema stays 1. V3 export and offline verification cover the fold and its
 F04-prefix links. No title, money, COA posting or pinned-FSM application occurs.
 Time impairment and slice write-off remain NOT_BOUND / NOT_POSTABLE_V1.
 
+### portfolio-cashflow-desk consumer
+
+The earlier portfolio-consistent-read node excluded UI work from its own scope. This node consumes its existing `GET /api/portfolio/snapshot?instance_id=…` in `#desk` without changing the response schema or authorization. Forecast buckets, unscheduled legs, covenant reasons, risk tiles and linked advance details share that SIMULATED local cut. Embedded components are validated as components, without standalone endpoint envelopes. The current clock command, refresh controls, case URL and UNKNOWN recovery are reused. Separate overlay reads require matching sim_day and overlay_state_digest. Incomplete or incompatible data clears numeric content; delayed refresh/session responses cannot publish. Reserve coverage and authenticated source cut remain NOT_BOUND. Settlement, principal and contract interest are separate exact server streams; no spendable balance or repayment posting is introduced. CAP-01/CAP-20 evidence: `tests/test_portfolio_cashflow_desk.py` and `tests/browser/portfolio-cashflow-desk.spec.cjs`.
 
 ### Typed facts candidate
 
@@ -620,16 +809,199 @@ section journal. The legacy export has no overlay field and is unchanged.
 Empty overlays omit both overlay cut keys under the adopted
 [overlay decision](decisions/CAPITAL_OVERLAY_DIGEST_EXPORT.md) §3.1/§3.4.
 
+The offline verifier (`python3 -m capital.verify --facts DIR`,
+`capital.facts.verify_dir`) and the cross-cut check's facts input use the same
+local demo input budgets from `capital.facts.INPUT_LIMITS`.
+
+| Bound | Default | Refusal |
+|---|---|---|
+| Directory entries (matched or not) | 4096 | `INPUT_DIR_ENTRIES` |
+| Matched `page-*.json` files | 2500 | `INPUT_PAGES` |
+| Bytes per page file (via lstat, before open) | 8 MiB | `INPUT_PAGE_TOO_LARGE:<file>` |
+| Aggregate page bytes | 64 MiB | `INPUT_TOTAL_TOO_LARGE:<file>` |
+| JSON nesting depth (before decoding) | 32 | `INPUT_JSON_DEPTH:<file>` |
+
+The verifier refuses symlinks, FIFOs and directories with `INPUT_NOT_REGULAR:<file>`
+at `lstat`. It requires no-follow and nonblocking open flags to guard against
+substitutions between `lstat` and `open`. The descriptor must match the pre-open
+`lstat` and the post-read pathname in device, inode, size, mtime and ctime.
+Observed changes return `INPUT_CHANGED:<file>`. Detection of in-place changes
+depends on filesystem timestamp resolution. The depth scan counts JSON arrays
+and objects before decoding and ignores delimiters inside quoted strings.
+`INPUT_*` reasons identify input refusals, distinct from semantic
+mismatches (`PAGE_SHAPE`, `*_MISMATCH`, `UNREADABLE`, `NONCANONICAL_ENCODING`);
+the CLI still exits 0 on success, 1 on any refusal and 2 on misuse, prints only
+file names and reason codes — never page contents — and writes nothing. The
+bounds sit above the adopted producer caps (`MAX_OPERATIONS=500`,
+`OVERLAY_MAX_ENTRIES=2000`, `OVERLAY_ENTRY_MAX_BYTES=4096`,
+`ENVELOPE_MAX_BYTES=4MiB`, facts page limit 1..500), so a maximum-generated
+export fits the defaults with headroom at every supported pagination: five
+pages (~12 MiB) at limit=500, and 2500 pages (~21 MiB) at limit=1.
+
 This candidate is `SIMULATED`, `source_cut: NOT_BOUND`, `authentication: NOT_BOUND`,
 and not `k-stage7-authenticated-export`. Hashes do not authenticate a source or
 prevent replacement of a whole consistent book. No import or resume path exists.
 
+## Offline SQL projection cross-check
 
+`python3 -m capital.sql_audit FILE` reads an evidence pack once and prints one deterministic `KIX_CAPITAL_SQL_AUDIT_V1` JSON report. Public Python entry points are `audit_bytes(raw: bytes) -> dict`, `audit_path(path) -> dict`, and `main(argv=None) -> int`. Exit codes: 0 all required checks matched; 1 unreadable, malformed, unsupported or semantically mismatched input; 2 CLI argument misuse. There are no database, key or output-file arguments. Inputs and their directories remain unchanged; the connection is always closed.
+
+The pipeline is strict JSON parsing → `evidence.verify_pack` (including embedded manifest verification) → eligibility and fixture-row digest validation → shape validation → arithmetic-budget admission → one atomic batch of parameterized inserts into fixed SQLite `:memory:` schemas → SQL semantic comparisons. No `SimulationProjection`, `build_reconciliation`, credit-machine replay or service restore is called. Existing verifier signature behavior applies: packs requiring unavailable signing keys fail verification; this CLI never loads a key. Complete `KIX_CAPITAL_EXPORT_MANIFEST_V2` and V3 sections must have correct part tags, the pinned Protocol repository/commit/file map, the exact `assets.KRW` declaration, and `SIMULATION_FIXED_V1` / `SYNTHETIC_UNADOPTED` non-execution labels, the V1 projection mode, and the SIMULATED / LOCAL_ONLY statement mode. The declared fixture digest must match the embedded rows, beyond the shared verifier's section-hash checks. Unsupported or unavailable inputs fail without a successful total.
+
+Source relations retain every journal position and fixture/payee fact. Separate exported relations retain all read-model advances/claims/payees, headers, lines, account totals and checked statement rows/totals. Duplicates are never collapsed through dictionaries, `DISTINCT` or conflict-ignore inserts. SQL validates positive offers/repayments, one offer and at most one draw per advance, earlier offer/draw references, unique event and repayment identities, ordered repayment sequences and principal remaining at each repayment. Claim checks cover fixture/claim/settlement identity, positive equal gross, nonempty unique positive payee faces summing to gross, nonnegative cash/refund/payee facts, `refund_face = refund_accepted + refund_outstanding`, and `refund_face <= gross`. V1 prohibited real-effect flags must remain false.
+
+Expected transaction headers are derived separately from lines: three evidence headers ordered by claim ID, then every source journal row in original order, with contiguous steps, exact source/transaction/advance identity and advance-field presence. Empty offer/approval/binding/terminal entries therefore remain checked. SQL `UNION ALL` derives ordered V1 lines, exact account identity and kind, debit/credit totals, balances and per-header balance (a left join retains empty entries). Payee evidence lines join only evidence headers, so a journal transaction named `evidence:<non-posted-fixture>` cannot expand the posting scope. Posting/read-model claim scope is exactly `sim-committed`, `sim-pending`, `sim-refund`. Statement exposure rows/totals cover all advances; settlement/refund rows/totals cover **all embedded fixtures**. Approved/reserved statement categories, receipt replay/authorization, fixture provenance, overlay accounting, COA payment/write-off postings and tax treatment are outside this audit. V3 overlay bytes are hash-verified with the manifest and reported as accounting `NOT_CHECKED`.
+
+Exactness: JSON parser callbacks reject decimal/exponent and non-finite tokens before any float conversion, alongside duplicate keys, invalid UTF-8, BOM/NUL and invalid scalar strings. Every consumed number requires `type(value) is int`. Individual monetary facts are in 0..1,000,000,000,000; exported account/statement aggregate fields may use signed int64. Before opening SQLite, compute `B = 4 * (sum of all loaded nonnegative integer cells + journal_count * maximum_offer_amount)` with Python integers and require `B <= 9,223,372,036,854,775,807`. This deliberately conservative admission budget also covers positions/sequences, repeated draw postings and intermediate/window/cumulative sums; it can reject a representable book near the ceiling. Source relational failures stop dependent comparisons before joins can multiply duplicate identities. SQL uses integer `SUM`/`COALESCE`; no `TOTAL`, floating casts or implicit numeric conversion is used. Inserts have explicit integer/text constraints, use bound parameters, and temporary SQL storage stays in memory.
+
+Reports carry input-byte SHA256, pack/manifest content digests, every verified section digest, fixture digest, scope/bounds and ordered `{id,status,detail}` results (`MATCHED`, `MISMATCH`, `NOT_CHECKED`). Totals appear only when all required checks pass. They are `SIMULATED`, `LOCAL_ONLY`, `SYNTHETIC_UNADOPTED`, with `funds_executed:false`; stage7 and external assurance stay `NOT_BOUND`. A rehashed balanced but incorrect projection, duplicate source event or broken claim total can pass hash verification and fail these SQL checks. Hash-consistent fabricated facts can also pass: this is a second local arithmetic expression, without source authentication, authenticated completeness, independent external assurance or production accounting adoption.
+
+## repayment-recovery-journeys (SIMULATED)
+
+`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
+existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
+advisory CLEAR and a separate explicit close. N4-sim records human default at the
+adopted eligibility day, bounded recovery, write-off at default day plus the adopted
+90-day delay (one-day-early refusal), and late recovery. Independent integer/Fraction
+oracles check allocations, carry, residual claim and the interest stop day. Reserve
+absorption is zero with `NOT_BOUND`; F04 stays DEFAULTED/NOTED after default.
+
+Pins: `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`.
+Both file-workspace restarts preserve recorded posting receipts, N3's linked F04
+receipt, original journals and both digests. Explicit bounded duplicate and conflicting
+identity probes produce no second economic effect; older no-retry assertions remain.
+Both verify V3 manifests, read-only workspace audits and complete facts chains with
+page limit 3, plus truncation/tamper refusal using existing offline verifiers.
+N4's `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT` uses ScenarioReplaySource and the
+existing recovery distribution helper. The disposable settlement book is closed before
+the ordinary server reopens immutable `READ_ONLY_FIXTURE` inputs for audit/export.
+That cut describes the reopened fixture context; it does not attest persistence of the
+disposable settlement book or authenticated recovery cash. `funds_executed`,
+`integrated` and `qualification_claimed` remain false. COA payment postings and
+allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
+### Recovery posting desk (SIMULATED)
+
+`#desk-recovery` consumes the existing `/api/overlay` recovery block for the
+selected DEFAULTED case, including disposable books that cannot produce a
+portfolio snapshot. The overlay must match the current F04 state and any
+validated portfolio cut. It displays server source references, quote references,
+available and quoted amounts, waterfall steps, default and write-off eligibility
+days, loss and residual claim values, and recorded allocations / waterfall traces.
+`writeoff_sim_day` is the eligibility day; completed write-offs are identified by
+recorded WRITEOFF entries. Before a trace exists only server quote steps are
+shown. Null values stay unavailable. A case marked `DEFAULT_DAY_UNKNOWN` must
+have an empty quote list. Missing, malformed, stale-cut or NOT_BOUND recovery
+data clears drafts and disables posting. Reserve accounting remains
+`NOT_BOUND`, `reserve_step_version: UNBUILT_V1`.
+
+The organizer sends existing `post_recovery` and `post_writeoff` command shapes
+through `/api/overlay/commands`; no route or permission changes. Recovery copies
+`source_ref` and `quote_ref` unchanged; write-off has no quote field. Both carry
+explicit `approvals`, including `[]`. The initially unselected `sim-approver-a`
+and `sim-approver-b` checkboxes are SIMULATED controls, identity/authentication
+NOT_BOUND, not authenticated second-person approval. A set-off decline reason
+is sent only when explicitly entered. The browser checks integer/label syntax;
+allocation, limits, waterfall order, approval thresholds and policy refusals
+remain server-owned. There is no repayment entry, acceleration control, automatic
+posting, policy change, real collection, reserve or COA posting in this panel.
+
+Drafts are scoped to instance, case, overlay digest and quote identity. Posting
+persists the entire original command under the existing writer lock before one
+POST. Lost or invalid responses preserve UNKNOWN and block all writes across
+reload. The existing result button looks up `/api/overlay?operation_id=...` and
+validates its smaller receipt core independently of the POST envelope, including
+operation, advance, logical day, entry kind and normalized command (approvals,
+source, quote, decline reason). Once a matching receipt clears the pending
+operation, the confirmed posting stays visible even if the follow-up state
+refresh fails. Refresh alone cannot clear pending operations. Absent, malformed,
+mismatched and old-instance receipts remain UNKNOWN without automatic
+resubmission. Existing explicit restart acknowledgement remains available.
+Auditor access is read-only; observer access, including a pending reload and
+result lookup, sends no protected requests.
+
+`tests/browser/support/recovery_server.py` uses stdlib `make_server`,
+`PinnedFsmProducer` and `ScenarioReplaySource` to seed isolated disposable
+SIMULATED books without adding routes. Browser coverage and actual builder
+commands/results are recorded in [VALIDATION.md](VALIDATION.md).
+
+### Bounded facts collector CLI
+
+`scripts/collect_facts.py` is a Python-stdlib GET client for an already-running
+loopback server. Example (the parent `/tmp` already exists):
+
+```sh
+python3 scripts/collect_facts.py --endpoint http://127.0.0.1:8765 \
+  --out /tmp/capital-facts-run-001 --limit 100 --max-pages 1000 \
+  --max-response-bytes 4194304 --max-total-bytes 67108864 --timeout 10
+python3 -m capital.verify --facts /tmp/capital-facts-run-001
+```
+
+| Argument | Requirement / default |
+|---|---|
+| `--endpoint` | Required exact `http://127.0.0.1:PORT`, port 1..65535, optional trailing `/`; no credentials, query, fragment, alternate address spelling or path. |
+| `--out` | Required new artifact directory, existing parent, outside the checkout and detectable workspace ancestry (`workspace.json` / `workspace.json.lock`). Existing files, directories and symlinks are refused. |
+| `--limit` | Page rows, integer 1..500; default 100. Fixed for the entire collection. |
+| `--max-pages` | Positive page count bound; default 1000. Checked before another facts request. |
+| `--max-response-bytes` | Positive response body byte bound; default 4194304, including bootstrap/error bodies. |
+| `--max-total-bytes` | Positive aggregate response body byte bound; default 67108864, including bootstrap/error bodies. |
+| `--timeout` | Finite positive seconds per request; default 10. Monotonic deadline covers connecting, headers and body, including slow delivery. |
+
+These are technical resource controls. Direct `http.client` connections ignore
+proxy environment variables. The client sends the exact loopback Host and
+`Connection: close`; every redirect is refused, including same-origin redirects.
+Responses require one unsigned Content-Length, no Transfer-Encoding or
+Content-Encoding, and a closed connection after exactly the declared bytes.
+Only HTTP 200 with JSON content type is accepted. Header parsing also retains
+stdlib line/count bounds. Non-200 diagnostics expose only the status (for example
+`HTTP_409` or `HTTP_503`), never the bootstrap or server error body.
+
+One `GET /api/state` supplies a fixed instance and synthetic token held in memory;
+subsequent `GET /api/export/facts` requests carry that session, limit and exactly
+the preceding `next_cursor` as `after`. The client checks strict JSON, canonical
+bytes, labels, schema, cut identity, hashes, chaining and contiguous progress
+before saving each page or following a cursor. Token-bearing pages are refused.
+`next_cursor: null` ends fetching; `capital.facts.verify_dir(out)` then gates
+completion, including replay/link checks and built-in-only fixture validation
+(`FIXTURES_MISMATCH` remains a refusal).
+
+Artifacts use a private directory (0700) and exclusive private files (0600):
+
+```text
+capital-facts-run-001/
+  page-00000000.json    # exact response bytes, no added newline
+  page-00000001.json
+  COMPLETE.json        # only after offline verification succeeds
+```
+
+`COMPLETE.json` has format `KIX_CAPITAL_FACTS_COLLECTION_V1`, status
+`VERIFIED_COMPLETE`, ordered `pages: [{name, bytes, sha256}]`, `page_bytes_total`,
+and the existing `verification` report. It also carries `label: SIMULATED`,
+`source_cut: NOT_BOUND`, `authentication: NOT_BOUND`,
+`stage7_authenticated_export: false`, and `funds_executed: false`.
+A flushed/fsynced `.COMPLETE.tmp` is atomically linked to the completion name
+without replacement. Successful publication is the commit point; a cleanup
+failure may leave the temporary link. This is local bookkeeping, without a
+stage-5 crash durability guarantee. Later use requires offline re-verification;
+the marker alone cannot detect subsequent corruption or consistent replacement.
+
+Exit codes: **0** verified completion published; **1** collection, transport,
+storage or verification failure; **2** invalid arguments. A failure before
+publication leaves no completion marker, though accepted or partially written
+pages and a temporary marker may remain. Never interpret that directory as a
+completed collector export, even if its pages happen to pass a separate verifier.
+There is no resume, retry, session refresh, cursor reset, background polling,
+command submission, snapshot retention, signing change or authentication claim.
+On `CUT_MOVED`, `SESSION_CHANGED`, storage-health refusal, timeout, malformed
+response or any other failure, investigate and explicitly invoke collection with
+a different new directory. The source service, journals and workspace files are
+read-only inputs. No workspace import is provided.
 ## N5-sim disposable shared-source journey
 
 `python3 scripts/sim_journeys.py --journey N5-sim --check` checks the deterministic
 `tests/golden/journey_n5_sim.json` pin; the full `--check` includes it in the existing
-nine-stage ladder's `integrated-journeys` stage (seven Capital-local journeys).
+nine-stage ladder's `integrated-journeys` stage (nine Capital-local journeys).
 Two separate `ScenarioReplaySource` / `PinnedFsmProducer` / loopback server books
 exercise slice recourse before advance recovery and the reverse. Existing HTTP
 commands open slices, record refund-driven impairment, default the synthetic
@@ -1114,6 +1486,111 @@ slice write-off, legal collectability or accounting recognition. It changes no
 workspace, persistence format, statement classification, HTTP/UI or upstream
 readiness claim.
 
+## Disposable UC3 hold replay CLI
+
+`capital.uc3_replay` provides `load_policy(*, hold_path=None,
+settlement_path=None, shadow_path=None)`, `evaluate_snapshot(snapshot, *,
+policy)`, `replay(snapshots, *, policy)` and `main(argv=None)`. The small
+`scripts/uc3_replay.py` entry point works from any directory. It offers mutually
+exclusive `--snapshot PATH|-`, `--replay PATH|-` (NDJSON complete snapshots),
+and `--check` (read-only comparison with `tests/vectors/uc3_replay.json`).
+Input is limited to 1 MiB per invocation. Exit codes: 0 computed/matching,
+1 refusal, unavailable policy or vector drift, 2 argument misuse. Output is
+sorted-key, compact ASCII JSON, one result per evaluated step. Parsing rejects
+duplicate JSON keys, NaN/Infinity, malformed JSON, invalid UTF-8 and excess bytes;
+the invocation is parsed before any financial result is emitted.
+
+A complete synthetic snapshot is:
+
+```json
+{
+  "scenario_id": "synthetic_uc3",
+  "claim_id": "claim_1",
+  "as_of_sim_day": 190,
+  "classification": {
+    "confirmed_cash": 140,
+    "undistributed_cash": 140,
+    "refund_outstanding": 0,
+    "pg_adjustment_outstanding": 0,
+    "reclassified": true,
+    "obligations": [
+      {"face": 140, "distributed": 0, "cancelled_unpaid": 140, "outstanding": 0}
+    ]
+  },
+  "arrivals": [
+    {"tranche_id": "A", "source_fact_id": "fact_A", "arrival_sim_day": 10, "amount_krw": 100, "currency": "KRW"},
+    {"tranche_id": "B", "source_fact_id": "fact_B", "arrival_sim_day": 189, "amount_krw": 40, "currency": "KRW"}
+  ],
+  "proposal_requests": [
+    {"proposal_id": "P1", "operator_label": "synthetic_operator", "action": "REVIEW_ELIGIBLE_HELD_CASH", "tranche_ids": ["A"]}
+  ]
+}
+```
+
+All object shapes are closed. Identifiers are case-sensitive
+`[A-Za-z0-9_-]{1,64}`; currency is exactly KRW. Monetary fields are nonnegative
+integers, arrivals strictly positive, and booleans are never integers. The
+obligations list is nonempty and each row reconciles face against distributed,
+cancelled and outstanding amounts. The unchanged `capital.shadow.uc_partition`
+also checks confirmed/distributed/undistributed reconciliation. Admission requires
+reclassification, zero outstanding obligations/refunds/PG adjustments, confirmed
+cash no greater than total faces, only UC3 cash, and unique arrivals summing to
+that cash. Positive PG adjustments and overpayment are refused; no predecessor
+classification is broadened. The replay's representation ceiling is
+9,007,199,254,740,991; every input to the unchanged partition must also fit its
+1,000,000,000,000 domain. Exceeding either bound is `SHADOW_INCONSISTENT`, with
+no calculated amounts or proposals.
+
+Policy loads through `capital.resources.read_note`, with exclusive overrides
+and raw-byte SHA256/source plus canonical-block SHA256 provenance. The six
+ADOPTED UC3 entries, settlement `residual_and_late_cash`, and five shadow
+entries (`shadow_math_stance`, `shadow_module_ownership`,
+`shadow_label_vocabulary`, `rounding_and_tiebreak_rules`,
+`revshare_claim_purchase_deferral`) must be usable and supported. The hold
+duration comes from settlement `suspense_period_days` and must agree with
+UC3 `hold_days`; the admission limits come from `replay_capacity_bounds`.
+Unavailable, malformed, non-adopted or contradictory entries yield
+`SHADOW_NOT_BOUND` without amounts or proposals. The UC3 note implements only
+temporal projection; existing shadow deferral vectors remain unchanged.
+
+Each arrival owns its immutable anchor. Eligibility is inclusive at arrival
+plus the loaded duration. Exact duplicate arrivals collapse; contradictory
+tranche/source identities reject the whole snapshot, with lexical diagnostics.
+Arrivals sort by day then tranche; obligations sort by their four monetary
+fields. Each replay preserves one scenario and claim, nondecreasing days and
+all accepted cash facts. A removed or corrected arrival rejects the step and
+stops the replay. Earlier historical comparisons or corrections use a separate
+disposable evaluation. Late delivery retains the original synthetic arrival day.
+
+Every successful event trace includes tranche/source identities, reason,
+`shadow_amount_krw`, `shadow_held_krw`, `eligible_sim_day`, temporal state and
+proposal references. On day 190 in the example, A is eligible and B remains
+ineligible until day 369; all 140 synthetic KRW remain held. An explicit
+`CONTINUE_HOLD` or `REVIEW_ELIGIBLE_HELD_CASH` request selects nonempty, distinct,
+known whole tranches. Review requires every selection to be eligible; continued
+hold never resets anchors. Exact repeated requests collapse, conflicting
+proposal IDs reject the snapshot, and proposals sort by ID with sorted
+selections. Proposal fields include selected full amounts, eligibility days,
+policy references, as-of day and the full snapshot SHA256, `PROPOSED_ONLY`,
+`SIMULATED`, and `executionAuthorized=false`. The digest covers normalized
+classification, identity, arrivals, day and actual policy provenance; it excludes
+requests. Any changed fact/day/policy produces a different applicability digest.
+There is no approval or proposal-submission endpoint.
+
+Conservation reports unique input = held + executed disposition (always zero),
+and held = eligible held + ineligible held. Proposals are independent alternatives;
+their individual `shadow_proposed_disposition_krw` amounts are never summed as
+payments or reservations and never reduce holds. Successful and refused results
+retain the closed SHADOW status vocabulary, `SHADOW_NOT_APPLIED`, provisional
+SIMULATED disclosure and all nine false shadow authority flags, including
+`funds_executed=false` and `workspace_mutated=false`.
+
+This is a disposable in-memory evaluator: no wall clock, timer, automatic
+proposal/disposition, workspace/FSM command, persistent overlay, external-fact
+ingestion, D+1 batch, provider return, participation accounting or cash release.
+Operator labels are synthetic attribution, not authentication. Legal/tax terms
+remain working assumptions pending professional review; no upstream binding or
+production authority is claimed.
 
 ### loss-allowance-postings
 
@@ -1211,3 +1688,26 @@ through Protocol.
 **POINT_F4 pool simulator — NOT an accounting ledger**. The upstream workbench
 sits outside settlement and credit calculations. This seam has no ledger
 aggregation or accounting export.
+
+## Offline funding gap report
+
+Run `python3 scripts/funding_gap.py --workspace DIR --schedule FILE`. The CLI reads `DIR/workspace.json` once, audits those bytes, restores the same capture offline, and calculates from detached inputs and its complete portfolio snapshot. It emits sorted, compact JSON followed by a newline. `workspace_id` is `sha256:` plus the lowercase SHA-256 of the exact envelope bytes, including any trailing newline. `snapshot_digest` is the portfolio snapshot's digest over its format, cut, assumptions, completeness, terms rollup, risk, covenants and forecast. Pin both independently in the schedule. The report includes the schedule file hash, snapshot cut digests, and provisional policy versions, entry statuses and note hashes.
+
+| Schedule field | Contract |
+| --- | --- |
+| `scenario_id`, `workspace_id`, `snapshot_digest`, `beneficiary_id` | Required. The only beneficiary in V1 is `demo-org-alpha`. |
+| `advance_ids` | 1–32 unique existing drawn advances. Duplicate references count against the raw event cap and produce only one principal and one contract-interest candidate each after deduplication. |
+| `sources` | Required, with 0–64 unique entitlements after resolution. Each entry requires `reference` with `kind` (`FIXTURE`, `CLAIM`, or `ADVANCE`) and `id`, `basis` (`PROSPECTIVE_PRE_SETOFF_ALLOCATION`), `budget_krw`, `delay_days`, and `releases`. |
+| `releases` | Each has `release_id`, `base_available_sim_day`, and `amount_krw`. The effective day is base day plus delay and must be strictly after the cut. All aliases of an entitlement must agree on budget, basis, and delay. Identical release IDs and values on that entitlement count once. When an entitlement has multiple positive releases after deduplication, each needs `release_offset_krw`, the zero-based start of its half-open span within `budget_krw`. Missing or overlapping portions make the source `NOT_BOUND` and the report `UNEVALUATED`, including beyond the horizon. Conflicting IDs or spans that exceed the budget are `INVALID_INPUT`. The unscheduled balance stays out of daily cash. |
+| `opening_cash` | Optional and zero by default. Supply `origin: EXPLICIT_SYNTHETIC_ASSUMPTION`, `as_of_sim_day`, `total_krw`, and `lots`. Each lot has `lot_id`, `kind`, and `amount_krw`. The individual amount ceiling applies to each lot. `total_krw` is the exact sum of the lots and may exceed that ceiling. Use at most one `INDEPENDENT_SYNTHETIC_ENDOWMENT` without claim ancestry. For a `SETTLEMENT_RECEIPT`, provide a source-style `reference` and `received_offset_krw`. The zero-based half-open span starting there must lie inside the payee line's recorded distribution at the cut. The lot is an explicit synthetic receipt assumption. Spans must be disjoint after alias resolution and only as-yet undistributed entitlement can fund future releases. |
+| `horizon_days` | Optional, default 30, allowed 1–365. The inclusive daily range runs from cut + 1 through cut + horizon. |
+
+The schedule must be a local regular file of at most 1 MiB before decoding. The CLI rejects unknown keys, duplicate JSON keys, non-integer amounts or days, and non-finite constants. Identifiers use 1–128 ASCII characters, starting with a letter or digit, with letters, digits, periods, underscores, hyphens, and colons thereafter. Individual amounts are 0–1,000,000,000,000 KRW and logical days, including effective dates, are 0–2,147,483,647. The raw event limit is 1,024 rows, counting every submitted release and two candidates per submitted draw reference before deduplication or horizon filtering.
+
+Each source key uses workspace, beneficiary, claim, the claim-local payee label, and KRW. Release conflicts and budget overruns for the same submitted reference are `INVALID_INPUT` even if that reference cannot be resolved. A clean, conserved settlement can supply a prospective allocation against the adopted payee order. Refund or dispute exposure, held residual cash, prior source use, restricted slices, unidentified entitlements, proceeds supplied after set-off, or an unisolated unselected advance commitment keep the relevant row `NOT_BOUND`. The allocation evidence is `SHADOW_NOT_APPLIED`.
+
+The outstanding principal and maturity agree with the composed forecast. For selected advances and unselected draws whose claim proceeds would fund the report, the report verifies accrual through the cut or full principal repayment, whichever is earlier. It checks each span with the shared accrual preview and the F04 principal in force. It checks each recorded payment with the shared allocator in journal order using the F04 principal, verified interest due, and held cash before the payment. Missing accrual or a mismatched split leaves the affected source or obligation `NOT_BOUND`. An F04 repayment without a linked overlay posting reduces principal on the logical day in force at its journal position, regardless of the operation ID format. Interest is credited only from verified overlay allocations. An advisory close preserves unpaid interest, so the source remains committed until verified repayment clears the balance. The report uses the verified position and existing whole-KRW preview to determine contractual interest due at maturity. Overdue or cut-day unpaid dues, default, recovery, write-off, acceleration, held unapplied repayment cash, and unavailable required evidence also keep the report unevaluated.
+
+The report records `opening_cash_origin` as `DEFAULT_ZERO` or `EXPLICIT_SYNTHETIC_ASSUMPTION`. For each day, unique releases arrive before aggregating new obligations. `covered_krw` is the lesser of available resources and opening shortage plus new dues. The signed net retains the backlog, so a later release can reduce terminal shortage while the first shortage date and peak remain visible. `outside_horizon` reports unique releases and positive obligations after the horizon by count, amount and earliest logical day. This analysis is scoped to the selected advances and scenario assumptions. Labels are `SIMULATED`, `READ_ONLY_FIXTURE`, and `HYPOTHETICAL_FUNDING_GAP`, with `provisional: true`, `non_posting: true`, `funds_executed: false` and `production: NOT_AUTHORIZED`.
+
+Exit 0 means `EVALUATED_HYPOTHETICAL`, including scenarios with shortages. Exit 1 returns `INVALID_INPUT` or `UNEVALUATED` with null daily rows, shortage metrics and outside-horizon totals. Exit 2 indicates CLI usage errors. The pinned inputs and expected reports are in [funding_gap vectors](../tests/vectors/funding_gap/).
