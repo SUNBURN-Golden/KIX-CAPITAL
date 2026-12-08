@@ -6431,6 +6431,86 @@ closure, every capacity bound, classification/source-substitution atomic
 rejects, number-free `SHADOW_NOT_BOUND` on missing or runtime-mutated notes.
 The single `python3 scripts/acceptance.py` ladder was not rerun as one command;
 its stage-equivalent checks above each passed.
+## recovery-posting-desk builder verification (2026-11-04)
+
+Implemented the focused DEFAULTED-case recovery panel using existing overlay reads
+and organizer `post_recovery` / `post_writeoff` commands. Display and posting use
+server amounts, source/quote references, allocations, eligibility and residuals;
+there is no new financial arithmetic or policy. Synthetic approver checkboxes
+start unselected and explicitly state SIMULATED controls, identity/authentication
+NOT_BOUND, not authenticated second-person approval. Auditor access is read-only;
+observer access sends no protected requests, including pending receipt lookup.
+UNKNOWN retains the original full command and blocks writes across reload until
+a matching overlay receipt is explicitly read. Absent, invalid, mismatched and
+old-instance receipts preserve UNKNOWN without resubmission.
+
+Files changed: `capital/static/{app.js,index.html,style.css}`,
+`tests/test_operator_desk.py`, `tests/browser/recovery-posting-desk.spec.cjs`,
+`tests/browser/support/recovery_server.py`, `README.md`,
+`docs/{CAPITAL_REQUIREMENTS_KO.md,INTEGRATION.md,VALIDATION.md}`.
+The test-only stdlib harness adds no routes and seeds disposable SIMULATED books
+with existing service methods, `PinnedFsmProducer` and `ScenarioReplaySource`.
+The design plan was checked against the existing read model and distinct POST
+receipt envelope / lookup receipt core before implementation. No production
+Python, contract, financial decision, new vector, vendor, legacy export, golden,
+CI or `.aiops/` changes were needed.
+
+Actual commands and results (local automation, not human product acceptance):
+
+| Command | Result |
+|---|---|
+| `npm ci` | Exit 0; three packages installed, zero reported vulnerabilities; lockfile unchanged. |
+| `python3 -m unittest discover -s tests -p test_operator_desk.py -v` | Initial run: five passed, one static arithmetic-token guard failed because a UI string contained a spaced slash. Replaced the separator with a middle dot, preserving the guard. Subsequent run: eight passed, exit 0, including the two added safety checks. |
+| `python3 -m unittest discover -s tests -p test_recovery.py -v` | Exit 0; 29 passed, 1.668 s. |
+| `npm run test:browser -- tests/browser/recovery-posting-desk.spec.cjs` | Exit 1 before tests: port 8765 already occupied in the shared host namespace. No existing process was stopped. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser -- tests/browser/recovery-posting-desk.spec.cjs'` | First isolated run: 17 passed, two test-setup failures. Fixed historical unanchored seeding to default before overlay activation, and dispatched the storage event for a simulated other-tab pending record. Expanded receipt/draft coverage: 22 passed in 30.9 s. After strengthening malformed ledger validation: 22 passed in 1.1 min, exit 0. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; **1,304 passed** in 491.537 s, including auth, documentation, recovery, legacy byte/golden and package regression checks. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; **98 passed** in 3.2 min, including all 22 new recovery browser tests. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, nine stages. No new vector registry entries needed. |
+| `python3 scripts/auth_matrix.py --check` | Exit 0; authorization matrix unchanged. |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared references only, pending anchors remain unimplemented. |
+| `python3 scripts/seed_demo.py` | Exit 0; unchanged SIMULATED state digest `a8609033d8b905c49dd6e5c26b5221a5ad2e5bb67596ef629815c8a230b7ef45`, content digest `2f71dab1a6b7ec3640f2c7c133b0b3acbe95036f8094f9f070bea3b37b651dca`. |
+| `python3 scripts/seed_overlay_recovery.py` | Exit 0; unchanged SIMULATED_DISPOSABLE_BOOK golden, 18 overlay entries. |
+
+Browser coverage compares displayed facts and quotes directly with real loopback
+service JSON and checks exact command shapes, unchanged F04 journal/digest,
+recovery before write-off, explicit eligible write-off, late recovery, server
+`RECOVERY_QUOTE_STALE`, `TWO_PERSON_REQUIRED`, `NOT_BOUND`,
+`WRITEOFF_NOT_ELIGIBLE`, `WRITEOFF_SETOFF_AVAILABLE` and
+`RECOVERY_WATERFALL_ORDER` refusals, both operations' response loss before/after
+application, pending identity across reload, absent and mismatched receipts,
+role boundaries, missing/malformed/unanchored data, empty sources, draft reset,
+keyboard order and 375px/1280px widths. These are simulated service results;
+no real recovery, approval authentication or bank activity was performed.
+
+Deviations: browser commands use an isolated loopback network namespace because
+the repository's standard test port is occupied externally. The unchanged
+Playwright configuration and assertions run against installed Chromium. The
+harness also has historical/unavailable/no-source/policy-race modes so refusal
+and fail-closed paths can be tested without adding any HTTP route. No product
+scope or policy deviation, consequential decision, commit, push, PR, issue or
+external comment was made.
+
+Per-command logs are under ignored `build/recovery-posting-desk/`.
+
+Final full-suite screenshots: `test-results/recovery-posting-desk/lifecycle-375.png`
+and `test-results/recovery-posting-desk/lifecycle-1280.png` (SIMULATED, full page).
+The 375px screenshot was visually inspected, and both widths pass the browser
+horizontal-overflow and keyboard assertions. Playwright 1.58.2 uses installed
+Chromium headless-shell build 1208. Toolchain: Python 3.13.5, Node v24.22.1,
+npm 11.21.1. Verification used this uncommitted worktree based on HEAD
+`8ab3d954bd732aa80351d580d703500ebf50dcc5`.
+
+Inline Python preservation checks read `capital/vendor/manifest.json`, assert
+all five declared SHA256 values, and assert an empty `git diff HEAD` for
+`capital/vendor`, `capital/export.py`, `.aiops`, `tests/golden`,
+`tests/historical`, `docs/decisions` and `.github`: passed.
+`git diff --check`: exit 0. The final `python3 scripts/docs_surface.py --check`
+after this record is updated also exits 0 (36 routes, 273 artifacts, nine stages).
+All test-started servers were stopped; no long job is left running.
 ## interest-accrual-trace (2026-11-02)
 
 Implemented `GET /api/cases/{advance_id}/interest-trace?instance_id=` as a detached
@@ -7833,6 +7913,34 @@ was weakened. The only initial verification issue was the focused-test invocatio
 recorded above; the documented discovery command and both complete discovery runs
 pass without changing the test.
 
+## Recovery posting desk — conflict-fix round 1 (2026-11-09)
+
+Combined the documentation from reviewed recovery desk HEAD `533396f` and
+incoming main `5405d9e` in `docs/INTEGRATION.md` and this validation history.
+Every original line from both parents is retained. The reviewed recovery UI,
+static checks and 22 recovery browser tests remain byte-identical to HEAD;
+main's incoming implementations and tests remain intact. No runtime or test
+correction was required after combining the documentation.
+
+These are local SIMULATED verification results, not real recoveries or
+authenticated approvals. Logs are under ignored
+`build/recovery-posting-desk-merge-round1/` (`unit.log`, `browser.log`).
+
+| Command / verification | Measured result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1,418 tests passed in 523.090s, including authorization, docs, recovery and legacy byte/golden checks. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven tests passed. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; 98 passed in 3.2m with installed Chromium headless shell, unchanged config/assertions and isolated loopback networking; includes all 22 recovery desk tests. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 276 artifacts, nine stages. |
+| `scripts/{auth_matrix,decision_bindings,event_stress_vectors,observation_triage_vectors,pack_vectors,manifest_vectors,closeout_digest,finance_vectors}.py --check` (each with `python3`) | All exit 0; combined authorization, decision inventory, synthetic vectors and existing generated artifacts agree. |
+| Inline preservation checks against HEAD and MERGE_HEAD | Every original line in both conflicted docs survives; five vendor SHA256 locks, manifest, legacy export, historical root decision, `.aiops/` and CI preserved against both parents. Recovery feature files match HEAD; incoming implementation/test files match MERGE_HEAD. |
+| `git ls-files -u`; tracked-file conflict-marker scan; `git diff --check`; `git diff --cached --check` | No unmerged entries or conflict markers; whitespace checks pass. |
+
+Both resolved documents are staged. The merge remains uncommitted for the
+supervisor. No external post, real provider call, financial execution, credential,
+deployment, Protocol/Commerce modification or consequential product decision
+was needed. No CI or test assertion was weakened.
 ## sql-projection-crosscheck — supervised conflict-fix round 3 (2026-11-10)
 
 Resolved the supervisor-started merge of incoming main
@@ -9484,6 +9592,39 @@ Local evidence and logs are under `build/finance-property-fuzz-merge-round2/`.
 The packaged simulation SHA256 is
 `f686212a36563b9f4a43d736c3084076e150d1f3ca86a1ad0037d3d5e1d57d92`.
 
+## Offline settlement-delay funding gaps
+
+`scripts/funding_gap.py` audited the pinned workspace bytes and reproduced the canonical reports on repeated runs. The day-60 arena obligation was 10,115 KRW, comprising 10,000 KRW outstanding principal and 115 KRW whole contractual interest. Hall's prospective allocation from 1,164,000,000 KRW of undistributed cash was 1,140,000,000 KRW to the organizer and 24,000,000 KRW to the platform. The report labeled the allocation `SHADOW_NOT_APPLIED` and used only the scheduled organizer releases as daily inflows.
+
+| Pinned scenario | Exit | Peak shortage (KRW) | Terminal shortage (KRW) |
+| --- | --- | --- | --- |
+| Timely | 0 | 0 | 0 |
+| Two-day delay | 0 | 10,115 | 0 |
+| One won short | 0 | 1 | 1 |
+| Proceeds supplied after set-off | 1 | null | null |
+| Unselected advance committed against Hall | 1 | null | null |
+
+The day-zero vector uses a binding-only overlay section at the cut. The standard clock command was used for later-cut lifecycle tests. Current immutable workspace fixtures have zero recorded distributions. A detached fixture test supplied synthetic recorded distribution to exercise disjoint opening receipt portions, alias overlap rejection, and exclusion of the entire distributed amount from future entitlement. An independent opening endowment uses one itemized synthetic lot. Multiple unrelated endowment IDs cannot establish disjointness in this format.
+
+| Command | Observed result |
+| --- | --- |
+| `python3 scripts/funding_gap_vectors.py --write` | Initial fixture generation failed F04 operation-ID validation. Normalized the synthetic IDs and regenerated all 12 pins. |
+| `python3 -m unittest tests.test_funding_gap -v` | Initial runs caught an incorrect fractional-interest test expectation and incomplete slice and margin-call fixtures. After correction, 18 passed, covering alias deduplication, source and cash conservation, carried fractional interest after partial repayment, advisory close, both capture pins, audit failures and bounded inputs. |
+| `python3 scripts/funding_gap_vectors.py --check` | 12 files match. The drift test also exercises missing, edited and unexpected files. |
+| `python3 scripts/forecast_vectors.py --check` | Existing 6,456-byte vector matches. |
+| `python3 scripts/decision_bindings.py --check` | Passed. |
+| `python3 scripts/docs_surface.py --check` | 38 routes, 289 artifacts and 9 stages. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed. |
+| Initial `python3 -m unittest discover -s tests -v` | 1,699 run, with failures in the existing route-metrics timing check and the fold-fuzz file comparison. The latter identified a cache file written by a concurrent run. The individual route-metrics test passed immediately when rerun. |
+| Initial `unshare -Urn sh -c 'ip link set lo up && exec python3 scripts/acceptance.py'` | Eight stages passed. The unit stage encountered the same cache-file write. The optional upstream read-model check was skipped under the ladder's default invocation. |
+| Isolated `python3 scripts/acceptance.py` rerun with `PYTHONDONTWRITEBYTECODE=1` | The unit and browser subprocesses hit the ladder's 900-second and 600-second timeouts. The other seven stages passed. The standalone browser run had already passed all 113 tests. Four test servers left by the timed-out browser run were stopped. |
+| `unshare -Urn sh -c 'ip link set lo up && exec env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v'` | 1,699 passed in 1,035.825 seconds. The direct run had no acceptance-ladder deadline, and both previously failing checks passed. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Passed. |
+| `unshare -Urn sh -c 'ip link set lo up && exec npm run test:browser'` | 113 passed on Chromium. The private loopback kept the checked-in ports available without interfering with another service on port 8765. |
+| Two `python3 scripts/build_release.py --out …` invocations, `cmp`, and `python3 scripts/smoke_release.py …` | Byte-identical zipapps and 11 smoke checks passed. |
+| `npm ci --offline --no-audit --no-fund` | Offline cache lacked Playwright Core 1.58.2. The browser checks used the identical installed Playwright 1.58.2 dependency from a neighboring local worktree and the preinstalled Chromium. |
+
+The test suite checked unchanged portfolio forecast responses and workspace bytes. All 69 SHA-256 entries in the existing vendor manifest matched their files. The reports are `SIMULATED` and `READ_ONLY_FIXTURE`, with `funds_executed: false` and `production: NOT_AUTHORIZED`.
 ## Repayment and recovery journeys conflict fix round 2 (2026-11-28 KST)
 
 The pending merge combines `f33f478` with incoming main `7a2a546`. The

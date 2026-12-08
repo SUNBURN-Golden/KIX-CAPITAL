@@ -883,6 +883,51 @@ disposable settlement book or authenticated recovery cash. `funds_executed`,
 `integrated` and `qualification_claimed` remain false. COA payment postings and
 allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
 
+### Recovery posting desk (SIMULATED)
+
+`#desk-recovery` consumes the existing `/api/overlay` recovery block for the
+selected DEFAULTED case, including disposable books that cannot produce a
+portfolio snapshot. The overlay must match the current F04 state and any
+validated portfolio cut. It displays server source references, quote references,
+available and quoted amounts, waterfall steps, default and write-off eligibility
+days, loss and residual claim values, and recorded allocations / waterfall traces.
+`writeoff_sim_day` is the eligibility day; completed write-offs are identified by
+recorded WRITEOFF entries. Before a trace exists only server quote steps are
+shown. Null values stay unavailable. A case marked `DEFAULT_DAY_UNKNOWN` must
+have an empty quote list. Missing, malformed, stale-cut or NOT_BOUND recovery
+data clears drafts and disables posting. Reserve accounting remains
+`NOT_BOUND`, `reserve_step_version: UNBUILT_V1`.
+
+The organizer sends existing `post_recovery` and `post_writeoff` command shapes
+through `/api/overlay/commands`; no route or permission changes. Recovery copies
+`source_ref` and `quote_ref` unchanged; write-off has no quote field. Both carry
+explicit `approvals`, including `[]`. The initially unselected `sim-approver-a`
+and `sim-approver-b` checkboxes are SIMULATED controls, identity/authentication
+NOT_BOUND, not authenticated second-person approval. A set-off decline reason
+is sent only when explicitly entered. The browser checks integer/label syntax;
+allocation, limits, waterfall order, approval thresholds and policy refusals
+remain server-owned. There is no repayment entry, acceleration control, automatic
+posting, policy change, real collection, reserve or COA posting in this panel.
+
+Drafts are scoped to instance, case, overlay digest and quote identity. Posting
+persists the entire original command under the existing writer lock before one
+POST. Lost or invalid responses preserve UNKNOWN and block all writes across
+reload. The existing result button looks up `/api/overlay?operation_id=...` and
+validates its smaller receipt core independently of the POST envelope, including
+operation, advance, logical day, entry kind and normalized command (approvals,
+source, quote, decline reason). Once a matching receipt clears the pending
+operation, the confirmed posting stays visible even if the follow-up state
+refresh fails. Refresh alone cannot clear pending operations. Absent, malformed,
+mismatched and old-instance receipts remain UNKNOWN without automatic
+resubmission. Existing explicit restart acknowledgement remains available.
+Auditor access is read-only; observer access, including a pending reload and
+result lookup, sends no protected requests.
+
+`tests/browser/support/recovery_server.py` uses stdlib `make_server`,
+`PinnedFsmProducer` and `ScenarioReplaySource` to seed isolated disposable
+SIMULATED books without adding routes. Browser coverage and actual builder
+commands/results are recorded in [VALIDATION.md](VALIDATION.md).
+
 ### Bounded facts collector CLI
 
 `scripts/collect_facts.py` is a Python-stdlib GET client for an already-running
@@ -1645,3 +1690,26 @@ through Protocol.
 **POINT_F4 pool simulator — NOT an accounting ledger**. The upstream workbench
 sits outside settlement and credit calculations. This seam has no ledger
 aggregation or accounting export.
+
+## Offline funding gap report
+
+Run `python3 scripts/funding_gap.py --workspace DIR --schedule FILE`. The CLI reads `DIR/workspace.json` once, audits those bytes, restores the same capture offline, and calculates from detached inputs and its complete portfolio snapshot. It emits sorted, compact JSON followed by a newline. `workspace_id` is `sha256:` plus the lowercase SHA-256 of the exact envelope bytes, including any trailing newline. `snapshot_digest` is the portfolio snapshot's digest over its format, cut, assumptions, completeness, terms rollup, risk, covenants and forecast. Pin both independently in the schedule. The report includes the schedule file hash, snapshot cut digests, and provisional policy versions, entry statuses and note hashes.
+
+| Schedule field | Contract |
+| --- | --- |
+| `scenario_id`, `workspace_id`, `snapshot_digest`, `beneficiary_id` | Required. The only beneficiary in V1 is `demo-org-alpha`. |
+| `advance_ids` | 1–32 unique existing drawn advances. Duplicate references count against the raw event cap and produce only one principal and one contract-interest candidate each after deduplication. |
+| `sources` | Required, with 0–64 unique entitlements after resolution. Each entry requires `reference` with `kind` (`FIXTURE`, `CLAIM`, or `ADVANCE`) and `id`, `basis` (`PROSPECTIVE_PRE_SETOFF_ALLOCATION`), `budget_krw`, `delay_days`, and `releases`. |
+| `releases` | Each has `release_id`, `base_available_sim_day`, and `amount_krw`. The effective day is base day plus delay and must be strictly after the cut. All aliases of an entitlement must agree on budget, basis, and delay. Identical release IDs and values on that entitlement count once. When an entitlement has multiple positive releases after deduplication, each needs `release_offset_krw`, the zero-based start of its half-open span within `budget_krw`. Missing or overlapping portions make the source `NOT_BOUND` and the report `UNEVALUATED`, including beyond the horizon. Conflicting IDs or spans that exceed the budget are `INVALID_INPUT`. The unscheduled balance stays out of daily cash. |
+| `opening_cash` | Optional and zero by default. Supply `origin: EXPLICIT_SYNTHETIC_ASSUMPTION`, `as_of_sim_day`, `total_krw`, and `lots`. Each lot has `lot_id`, `kind`, and `amount_krw`. The individual amount ceiling applies to each lot. `total_krw` is the exact sum of the lots and may exceed that ceiling. Use at most one `INDEPENDENT_SYNTHETIC_ENDOWMENT` without claim ancestry. For a `SETTLEMENT_RECEIPT`, provide a source-style `reference` and `received_offset_krw`. The zero-based half-open span starting there must lie inside the payee line's recorded distribution at the cut. The lot is an explicit synthetic receipt assumption. Spans must be disjoint after alias resolution and only as-yet undistributed entitlement can fund future releases. |
+| `horizon_days` | Optional, default 30, allowed 1–365. The inclusive daily range runs from cut + 1 through cut + horizon. |
+
+The schedule must be a local regular file of at most 1 MiB before decoding. The CLI rejects unknown keys, duplicate JSON keys, non-integer amounts or days, and non-finite constants. Identifiers use 1–128 ASCII characters, starting with a letter or digit, with letters, digits, periods, underscores, hyphens, and colons thereafter. Individual amounts are 0–1,000,000,000,000 KRW and logical days, including effective dates, are 0–2,147,483,647. The raw event limit is 1,024 rows, counting every submitted release and two candidates per submitted draw reference before deduplication or horizon filtering.
+
+Each source key uses workspace, beneficiary, claim, the claim-local payee label, and KRW. Release conflicts and budget overruns for the same submitted reference are `INVALID_INPUT` even if that reference cannot be resolved. A clean, conserved settlement can supply a prospective allocation against the adopted payee order. Refund or dispute exposure, held residual cash, prior source use, restricted slices, unidentified entitlements, proceeds supplied after set-off, or an unisolated unselected advance commitment keep the relevant row `NOT_BOUND`. The allocation evidence is `SHADOW_NOT_APPLIED`.
+
+The outstanding principal and maturity agree with the composed forecast. For selected advances and unselected draws whose claim proceeds would fund the report, the report verifies accrual through the cut or full principal repayment, whichever is earlier. It checks each span with the shared accrual preview and the F04 principal in force. It checks each recorded payment with the shared allocator in journal order using the F04 principal, verified interest due, and held cash before the payment. Missing accrual or a mismatched split leaves the affected source or obligation `NOT_BOUND`. An F04 repayment without a linked overlay posting reduces principal on the logical day in force at its journal position, regardless of the operation ID format. Interest is credited only from verified overlay allocations. An advisory close preserves unpaid interest, so the source remains committed until verified repayment clears the balance. The report uses the verified position and existing whole-KRW preview to determine contractual interest due at maturity. Overdue or cut-day unpaid dues, default, recovery, write-off, acceleration, held unapplied repayment cash, and unavailable required evidence also keep the report unevaluated.
+
+The report records `opening_cash_origin` as `DEFAULT_ZERO` or `EXPLICIT_SYNTHETIC_ASSUMPTION`. For each day, unique releases arrive before aggregating new obligations. `covered_krw` is the lesser of available resources and opening shortage plus new dues. The signed net retains the backlog, so a later release can reduce terminal shortage while the first shortage date and peak remain visible. `outside_horizon` reports unique releases and positive obligations after the horizon by count, amount and earliest logical day. This analysis is scoped to the selected advances and scenario assumptions. Labels are `SIMULATED`, `READ_ONLY_FIXTURE`, and `HYPOTHETICAL_FUNDING_GAP`, with `provisional: true`, `non_posting: true`, `funds_executed: false` and `production: NOT_AUTHORIZED`.
+
+Exit 0 means `EVALUATED_HYPOTHETICAL`, including scenarios with shortages. Exit 1 returns `INVALID_INPUT` or `UNEVALUATED` with null daily rows, shortage metrics and outside-horizon totals. Exit 2 indicates CLI usage errors. The pinned inputs and expected reports are in [funding_gap vectors](../tests/vectors/funding_gap/).
