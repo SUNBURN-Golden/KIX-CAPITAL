@@ -366,6 +366,27 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
+    def test_rehashed_unlinked_nested_credit_funds_executed_flag_fails_after_audit_passes(self):
+        baseline = scene('lifecycle')
+        for value in (True, 0, None, 'false'):
+            with self.subTest(value=value):
+                document = copy.deepcopy(baseline)
+                receipt = document['payload']['receipts']['demo-reconcile']['receipt']
+                self.assertIs(receipt['funds_executed'], False)
+                self.assertIs(receipt['result']['funds_executed'], False)
+                receipt['result']['credit']['funds_executed'] = value
+                raw = rehash(document)
+                self.assertTrue(audit.audit_workspace_bytes(raw, workspace='test')['ok'])
+                result = trace_workspace_bytes(raw)
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
+                self.assertEqual(result['detail'], {
+                    'operation_id': 'demo-reconcile', 'journal_index': None,
+                    'pointer': '/demo-reconcile/receipt/result/credit/funds_executed',
+                })
+                self.assertIsNone(result['statement'])
+                self.assertIsNone(result['provenance'])
+
     def test_missing_optional_details_not_fabricated_unknown_extensions_unvalidated(self):
         document = scene('optional-detail')
         draw_result = document['payload']['receipts']['sim-a-draw']['receipt']['result']

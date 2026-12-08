@@ -151,6 +151,12 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
         result = receipt.get('result')
         if type(result) is dict and result.get('funds_executed', False) is not False:
             mismatch(key, None, _path(key, 'receipt', 'result', 'funds_executed'))
+        # The F04 credit view carries its own no-real-effect flag. The audit
+        # classifies reconcile receipts by applied/matched alone, so enforce the
+        # nested flag here when present instead of emitting it in a success.
+        credit = result.get('credit') if type(result) is dict else None
+        if type(credit) is dict and credit.get('funds_executed', False) is not False:
+            mismatch(key, None, _path(key, 'receipt', 'result', 'credit', 'funds_executed'))
         checks.append({'operation_id': key, 'journal_index': None, 'prefix_length': None,
                        'status': 'NOT_BOUND', 'reason': 'NO_JOURNAL_ENTRY',
                        'case_association': 'NOT_BOUND', 'contributes_amounts': False,
