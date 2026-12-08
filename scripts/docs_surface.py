@@ -65,7 +65,8 @@ _STAGE_ANCHOR = 'stage id'
 # names and is stripped before the search.
 ROUTE_NEEDLES = {
     ('POST', '/api/agent/query_case'): ('`POST /api/agent/query_case`:',),
-    ('GET', '/api/cases/'): ('`GET /api/cases/{advance_id}/dossier',),
+    ('GET', '/api/cases/'): ('`GET /api/cases/{advance_id}/dossier',
+                           '`GET /api/cases/{advance_id}/interest-trace'),
     ('GET', '/api/state'): ('- `GET /api/state`:',),
     ('GET', '/api/permissions'): ('- `GET /api/permissions`:',),
     ('GET', '/api/scenarios'): ('`GET /api/scenarios` and `/api/scenarios/{id}`',),
@@ -142,6 +143,8 @@ VECTOR_NEEDLES = {
         'tests/vectors/compat/', 'scripts/compat_preflight.py --check'),
     'forecast_vectors.json': (
         'tests/vectors/forecast_vectors.json', 'scripts/forecast_vectors.py --check'),
+    'funding_gap/': (
+        'tests/vectors/funding_gap/', 'scripts/funding_gap_vectors.py --check'),
     'risk_scenarios.json': (
         'tests/vectors/risk_scenarios.json', 'scripts/risk_scenario_vectors.py --check'),
     'workspace_crash.json': (
