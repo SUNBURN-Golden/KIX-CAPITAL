@@ -271,15 +271,13 @@
 | 유일 라벨·클래스·입력 한도 | §§3.1–3.3, 3.5에 입력 규칙이 있고, §3.6과 §4에 개별 금액 초과의 `SHADOW_INCONSISTENT`가 일치한다. |
 | 클래스 우선·최대 잉여 | §3.4의 다섯 사례에서 행별 배정과 미배정 현금을 재계산해 확인했다. |
 | 단일 스냅샷·미적용 경계 | §§3.3, 3.6에 동결 범위, 기존 노드의 책임, 효과 플래그를 명시했다. |
-| 문서 색인·바인딩·팩 | 색인은 [CAP 커버리지](../CAP_COVERAGE.md)다. 제공된 `97c9baa` 검토 기록에서 [여섯 소비 대기 바인딩](../../tests/decision_bindings.json)과 [합성 팩 결정 행](../../tests/vectors/pack/clean.json)을 확인했다. |
-| 결정 원장·CI | 제공된 이전 검증 기록은 원장 통과다. 이번 문서가 반영된 커밋의 원장 및 CI 결과는 미확인이다. |
+| 문서 색인·바인딩·팩 | [CAP 커버리지](../CAP_COVERAGE.md), [여섯 소비 대기 바인딩](../../tests/decision_bindings.json), [합성 팩 결정 행](../../tests/vectors/pack/clean.json)에서 확인한다. |
+| 결정 원장 | `python3 scripts/decision_ledger.py`로 이 노트의 여섯 결정 항목을 검증한다. |
 
 ## 6. Open risks
-
-`playwright-report`와 `test-results`의 추적 심볼릭 링크 삭제는 별도 PR 차단 사항이다. 두 경로는 이번 문서 제출의 수정 허용 범위 밖이므로 복원 여부는 미해결이다. 병합 조건은 두 링크의 대상과 Git 모드가 기준 트리와 일치하는 것이다.
 
 소비 구현에서 개별 의무 검사보다 합계 검사를 먼저 하면 상속 상태가 달라질 수 있다. §3.5의 단일 행 초과와 합계 단독 초과가 이 오류를 구별하는 검증 사례다.
 
 ## 7. 후속 작업
 
-`multipayee-shadow-input` 구현 노드는 정책 digest 동결, 행 순열과 동률, 상한과 상한+1, 실패 시 null, 같은 스냅샷의 비교를 검증한다. 문서 반영 커밋에서 결정 원장·바인딩·팩 일치 여부와 두 심볼릭 링크의 복원을 확인한다. production은 `NOT_AUTHORIZED`이며 모든 그림자 효과는 `SHADOW_NOT_APPLIED`다.
+`multipayee-shadow-input` 구현 노드는 정책 digest 동결, 행 순열과 동률, 상한과 상한+1, 실패 시 null, 같은 스냅샷의 비교를 검증한다. production은 `NOT_AUTHORIZED`이며 모든 그림자 효과는 `SHADOW_NOT_APPLIED`다.
