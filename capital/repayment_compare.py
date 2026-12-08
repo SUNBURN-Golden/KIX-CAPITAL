@@ -366,9 +366,16 @@ def compare_workspace(directory, specification):
             return report
         document = loads(raw)
         terms, bounds, repayments, report['policy'] = _load_policy()
-        if (terms.top not in ('BOUND', 'PARTIAL') or not terms._ready(*REQUIRED_TERMS)
-                or bounds is None or repayments is None):
-            raise ComparisonError('POLICY_INPUTS_UNUSABLE', [n for n in REQUIRED_TERMS if not terms._ready(n)])
+        # An ADOPTED interest entry can still carry an unusable allocation order.
+        # Probe the production allocator so an empty schedule (which never calls
+        # post_repayment) cannot pass readiness and report a comparison.
+        required_missing = [n for n in REQUIRED_TERMS if not terms._ready(n)]
+        allocation_unusable = not required_missing and terms.allocate(
+            0, interest_due=0, default_interest_due=0, cash=0).get('status') != 'BOUND'
+        if (terms.top not in ('BOUND', 'PARTIAL') or required_missing
+                or allocation_unusable or bounds is None or repayments is None):
+            raise ComparisonError('POLICY_INPUTS_UNUSABLE', required_missing + (
+                ['repayment_allocation_order'] if allocation_unusable else []))
         _check(report, 'policy', 'source', True)
         # Detach first; reject Python booleans/floats as well as JSON ones.
         spec = copy.deepcopy(specification)

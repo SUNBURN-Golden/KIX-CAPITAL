@@ -371,6 +371,21 @@ class RepaymentCompareTests(unittest.TestCase):
         with patch.object(rc, '_load_policy', return_value=(terms, bounds, repayments, info)):
             self.assertComparable(self.compare())
 
+    def test_unusable_allocation_order_rejects_empty_schedules_before_execution(self):
+        terms, bounds, repayments, info = copy.deepcopy(rc._load_policy())
+        # The adoption mark stays ADOPTED; only the allocation order is unusable,
+        # which the production allocator reports as NOT_BOUND.
+        terms.items['interest_rate']['value']['repayment_allocation_order'] = ['UNKNOWN']
+        self.assertEqual(
+            terms.allocate(0, interest_due=0, default_interest_due=0, cash=0)['status'], 'NOT_BOUND')
+        self.assertTrue(terms._ready(*rc.REQUIRED_TERMS))
+        with patch.object(rc, '_load_policy', return_value=(terms, bounds, repayments, info)):
+            report = self.compare(specification([], [], horizon=10))
+        self.assertRejected(report, 'POLICY_INPUTS_UNUSABLE')
+        self.assertEqual(report['branches'], [])
+        self.assertIn('repayment_allocation_order',
+                      report['comparability']['checks'][-1]['entries'])
+
     def test_incompatible_binding_and_target_tier_are_rejected(self):
         tick(self.service, 'captured', 0, 3)
         self.capture()
