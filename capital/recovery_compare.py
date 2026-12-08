@@ -415,13 +415,174 @@ def history(document, historical, advances, day):
                      for (claim, payee), commands in sorted(slice_buckets.items())], recorded
 
 
+VIEW_MONEY_FIELDS = ('gross', 'receivable_open', 'confirmed_cash', 'non_cash_accounted',
+                     'distributed_cash', 'undistributed_cash', 'recovery_due',
+                     'refund_face', 'refund_accepted', 'refund_outstanding',
+                     'pg_adjustment_outstanding')
+LINE_MONEY_FIELDS = ('face', 'distributed', 'cancelled_unpaid', 'recovery_due', 'outstanding')
+POLICY_FIELDS = {'kind', 'fee_bps', 'residual_payee', 'fee_payee'}
+SETTLEMENT_FALSE_FLAGS = ('legal_debtor_bound', 'admission_granted', 'right_cancelled',
+                          'bank_debit_observed', 'external_return_closed', 'funds_executed')
+
+
+def ident(value):
+    return type(value) is str and 0 < len(value) <= 100 and value.strip() == value
+
+
+def check_view_invariant(claim, view=None):
+    """Replay the pinned settlement view's own invariant on a read-only fixture.
+
+    The comparison view is caller-supplied, so quote nothing unless its cash is
+    internally possible: policy faces match the pinned split, confirmed cash
+    plus non-cash receipts equal the accounted statement gross, distributions
+    respect distribution_order, and every obligation and refund line agrees.
+    """
+    check(type(claim) is dict
+          and claim.get('provenance') == 'MOCK_SETTLEMENT_ONLY'
+          and claim.get('currency') == 'KRW'
+          and ident(claim.get('claim_id')) and ident(claim.get('trade_id'))
+          and ident(claim.get('debtor_role'))
+          and all(nonnegative(claim.get(name)) for name in VIEW_MONEY_FIELDS)
+          and claim['gross'] > 0
+          and type(claim.get('fixture_reclassified')) is bool
+          and claim.get('distribution_blocked') is False
+          and all(claim.get(flag) is False for flag in SETTLEMENT_FALSE_FLAGS),
+          'SOURCE_CASH_MISMATCH')
+    policy = claim.get('policy')
+    check(type(policy) is dict and set(policy) == POLICY_FIELDS
+          and policy['kind'] == 'PRIMARY_FEE_BPS'
+          and type(policy['fee_bps']) is int and 0 <= policy['fee_bps'] <= 10000
+          and label(policy['residual_payee']) and label(policy['fee_payee'])
+          and policy['residual_payee'] != policy['fee_payee'],
+          'SOURCE_CASH_MISMATCH')
+    fee = claim['gross'] * policy['fee_bps'] // 10000
+    expected_faces = {payee: amount for payee, amount in (
+        (policy['residual_payee'], claim['gross'] - fee), (policy['fee_payee'], fee)) if amount > 0}
+    lines = claim.get('obligations')
+    check(type(lines) is list
+          and all(type(line) is dict and label(line.get('payee'))
+                  and all(nonnegative(line.get(name)) for name in LINE_MONEY_FIELDS)
+                  and line['face'] > 0
+                  for line in lines), 'SOURCE_CASH_MISMATCH')
+    by_payee = {line['payee']: line for line in lines}
+    check(len(by_payee) == len(lines)
+          and {payee: line['face'] for payee, line in by_payee.items()} == expected_faces,
+          'SOURCE_CASH_MISMATCH')
+    statement_gross = claim['gross'] - claim['receivable_open']
+    distributed = sum(line['distributed'] for line in lines)
+    outstanding = sum(line['outstanding'] for line in lines)
+    check(all(line['outstanding'] == line['face'] - line['distributed'] - line['cancelled_unpaid']
+              and line['recovery_due'] <= line['distributed'] for line in lines)
+          and sum(line['face'] for line in lines) == claim['gross']
+          and claim['confirmed_cash'] + claim['non_cash_accounted'] == statement_gross
+          and 0 <= statement_gross <= claim['gross']
+          and claim['distributed_cash'] == distributed <= claim['confirmed_cash']
+          and claim['undistributed_cash'] == claim['confirmed_cash'] - distributed
+          and claim['recovery_due'] == sum(line['recovery_due'] for line in lines)
+          and 0 <= claim['refund_accepted'] <= claim['refund_face'] <= claim['gross']
+          and claim['refund_outstanding'] == claim['refund_face'] - claim['refund_accepted']
+          and claim['pg_adjustment_outstanding'] == claim['refund_accepted'],
+          'SOURCE_CASH_MISMATCH')
+    order = claim.get('distribution_order')
+    if order is None:
+        check(distributed == 0, 'SOURCE_CASH_MISMATCH')
+    else:
+        check(type(order) is list and len(order) == len(set(order))
+              and set(order) == set(by_payee), 'SOURCE_CASH_MISMATCH')
+        partial_seen = False
+        for payee in order:
+            line = by_payee[payee]
+            check(not (partial_seen and line['distributed'] > 0), 'SOURCE_CASH_MISMATCH')
+            if line['distributed'] < line['face']:
+                partial_seen = True
+    if claim['fixture_reclassified']:
+        check(claim['refund_face'] == claim['gross']
+              and claim.get('refund_bearer_policy') == 'FIXTURE_FULL_GROSS_RECLASS'
+              and ident(claim.get('refund_beneficiary'))
+              and all(line['outstanding'] == 0 and line['recovery_due'] == line['distributed']
+                      for line in lines), 'SOURCE_CASH_MISMATCH')
+    else:
+        expected_bearer = 'REQUESTER' if claim['refund_face'] > 0 else 'NONE'
+        beneficiary_ok = (ident(claim.get('refund_beneficiary'))
+                          if claim['refund_face'] > 0 else claim.get('refund_beneficiary') is None)
+        check(claim.get('refund_bearer_policy') == expected_bearer and beneficiary_ok
+              and all(line['cancelled_unpaid'] == 0 and line['recovery_due'] == 0 for line in lines)
+              and claim['confirmed_cash'] - distributed <= outstanding, 'SOURCE_CASH_MISMATCH')
+    if view is not None:
+        phase = view.get('phase')
+        check(type(view) is dict and phase in ('CAPTURED', 'COMMITTED')
+              and view.get('terminal') is False
+              and view.get('provenance') == 'MOCK_SETTLEMENT_ONLY'
+              and view.get('settlement_id') == claim['claim_id']
+              and view.get('trade_id') == claim['trade_id']
+              and view.get('debtor_role') == claim['debtor_role']
+              and view.get('currency') == 'KRW'
+              and view.get('gross') == claim['gross']
+              and view.get('policy') == claim['policy']
+              and view.get('durable') is False
+              and view.get('provider_authorization_executed') is False
+              and all(view.get(flag) is False for flag in SETTLEMENT_FALSE_FLAGS)
+              and nonnegative(view.get('accepted_entries')),
+              'SOURCE_CASH_MISMATCH')
+        if phase == 'CAPTURED':
+            check(statement_gross == 0 and order is None
+                  and view.get('commit_movement_id') is None
+                  and view['accepted_entries'] >= 3, 'SOURCE_CASH_MISMATCH')
+        else:
+            check(statement_gross > 0 and ident(view.get('commit_movement_id'))
+                  and view['accepted_entries'] >= 4, 'SOURCE_CASH_MISMATCH')
+
+
+def check_view_progression(earlier, later, earlier_view=None, later_view=None):
+    """Require later settlement state to be reachable from earlier in MockSettlement."""
+    before = {line['payee']: line for line in earlier['obligations']}
+    after = {line['payee']: line for line in later['obligations']}
+    check(later['claim_id'] == earlier['claim_id']
+          and later['trade_id'] == earlier['trade_id']
+          and later['debtor_role'] == earlier['debtor_role']
+          and later['gross'] == earlier['gross']
+          and later['policy'] == earlier['policy']
+          and set(after) == set(before)
+          and later['confirmed_cash'] >= earlier['confirmed_cash']
+          and later['non_cash_accounted'] >= earlier['non_cash_accounted']
+          and later['receivable_open'] <= earlier['receivable_open']
+          and later['distributed_cash'] >= earlier['distributed_cash']
+          and later['refund_face'] >= earlier['refund_face']
+          and later['refund_accepted'] >= earlier['refund_accepted']
+          and (earlier['refund_beneficiary'] is None
+               or later['refund_beneficiary'] == earlier['refund_beneficiary'])
+          and (earlier['distribution_order'] is None
+               or later['distribution_order'] == earlier['distribution_order'])
+          and all(after[p]['face'] == before[p]['face']
+                  and after[p]['distributed'] >= before[p]['distributed']
+                  and after[p]['cancelled_unpaid'] >= before[p]['cancelled_unpaid']
+                  and after[p]['recovery_due'] >= before[p]['recovery_due']
+                  and after[p]['outstanding'] <= before[p]['outstanding']
+                  for p in before),
+          'SOURCE_CASH_MISMATCH')
+    if later['distributed_cash'] > earlier['distributed_cash']:
+        check(later['distributed_cash'] >= earlier['confirmed_cash'], 'SOURCE_CASH_MISMATCH')
+    if earlier['fixture_reclassified']:
+        check(later['fixture_reclassified'] is True
+              and all(after[p] == before[p] for p in before), 'SOURCE_CASH_MISMATCH')
+    elif earlier['refund_face'] > 0:
+        check(later['fixture_reclassified'] is False, 'SOURCE_CASH_MISMATCH')
+    if earlier_view is not None and later_view is not None:
+        check(later_view['accepted_entries'] >= earlier_view['accepted_entries']
+              and (earlier_view['phase'] != 'COMMITTED'
+                   or (later_view['phase'] == 'COMMITTED'
+                       and later_view['commit_movement_id'] == earlier_view['commit_movement_id'])),
+              'SOURCE_CASH_MISMATCH')
+
+
 def classify_observations(service, historical, current, state):
     """Resolve every line once, including unrequested primaries and deductions."""
     by_claim = {}
     payee_map = service.setoff._value('additional_margin')['beneficiary_payee_map']
     for key, view in current.rows.items():
         claim = view['claim']
-        then = historical.rows[key]['claim']
+        then_view = historical.rows[key]
+        then = then_view['claim']
         beneficiary = current.beneficiary(key)
         check(beneficiary in payee_map and claim['gross'] == then['gross'], 'FIXTURE_VIEW_IDENTITY')
         case = {'settlement_id': key, 'beneficiary_role': beneficiary,
@@ -435,23 +596,46 @@ def classify_observations(service, historical, current, state):
                       and line['distributed'] >= before[payee]['distributed']
                       and line['recovery_due'] <= line['distributed'] <= line['face']
                       for payee, line in lines.items()), 'SOURCE_LINES_INCOMPLETE')
+        # Both fixture cuts must satisfy the pinned settlement invariant and
+        # monotonic MockSettlement progression before any quote reads them.
+        check_view_invariant(then, then_view)
+        check_view_invariant(claim, view)
+        check_view_progression(then, claim, then_view, view)
         check(sum(line['distributed'] for line in lines.values()) == facts['distributed_cash']
               and facts['distributed_cash'] + facts['undistributed_cash'] == facts['confirmed_cash']
               and sum(line['recovery_due'] for line in lines.values()) == facts['recovery_due'],
               'SOURCE_CASH_MISMATCH')
         by_claim[key] = lines
 
+    for row in service.machine.export_journal():
+        if row['op'] != 'offer':
+            continue
+        face = row['body']['face']
+        target = current.rows.get(face['claim_id'])
+        check(target is not None, 'FIXTURE_VIEWS_INCOMPLETE')
+        check_view_invariant(face)
+        check_view_progression(face, target['claim'])
+
     for entry in service.overlay_entries:
         p = entry['payload']
         if entry['kind'] == 'RECOVERY':
             src, quote = p['source_ref'], p['quote_witness']
-            check(by_claim[src['claim_id']][src['payee_label']]['distributed'] >= quote['distributed_krw'],
-                  'SOURCE_DISTRIBUTION_REGRESSION')
+            line = by_claim[src['claim_id']][src['payee_label']]
+            check(line['distributed'] >= quote['distributed_krw'], 'SOURCE_DISTRIBUTION_REGRESSION')
+            check(line['recovery_due'] >= quote['recovery_due_krw'], 'SOURCE_CASH_MISMATCH')
         if entry['kind'] in slices.KINDS:
-            for claim, observation in p['witness']['observations'].items():
+            for claim_id, observation in p['witness']['observations'].items():
+                observed_claim = current.rows[claim_id]['claim']
+                check(observed_claim['refund_face'] >= observation['refund_face_krw']
+                      and (not observation['fixture_reclassified'] or observed_claim['fixture_reclassified']),
+                      'SOURCE_CASH_MISMATCH')
                 for payee, line in observation['lines'].items():
-                    check(by_claim[claim][payee]['distributed'] >= line['distributed'],
-                          'SOURCE_DISTRIBUTION_REGRESSION')
+                    current_line = by_claim[claim_id][payee]
+                    check(current_line['distributed'] >= line['distributed'], 'SOURCE_DISTRIBUTION_REGRESSION')
+                    check(current_line['face'] == line['face']
+                          and current_line['recovery_due'] >= line['recovery_due']
+                          and current_line['outstanding'] <= line['outstanding'],
+                          'SOURCE_CASH_MISMATCH')
     for row in slices.registry(state).values():
         check(row['beneficiary_role'] == current.beneficiary(row['claim_id'])
               and by_claim[row['claim_id']][row['payee_label']]['counted'], 'HOLDER_IDENTITY_UNKNOWN')

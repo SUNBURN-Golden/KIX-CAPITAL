@@ -401,31 +401,110 @@ class RecoveryCompareTests(unittest.TestCase):
         args = [sys.executable, '-m', 'capital.recovery_compare', '--workspace', str(self.directory),
                 '--spec', str(self.directory / 'orders.json')]
         cases = (
-            ('inflated beneficiary line', 'organizer', {}, 30_000),
-            ('inflated fee line', 'platform', {}, 10_000),
-            ('overdrawn confirmed cash', 'organizer', {'distributed_cash': 160_000}, 30_000),
-            ('unreconciled recovery due', None, {'recovery_due': 20_000}, 10_000),
+            ('inflated beneficiary line', 'organizer', {}, 30_000, False),
+            ('inflated fee line', 'platform', {}, 10_000, False),
+            ('overdrawn confirmed cash', 'organizer', {'distributed_cash': 160_000}, 30_000, False),
+            # Internal line/quote totals can agree while confirmed cash plus
+            # non-cash receipts exceeds the accounted gross: impossible.
+            ('confirmed cash above accounted gross', 'organizer',
+             {'distributed_cash': 160_000, 'confirmed_cash': 160_000}, 30_000, False),
+            # Shifting non-cash receipts into confirmed cash cannot manufacture
+            # new cash after the full gross was already accounted.
+            ('reclassified non-cash in comparison', 'organizer',
+             {'distributed_cash': 160_000, 'confirmed_cash': 160_000, 'non_cash_accounted': 999_840_000},
+             30_000, False),
+            # Reopening receivable_open on historical (keeping confirmed_cash so
+            # audit passes) to fabricate cash in comparison still contradicts
+            # the audited F04 offer face's non_cash_accounted and receivable_open.
+            ('reopened receivable across both cuts', 'organizer',
+             {'distributed_cash': 160_000, 'confirmed_cash': 160_000, 'non_cash_accounted': 999_840_000},
+             30_000, True),
+            ('unreconciled recovery due', None, {'recovery_due': 20_000}, 10_000, False),
+            ('distribution order waterfall violation', None,
+             {'distribution_order': ['platform', 'organizer']}, 10_000, False),
+            ('partial distribution leaves prior cash undistributed', 'organizer',
+             {'distributed_cash': 120_000, 'undistributed_cash': 20_000}, 10_000, False),
         )
-        for name, payee, totals, second_amount in cases:
+        for name, payee, totals, second_amount, reopen_historical in cases:
             with self.subTest(name=name):
+                prior = copy.deepcopy(historical)
                 comparison = copy.deepcopy(current)
+                if reopen_historical:
+                    prior['rows'][SHARED]['claim'].update(
+                        receivable_open=20_000, non_cash_accounted=999_840_000)
                 claim = comparison['rows'][SHARED]['claim']
                 if payee is not None:
                     line = next(row for row in claim['obligations'] if row['payee'] == payee)
-                    line['distributed'] += 20_000
-                    line['outstanding'] -= 20_000
+                    delta = -20_000 if totals.get('distributed_cash') == 120_000 else 20_000
+                    line['distributed'] += delta
+                    line['outstanding'] -= delta
                 claim.update(totals)
                 # Recompute the source cut and bind the approvals to amounts
                 # the inconsistent view would otherwise let the scenario post.
                 spec = orders(comparison, day)
                 grants = [grant(ref, 'S', amount) for ref in (A, B) for amount in (80_000, second_amount)]
-                raw, context = fixture_bytes(doc, historical, comparison, day, spec, grants)
+                raw, context = fixture_bytes(doc, prior, comparison, day, spec, grants)
                 write_inputs(self.directory, raw, context, spec)
                 output = subprocess.run(args, cwd=ROOT, capture_output=True)
                 report = json.loads(output.stdout)
                 self.assertTrue(report['audit']['ok'])
                 self.assertEqual(output.returncode, 1, report['totals'])
                 self.assert_unsupported(report, 'SOURCE_CASH_MISMATCH')
+
+    def test_cli_accepts_split_statement_progression_and_rejects_erased_reclass(self):
+        # Legitimate second settlement statement against open receivable adds cash monotonically.
+        fixtures = compare.FixtureViews()
+        fixtures.rows.clear()
+        fixtures.profiles.clear()
+        fixtures.beneficiaries.clear()
+        fixtures.projection_ids = frozenset()
+        books = {claim: fixture_claim(fixtures, claim, cash, beneficiary)
+                 for claim, cash, beneficiary in ((PRIMARY_A, 1, 'demo-org-alpha'),
+                                                  (PRIMARY_B, 1, 'demo-org-alpha'),
+                                                  (FOREIGN, 40_000, 'demo-org-beta'))}
+        shared_book = SettlementMachine()
+        shared_book.initiate(SHARED, idempotency_key='init', trade_id='sim-trade-' + SHARED,
+                             gross=1_000_000_000, debtor_role='fixture-merchant',
+                             policy={'kind': 'PRIMARY_FEE_BPS', 'fee_bps': 500,
+                                     'residual_payee': 'organizer', 'fee_payee': 'platform'})
+        shared_book.authorize(SHARED, idempotency_key='authorize')
+        shared_book.capture(SHARED, idempotency_key='capture')
+        shared_book.commit(SHARED, idempotency_key='commit', movement_id='sim-move-1',
+                           gross=500_000_000, amount=100_000, fee=0, tax=0, held=499_900_000, adjustment=0)
+        fixtures._store(SHARED, 'recovery-compare-v1', 'demo-org-alpha', shared_book)
+        books[SHARED] = shared_book
+
+        service = CapitalService(producer=PinnedFsmProducer(fixtures))
+        service.instance_id = 'sim-recovery-comparison-fixture'
+        tick(service, 0, 1)
+        draw(service, A, PRIMARY_A, 80_000)
+        draw(service, B, PRIMARY_B, 80_000)
+        for ref in service.case_fixtures:
+            command(service, ref, 'default')
+        historical = fixture_data(fixtures)
+        shared_book.observe_statement(SHARED, idempotency_key='stmt-2', movement_id='sim-move-2',
+                                      gross=500_000_000, amount=40_000, fee=0, tax=0, held=499_960_000, adjustment=0)
+        cut(shared_book, fixtures, SHARED)
+        cut(books[FOREIGN], fixtures, FOREIGN)
+        current = fixture_data(fixtures)
+        document = store.envelope(service.instance_id, {'receipts': service.receipts, 'journal': service.machine.export_journal(),
+                                                        'case_fixtures': service.case_fixtures, 'state_digest': service.machine.state_digest()},
+                                  overlay.build_section(service.overlay_entries))
+        document['saved_at'] = '2026-12-04T00:00:00.000000Z'
+        spec = orders(current, 1)
+        grants = [grant(ref, 'S', amount) for ref in (A, B) for amount in (80_000, 60_000)]
+        report = self.run_fixture((document, historical, current, 1), spec, grants)
+        self.assert_complete(report)
+        self.assertEqual(report['totals'], {'a-first': 140_000, 'b-first': 140_000})
+
+        # Erasing a full-gross reclassification between historical and comparison is rejected.
+        reclass_book = copy.deepcopy(shared_book)
+        reclass_book.bind_refund(SHARED, idempotency_key='full-refund', refund_id='sim-full-refund',
+                                 amount=1_000_000_000, beneficiary_role='sim-buyer', reason='SIMULATED')
+        prior = copy.deepcopy(historical)
+        prior['rows'][SHARED] = reclass_book.view(SHARED)
+        report = self.run_fixture((document, prior, current, 1), spec, grants)
+        self.assert_unsupported(report, 'SOURCE_CASH_MISMATCH')
 
     def test_unlisted_funded_capped_refused_and_missing_primaries(self):
         fixture = build_fixture(primary_cash=30_000)

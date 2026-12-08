@@ -17,10 +17,13 @@ The sibling context supplies `label` (`READ_ONLY_FIXTURE`), `workspace_sha256`
 (the raw workspace digest), `sim_day`, `historical`, `comparison` and `approvals`.
 Both view sets supply `rows`, `profiles`, `beneficiaries` and `projection_ids`.
 Include the full evidence for all eligible primary lines, holders and historical
-consumers, including those outside the scenario. For each comparison-time
-claim, all payee distributions and recovery-due amounts must sum to their
-respective claim totals. Distributed plus undistributed cash must equal
-confirmed cash. A mismatch returns `UNSUPPORTED / SOURCE_CASH_MISMATCH`.
+consumers, including those outside the scenario. Both historical and
+comparison-time settlement views must satisfy the pinned settlement invariant
+(policy-split faces, line conservation, `confirmed_cash + non_cash_accounted ==
+gross - receivable_open`, waterfall `distribution_order`, and refund/reclass
+rules) and progress monotonically from the historical cut, audited F04 offer
+faces, and recorded overlay observations. A mismatch returns
+`UNSUPPORTED / SOURCE_CASH_MISMATCH`.
 The captured workspace must establish each selected advance's complete
 same-day approval history. The context records any existing synthetic action
 approvals in `approvals`. Each row includes `workspace_sha256`, `sim_day`,
