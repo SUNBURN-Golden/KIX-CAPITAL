@@ -9725,6 +9725,29 @@ an isolated loopback namespace. Python compilation, JavaScript syntax, and
 `python3 scripts/docs_surface.py --check` passed. Two package builds matched
 byte for byte. The evidence and browser logs are under
 `build/overlay-metrics-fix2/`.
+
+### Fix round 3
+
+`CapitalService._overlay_operation_receipt` now also requires `KIND_TERMS`
+when reconstructing `terms_bound_by_this_command` from `<operation_id>:terms`,
+leaving the byte-guarded `capital/overlay.py` unchanged. The `SIMULATED`
+loopback regression (`test_clock_receipts_ignore_external_facts_with_terms_id`)
+reproduced `terms_bound_by_this_command: true` on replay before the fix and now
+verifies both orderings (external fact `<later-tick-id>:terms` recorded before
+and after the later tick): initial `NEW_SUCCESS`, identical `REPLAY`, and
+`GET /api/overlay?operation_id=<later-tick-id>` all keep
+`terms_bound_by_this_command: false`, external fact lookup and initial binding
+tick replay/lookup remain intact, and the saved workspace stays identical.
+
+Local `SIMULATED` verification passed: `python3 -m unittest discover -s tests -v`
+(1,810 passed), `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v`
+(8 passed), `python3 -m compileall -q capital`, `node --check capital/static/app.js`,
+`python3 scripts/docs_surface.py --check` (38 routes, 277 artifacts, 9 stages),
+`python3 scripts/closeout_digest.py --check`, `python3 scripts/finance_vectors.py --check`,
+and `npm run test:browser` inside an isolated loopback network namespace (150
+Chromium tests passed in 5.6 min because host port 8765 was occupied by an
+unrelated local service).
+
 ## Workspace boundary isolation (2026-12-04 KST)
 
 The builder fast-forwarded from `449e73b` to `origin/main` at `9cb7d13`.

@@ -2272,12 +2272,16 @@ class CapitalService:
 
     @staticmethod
     def _overlay_operation_receipt(entries, operation_id):
-        """Limit a clock receipt's interest prefix to entries of the interest kind."""
+        """Limit a clock receipt's derived terms and interest ids to their matching kinds."""
         if any(entry['overlay_id'] == operation_id and entry['kind'] == overlay.KIND_CLOCK
                for entry in entries):
+            terms_id = f'{operation_id}:terms'
             prefix = f'{operation_id}:interest:'
-            entries = [entry for entry in entries
-                       if entry['kind'] == overlay.KIND_INTEREST or not entry['overlay_id'].startswith(prefix)]
+            entries = [
+                entry for entry in entries
+                if (entry['kind'] == overlay.KIND_TERMS or entry['overlay_id'] != terms_id)
+                and (entry['kind'] == overlay.KIND_INTEREST or not entry['overlay_id'].startswith(prefix))
+            ]
         return overlay.operation_receipt(entries, operation_id)
 
     def _overlay_receipt_common(self, principal):

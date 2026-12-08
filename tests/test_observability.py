@@ -417,6 +417,49 @@ class ObservabilityHttpTests(unittest.TestCase):
                 finally:
                     self.stop()
 
+    def test_clock_receipts_ignore_external_facts_with_terms_id(self):
+        for fact_day in (1, 2):
+            with self.subTest(fact_day=fact_day):
+                self.start()
+                try:
+                    service = self.server.service
+                    bind_tick = self.clock_body('obs-bind-tick', 0, 1)
+                    first = self.overlay_attempt(bind_tick, ('advance_day', 'NEW_SUCCESS'))
+                    self.assertIs(first['terms_bound_by_this_command'], True)
+                    later_id = 'obs-later-tick'
+                    later = self.clock_body(later_id, 1, 2)
+                    fact = fact_command(
+                        service, f'{later_id}:terms',
+                        fact_payload(sim_day=fact_day, effective_sim_day=fact_day, captured_sim_day=fact_day),
+                        at_sim_day=fact_day)
+                    if fact_day == 1:
+                        self.overlay_attempt(fact, ('record_external_fact', 'NEW_SUCCESS'))
+                    second = self.overlay_attempt(later, ('advance_day', 'NEW_SUCCESS'))
+                    self.assertIs(second['terms_bound_by_this_command'], False)
+                    if fact_day == 2:
+                        self.overlay_attempt(fact, ('record_external_fact', 'NEW_SUCCESS'))
+
+                    workspace = service.storage.load()
+                    replay = self.overlay_attempt(later, ('advance_day', 'REPLAY'))
+                    self.assertIs(replay['terms_bound_by_this_command'], False)
+                    self.assertEqual(replay['postings'], second['postings'])
+                    status, raw = self.request('GET', f'/api/overlay?operation_id={later_id}')
+                    self.assertEqual(status, 200, raw)
+                    lookup = json.loads(raw)['operation']
+                    self.assertIs(lookup['terms_bound_by_this_command'], False)
+                    self.assertEqual(lookup['postings'], second['postings'])
+                    status, raw = self.request('GET', f'/api/overlay?operation_id={later_id}:terms')
+                    self.assertEqual(status, 200, raw)
+                    self.assertEqual(json.loads(raw)['operation']['op'], 'record_external_fact')
+                    first_replay = self.overlay_attempt(bind_tick, ('advance_day', 'REPLAY'))
+                    self.assertIs(first_replay['terms_bound_by_this_command'], True)
+                    status, raw = self.request('GET', '/api/overlay?operation_id=obs-bind-tick')
+                    self.assertEqual(status, 200, raw)
+                    self.assertIs(json.loads(raw)['operation']['terms_bound_by_this_command'], True)
+                    self.assertEqual(service.storage.load(), workspace)
+                finally:
+                    self.stop()
+
     def test_external_fact_replay_and_conflict_after_tick(self):
         self.start()
         service = self.server.service
