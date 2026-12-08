@@ -1486,6 +1486,74 @@ slice write-off, legal collectability or accounting recognition. It changes no
 workspace, persistence format, statement classification, HTTP/UI or upstream
 readiness claim.
 
+## minimum-cure-quote
+
+Offline stdlib API: `capital.cure_quote.quote(service, advance_id) -> dict`;
+capture/classify/evaluate are separate pure stages; `is_stale(service, quoted)`
+revalidates. CLI: `python3 -m capital.cure_quote [--scenario ID | --list]`;
+`main(argv=None) -> int`. The CLI runs only the bounded `SCENARIOS` registry of
+built-in disposable books (no workspace input) and emits
+`store.canonical_bytes(report) + b'\n'` on stdout.
+
+The envelope fields are `format` = `KIX_CAPITAL_CURE_QUOTE_V1`, `label` =
+`SIMULATED`, `mode` = `READ_ONLY_CAPTURED_INPUT_ADVISORY`, `provisional`,
+`advisory` (true), `executionAuthorized`, `funds_executed` (false),
+`decision_id` = `cure-quote-scope-decision`, `advance_id`, `outcome`,
+`reasons`, `sim_day`, `cure_deadline`, `tier`, `terms_version`,
+`margin_record`, `recorded_cure`, `amounts`, `interest_witness`, `arithmetic_sufficient`,
+`allocation_projection`, `command_admissibility`, `monotonicity`,
+`witnesses`, `notes` (per-note sha256), `producer`, `input_digest`,
+`quote_digest`, `stale_check`, `version`. `amounts` is null whenever the
+outcome has no quote; otherwise it carries the eleven KRW integers
+(`required_principal_reduction_krw`, `posted_interest_due_krw`,
+`interest_due_krw`, `default_interest_due_krw`,
+`gross_repayment_resources_krw`, `eligible_held_cash_krw`,
+`held_cash_applied_krw`, `minimum_new_cash_krw`,
+`outstanding_principal_krw`, `base_krw`, `eligible_face_krw`).
+When amounts are available, `interest_witness` carries the exact contractual
+and default accrual numerators, their common denominator, and the paid amounts.
+
+| `outcome` | amounts | meaning |
+| --- | --- | --- |
+| `QUOTED` | integers | active CALLED call, `t < D`; coverage amounts available and command admissibility reported separately |
+| `AT_DEADLINE` | integers | `t == D`; arithmetic eligible, existing command ordering still controls |
+| `NO_REDUCTION_REQUIRED` | integers | predicate already satisfied; G = A = N = 0, interest disclosed |
+| `WINDOW_EXPIRED` | null | CALLED record past `D` without an acceleration marker |
+| `ALREADY_ACCELERATED` | null | acceleration recorded at any day; irreversible |
+| `TERMINAL_CASE` | null | case not DRAWN or recovery anchor present |
+| `NO_ACTIVE_MARGIN_CALL` | null | no recorded call or the call is recorded CURED |
+| `NO_FEASIBLE_CURE` | null | reserved for a supported coverage predicate that stays breached for every principal reduction in `[0, outstanding]` |
+| `NOT_BOUND` | null | missing evidence or unsupported decision bindings, named in `reasons` |
+| `INVALID_INPUT` | null | malformed or inconsistent inputs, named in `reasons` |
+| `UNSUPPORTED_PRODUCER` | null | producer cannot restore a disposable copy |
+| `UNSUPPORTED_CALCULATION` | null | repayment moves the borrowing base or the waterfall diverges |
+| `STALE_QUOTE` | n/a | `is_stale` result, not a quote-time outcome |
+
+The current coverage predicate is satisfied at zero outstanding principal.
+When a posting limit, such as the maximum command amount, blocks a calculated
+cure, the quote retains the amounts and reports `REFUSED` with the original
+command code. The amount-cap vector shows this as `QUOTED` with
+`SIMULATION_CAPACITY`.
+
+`command_admissibility` is `ADMISSIBLE_AT_SNAPSHOT`, `REFUSED`, or `UNKNOWN`.
+The quote captures the synthetic organizer's `overlay:command` decision from
+the built-in local role adapters. `witnesses` runs both `post_repayment` probes
+with that fixed decision and a shared fresh operation ID on separate copies of
+the same captured state. When the
+decision cannot be captured, the quote retains verified allocation arithmetic,
+reports `UNKNOWN` with `AUTHORIZATION_NOT_CAPTURED`, and skips command replay.
+`sufficiency` checks coverage after posting N and
+`minimality` checks whether a breach remains after posting N - 1 when N is
+positive. A refusal leaves `minimum_confirmed` null unless coverage was
+checked independently. `cure_would_record` reports whether the planner proposes
+a cure entry. Tick capacity guards still apply, and `recorded_cure` echoes the
+folded margin status. `input_digest` includes the overlay and repayment bounds,
+the captured authorization decision and the built-in allocator's loaded policy
+state. A custom allocator makes an active call `NOT_BOUND` with reason `allocator`.
+Both digests are versioned local canonical
+SHA256 identifiers. Identical captured inputs reproduce the results. The vectors in
+`tests/vectors/cure_quote.json` pin the bounded scenario reports. Exit 0
+when evaluated, 1 on internal failure, 2 on argument misuse.
 ## Disposable UC3 hold replay CLI
 
 `capital.uc3_replay` provides `load_policy(*, hold_path=None,
