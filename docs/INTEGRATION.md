@@ -674,6 +674,29 @@ integrity, not authentication or remote attestation. Reads preserve receipts,
 journals, digests, operation count, workspace bytes, dossier and export formats.
 There is no UI, command, COA posting, repricing, waiver or maturity-extension change.
 
+### Interest trace desk (browser read-only panel)
+
+- `/#desk` includes `#desk-interest-trace` (`SIMULATED`, read-only) for
+  `organizer` and `auditor` (`projection:read`), issuing only
+  `GET /api/cases/{advance_id}/interest-trace?instance_id=` against the active
+  desk session. `observer` and unauthorized states issue zero trace requests.
+- Fail-closed client validation verifies the envelope (`KIX_CAPITAL_INTEREST_TRACE_V1`,
+  `SIMULATED`, `READ_ONLY_INTEREST_TRACE`, `SIM_LOGICAL_CLOCK`, all non-execution
+  flags false), `cut` digests against active state/overlay/snapshot/manifest cuts,
+  strict `NOT_BOUND`/`NOT_APPLICABLE` status blocks (zero numeric fields), and
+  nested segment/payment/event/diagnostic/total shapes before rendering.
+- Exact fractions, rates, days, digests and identifiers render as literal text
+  without client arithmetic; KRW integers format via `Number.isSafeInteger` only.
+- Overlay (`overlay_id`, `overlay_index`) and linked F04 receipt/journal
+  (`f04_operation_id`, `journal_index`) references highlight and focus matching
+  rows in visible `#desk-audit-chain` (auditor) or `#desk-timeline-rows`
+  (organizer, or auditor fallback when `#desk-audit-content` is hidden/empty),
+  always populating `#desk-trace-drilldown` verbatim and falling back to it when
+  manifest evidence is unavailable or `f04_receipt` is `null`.
+- No server route, permission, contract schema, export, dossier, overlay fold,
+  COA, repayment form, waiver, or approval workflow is changed. Tests:
+  `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+
 ### Advance case dossier
 
 - `GET /api/cases/{advance_id}/dossier?instance_id=`: `projection:read` for
