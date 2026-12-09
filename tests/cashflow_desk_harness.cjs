@@ -94,13 +94,13 @@ async function main(){
   // Actual refresh orchestration, with controlled async boundaries and no sockets.
   const posted=[];let role='organizer',open=true;let waiting=[];
   Object.assign(scope,{
-    state:input.state,busy:true,sessionToken:'current-token',deskEpoch:0,
+    state:input.state,busy:true,sessionToken:'current-token',deskEpoch:0,paymentNeedsRefresh:true,
     currentRole:()=>role,deskOpen:()=>open,fence:()=>{},
     validateState:()=>{},request:()=>new Promise((resolve,reject)=>waiting.push({resolve,reject})),
     loadProjection:async()=>({}),loadDiagnostics:async()=>({}),loadTerms:async()=>({}),
     loadPolicy:async()=>({}),loadPortfolio:async()=>({}),loadRisk:async()=>({}),
     loadDesk:async()=>({cashflow:input.snapshot}),
-    invalidateSlices:()=>{},sliceReadError:error=>error.message,sliceChoices:()=>{},loadSlices:async()=>{},
+    invalidatePaymentPreview:()=>{},invalidateSlices:()=>{},sliceReadError:error=>error.message,sliceChoices:()=>{},loadSlices:async()=>{},
     paintEvidence:()=>{},renderProjection:()=>{},renderReconciliation:()=>{},renderStatement:()=>{},renderTerms:()=>{},
     renderPortfolio:()=>{},renderRisk:()=>{},renderPolicy:()=>{},resolveSelection:()=>{},render:()=>posted.push(scope.state.instance_id),
     loadCaseTerms:()=>{},loadCaseSetoff:()=>{},loadCaseUnderwrite:()=>{},loadCandidateUnderwrite:()=>{},

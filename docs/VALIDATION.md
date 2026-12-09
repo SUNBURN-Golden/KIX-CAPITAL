@@ -6391,6 +6391,106 @@ No merge abort, commit, push, rebase, reset, external post, Protocol/Commerce
 edit, provider call or funds movement was performed. The resolved merge is
 staged and left uncommitted for the supervisor.
 
+## participation-window-shadow — builder verification (2026-11-02)
+
+Built `capital/participation.py` (bounded disposable multi-claim participation
+replay behind `ShadowPolicyPort.participation_replay` plus the
+`python3 -m capital.participation` CLI), the pinned vector file
+`tests/vectors/participation_window.json`, the read-only checker
+`scripts/participation_vectors.py --check`, and `tests/test_participation.py`.
+The worktree already held an uncommitted first draft of the module, the vector
+file and the checker; this round reviewed them against the adopted decision
+note, normalized echoed input for full reorder invariance, and completed the
+missing tests, bindings, needles and docs. All outputs are `SIMULATED` /
+`SHADOW_NOT_APPLIED` / `UNSUPPORTED_BY_PINNED_FSM` with every execution flag
+false; nothing is stored, posted or executed. The eight
+`participation-window-decision` bindings are now `CONSUMED` by
+`capital/participation.py` and `tests/test_participation.py`; the settlement
+`revenue_participation` entry additionally lists both. No legacy single-claim
+vector, golden, vendor file, manifest, `.aiops/` or CI file changed.
+
+| Check | Measured result |
+|---|---|
+| `python3 -m unittest tests.test_participation tests.test_shadow tests.test_shadow_slice_uc tests.test_seams -v` | Exit 0; 96 passed. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; **1,335 passed** in 361.539 s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 7 passed. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| `python3 scripts/participation_vectors.py --check` | Exit 0; 13 independent scenarios match. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes / 274 artifacts / 9 stages after adding the `participation_window.json` needle entry and README prose. |
+| `python3 scripts/decision_bindings.py --check`; `python3 scripts/decision_ledger.py` | Both exit 0. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; 101102 bytes match. |
+| `python3 scripts/fsm_contract_claims_check.py --execute` | Exit 0; 35/35 CLAIM_CONFORMANCE passed. |
+| `npm ci` + `npm run test:browser` | `npm ci` installed @playwright/test 1.58.2 (dev dependency, unchanged lockfile); browser suite exit 0, **76 passed** in 2.2 m on default ports 8765–8768 (all free; no remapped config needed). |
+| Vendor SHA-256 re-verification (all five files + manifest) | All `OK` against `capital/vendor/manifest.json` (pin `7481b0e`). |
+
+Boundary and arithmetic coverage: independent 89/90/91-day cases, duplicate
+identical/conflicting events, fractional carry isolation across statements,
+irreversible cap latch with statement-limited clawback, term-day `T`
+inclusiveness, post-term negative-only adjustments, empty-day observation
+closure, every capacity bound, classification/source-substitution atomic
+rejects, number-free `SHADOW_NOT_BOUND` on missing or runtime-mutated notes.
+The single `python3 scripts/acceptance.py` ladder was not rerun as one command;
+its stage-equivalent checks above each passed.
+## repayment-posting-desk builder verification (2026-10-30)
+
+Implemented the `#desk` repayment panel on `agent/capital-repayment-posting-desk`.
+It reads server allocation quotes, explicitly posts one simulated repayment via
+the existing writer fence, renders recorded allocations and advisory close_gate,
+and recovers UNKNOWN only through explicit receipt lookup. Amounts remain
+UNVERIFIED_ASSERTED; synthetic evidence and SIM_UNAPPLIED_MEMO are labeled.
+The quote remains hypothetical and can diverge from posting after earlier
+payments or held cash. No posting-equivalent preview or financial policy was
+invented. No scope or product decision deviation was required.
+
+Actual verification commands and measured results:
+
+| Command | Result |
+|---|---|
+| `npm ci --ignore-scripts` | Exit 0; three packages installed; four audited, zero vulnerabilities. No dependency or lockfile change. |
+| `node --check capital/static/app.js` | Exit 0, including the final source. |
+| `python3 -m unittest tests.test_operator_desk -v` | Initial six passed; final seven passed after adding the repayment guard. |
+| `python3 -m unittest tests.test_operator_desk tests.test_repayment_posting -v` | Exit 0; 53 passed, repeated after implementation updates. Final combined run: 61.664 s. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes / 273 artifacts / nine stages. No vector or registry changes. |
+| `npm run test:browser -- tests/browser/repayment-desk.spec.cjs --project=workspace` | Initial attempt exited 1 before tests: configured port already occupied. The existing listener was left alone. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser -- tests/browser/repayment-desk.spec.cjs --project=workspace'` | Initial isolated run: nine passed, three failed (timeline omitted operation ID; cross-tab test used a stale snapshot; role test omitted the required token). Corrected implementation/test setup. Next: 11 passed, one initial readiness-wait failure; waiter now checks visible controls and completed initial refresh. Then 12/12 passed. Expanded coverage: 15/15 passed in 26.4 s. Final confirmation after explicitly waiting for delayed response completion: **15/15 passed in 22.8 s**, exit 0. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; **1,303 passed** in 334.018 s, including the legacy byte guard. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; **91 passed** in 3.0 min. Existing browser suite plus all 15 repayment cases; final delayed-response synchronization is also covered by the focused confirmation above. |
+| `python3 scripts/build_release.py --out dist` and `python3 scripts/build_release.py --out dist2` | Both exit 0; identical SHA256 `3cd306a1e18847f87e57c8db765e57372db7fdbced41b7a4bb71249b172d51cc`. |
+| `cmp dist/capital-*.pyz dist2/capital-*.pyz` | Exit 0; byte-identical packages. |
+| `python3 scripts/smoke_release.py dist/capital-*.pyz` | Exit 0; all 11 named packaged smoke checks passed, including bundled accrual and restart receipts. |
+| `python3 -c 'import hashlib,json; from pathlib import Path; p=Path("capital/vendor"); m=json.loads((p/"manifest.json").read_text()); assert len(m["files"])==5; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in m["files"].items()); print("PASS: five vendor SHA256 locks match")'` | Exit 0; all five vendor SHA256 locks match. A separate byte comparison against HEAD also matched all five files and manifest.json. |
+| `git diff --exit-code HEAD -- capital/vendor capital/export.py .aiops` | Exit 0; all unchanged. |
+| `git diff --check` | Exit 0. |
+
+The network namespace is an environment-only deviation for the pre-existing
+port collision; no test configuration, server boundary, CI gate or assertion
+was weakened. Chromium was available. The focused suite uses disposable local
+file workspaces and loopback servers, terminated in finally blocks. Captures
+at 1280px and 375px are under `test-results/repayment-desk/`; the mobile capture
+was inspected and the existing timeline scroll region given a minimum table
+width to keep references readable. Completed run logs are retained locally in
+ignored `build/repayment-posting-desk/`.
+
+Coverage includes interest-only (no F04 write), partial principal, excess held
+cash, default-interest allocation, subsequent quote/receipt divergence, explicit
+keyboard posting, double activation, shared locks and storage events, lost
+responses before/after application and reload, invalid receipt/lookup data,
+stale session/clock and failed refresh, draft/role/case invalidation, read-only
+auditor/observer behavior, agent-token denial and literal hostile-text rendering.
+All are local SIMULATED observations; no provider or payment verification,
+real money, Protocol/Commerce edit, external post, commit or push occurred.
+
+Final CI ladder confirmation:
+
+| Command | Result |
+|---|---|
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py'` | Exit 0; **9/9 stages passed**, `build/acceptance-evidence.json` has `ok=true`, vendor hashes verified. Unit 1,303; storage/crash conformance 19; pinned vendor seven; upstream claims 322 passes plus two documented divergences / 324 evaluated, zero failures; node check passed; final browser 91; packaged smoke 11; seeded demo one; integrated local SIMULATED journeys six. |
+
+The ladder reran the full browser suite with the final delayed-response checks.
+Its log and a copy of the JSON evidence are retained under ignored
+`build/repayment-posting-desk/`. No test server was retained.
 ## recovery-posting-desk builder verification (2026-11-04)
 
 Implemented the focused DEFAULTED-case recovery panel using existing overlay reads
@@ -7575,6 +7675,41 @@ Unknown inputs never become zero; positive residual slice occupancy is unsupport
 Beneficiary minima require complete evaluation except validated zero. Portfolio
 minima cover assessed cases only. Ordinary risk responses and fixed shocks remain
 unchanged. Legal/tax assumptions remain pending professional review.
+## participation-window-shadow — conflict-fix round 1 (2026-11-06)
+
+Resolved the `docs/VALIDATION.md` append conflict while merging `origin/main`.
+Retained the participation replay builder record and main's upstream re-pin and
+portfolio-aging-migrations records byte-for-byte. All automatically merged code,
+tests, decisions and vectors remain present; no implementation or fixture repair
+was needed. This is local SIMULATED verification, with no funds execution,
+provider calls, external posts or deployment.
+
+| Command / check | Measured result |
+|---|---|
+| `python3 -m unittest discover -s tests -v` | Exit 0; **1,407 passed** in 546.145 s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; **7 passed**. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/participation_vectors.py --check` | Exit 0; all 13 independent scenarios match. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes / 274 artifacts / 9 stages. |
+| `python3 scripts/decision_bindings.py --check`; `python3 scripts/decision_ledger.py` | Both exit 0. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; 101104 bytes match. |
+| `python3 scripts/manifest_vectors.py --check`; `python3 scripts/pack_vectors.py --check` | Both exit 0; 19 and 9 files match respectively. |
+| `python3 scripts/fsm_contract_claims_check.py --execute` | Exit 0; 35/35 CLAIM_CONFORMANCE passed. |
+| Chromium launch probe | Installed headless Chromium 145.0.7632.6 launches successfully. |
+| `npm run test:browser` | Exit 1 before tests: an existing listener occupies a required loopback port; left untouched. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; **76 passed** in 2.3 min with unchanged configuration and assertions inside isolated loopback networking. |
+| SHA256 and byte preservation | All five vendor files match manifest locks at pin `7481b0e`; the five files, manifest, legacy export and historical root `DECISION_REQUIRED.md` match both HEAD and origin/main. No `.aiops/` changes. |
+| Conflict and whitespace checks | Both original conflicting blocks retained; no conflict markers or unmerged index entries; `git diff --check` passes. |
+
+Ephemeral logs: `/tmp/participation-merge-unit.log`,
+`/tmp/participation-merge-browser.log`,
+`/tmp/participation-merge-browser-isolated.log`,
+`/tmp/participation-merge-check-0.log` through
+`/tmp/participation-merge-check-9.log`, and `/tmp/participation-merge-fsm.log`.
+The failed default-port browser attempt is retained separately from the passing
+isolated run. The resolved merge was staged and left uncommitted for the supervisor.
+
 ## facts-export-collector — conflict-fix round 1 (2026-11-06)
 
 Resolved the incoming-main merge in `README.md`, `docs/INTEGRATION.md`,
