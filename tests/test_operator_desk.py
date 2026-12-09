@@ -60,7 +60,6 @@ class OperatorDeskStaticTests(unittest.TestCase):
             self.assertTrue(needle in block, needle)
         self.assertIn("navigator.locks.request('kix-capital-writer'", APP_JS)
         self.assertEqual(APP_JS.count("navigator.locks.request('kix-capital-writer'"), 2)
-        self.assertIn("original.op==='advance_day'", APP_JS)
         self.assertIn('operation_id=', APP_JS)
 
     def test_auditor_panel_is_text_only_and_has_no_command_callbacks(self):
@@ -86,6 +85,39 @@ class OperatorDeskStaticTests(unittest.TestCase):
         self.assertIn('body.desk-open', STYLE)
         self.assertIn(':focus-visible', STYLE)
         self.assertIn('@media(max-width:480px)', STYLE)
+
+    def test_recovery_panel_uses_existing_commands_and_explicit_simulation_labels(self):
+        block = desk_block()
+        for needle in ("deskPostRecovery('post_recovery')", "deskPostRecovery('post_writeoff')",
+                       'source_ref:{...quote.source_ref}', 'quote_ref:quote.quote_ref',
+                       'at_sim_day:deskData.recoveryOverlay.sim_day', 'approvals', 'setoff_declined_reason',
+                       'RECOVERY_DRAFT_CHANGED', 'validateRecoveryReceipt(op,original,false)',
+                       'sameRecoveryValue(entry.command,command)', 'reserve_step_version',
+                       "e.entry_kind==='WRITEOFF'", 'overlay.overlay_state_digest'):
+            self.assertIn(needle, block)
+        for needle in ('SIMULATED controls', 'identity/authentication NOT_BOUND',
+                       'not authenticated second-person approval', 'sim-approver-a', 'sim-approver-b'):
+            self.assertIn(needle, INDEX)
+        self.assertNotRegex(INDEX, r'id="desk-recovery-approval-[ab]"[^>]*\bchecked')
+        self.assertNotIn("op:'record_acceleration'", block)
+        self.assertNotIn("op:'post_repayment'", block)
+
+    def test_receipt_lookups_use_endpoint_permissions_and_preserve_pending_identity(self):
+        routing = APP_JS[APP_JS.index('function receiptLookup('):APP_JS.index('function fence(')]
+        self.assertIn("const overlay=['advance_day','post_recovery','post_writeoff'].includes(op);", routing)
+        self.assertIn("return {overlay,permission:overlay?'projection:read':'receipt:read'};", routing)
+        self.assertIn("storageBlocked||!can(receiptLookup(pending.op).permission)", APP_JS)
+        lookup = APP_JS[APP_JS.index("$('recover').onclick="):APP_JS.index("$('new-session').onclick=")]
+        self.assertIn('const {overlay,permission}=receiptLookup(original.op);', lookup)
+        self.assertLess(lookup.index('if(!can(permission))'), lookup.index('await request('))
+        self.assertNotIn("method:'POST'", lookup)
+        overlay, legacy = lookup.split('}else{', maxsplit=1)
+        self.assertIn('if(overlay){', overlay)
+        self.assertIn('`/api/overlay?operation_id=${encodeURIComponent(original.operation_id)}`', overlay)
+        self.assertIn('`/api/operations/${encodeURIComponent(original.operation_id)}'
+                      '?instance_id=${encodeURIComponent(original.instance_id)}`', legacy)
+        for branch in (overlay, legacy):
+            self.assertIn('clearMatching(original)', branch)
 
 
 if __name__ == '__main__':
