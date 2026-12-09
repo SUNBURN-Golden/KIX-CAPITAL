@@ -604,7 +604,7 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 
 `T04-sim`(38단계)은 `python3 -m capital.server --workspace TMP` 하위 프로세스 위의 감사인 경로다. 데모 장부(`scripts/seed_demo.py`의 고정 operation id 스물한 건, `SETTLEMENT_NOT_COMMITTED`로 거절되는 draw 포함)를 HTTP로 다시 넣고 `state_digest`가 `tests/golden/demo.json` 핀과 같은지 본다. organizer가 `POST /api/session`으로 `auditor`를 결합하면, auditor 토큰으로 `/api/overlay`·`/api/risk`·`/api/terms/portfolio`·`/api/reconciliation`을 읽고 `/api/export/manifest`로 `KIX_CAPITAL_EXPORT_MANIFEST_V3`(status `COMPLETE`, signature `UNSIGNED`/`NOT_BOUND`)를 받아 파일로 쓴다. 그 파일을 `python3 -m capital.verify FILE`가 하위 프로세스로 다시 검사하고, `python3 -m capital.verify --workspace DIR`가 살아 있는 작업공간을 잠금 없이 읽기 전용으로 감사한다(`OFFLINE_WORKSPACE_AUDIT`, 열 개 검사 `MATCHED`, `writes` false, `stage5_durable_transactions` `NOT_BOUND`). auditor 토큰의 `advance_day`와 `POST /api/commands`는 `403 ROLE_FORBIDDEN`이고 observer 토큰은 manifest를 받지 못한다.
 
-둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 네 여정을 돌리고 evidence의 `stages[*].journeys.items`에 넷의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
+둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 아홉 여정을 돌리고 evidence의 `stages[*].journeys.items`에 각 여정의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
 
 <!-- /handbook-section -->
 
@@ -924,6 +924,31 @@ F04 replay·overlay fold·링크·내장 fixture를 검증한 뒤에만 `COMPLET
 `stage7_authenticated_export: false`, `funds_executed: false`가 유지된다.
 새 서명 체계·stage-7 인증·stage-5 내구성을 주장하지 않는다.
 
+### repayment-recovery-journeys (SIMULATED)
+
+`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
+existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
+advisory CLEAR and a separate explicit close. N4-sim records human default at the
+adopted eligibility day, bounded recovery, write-off at default day plus the adopted
+90-day delay (one-day-early refusal), and late recovery. Independent integer/Fraction
+oracles check allocations, carry, residual claim and the interest stop day. Reserve
+absorption is zero with `NOT_BOUND`; F04 stays DEFAULTED/NOTED after default.
+
+Pins: `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`.
+Both file-workspace restarts preserve recorded posting receipts, N3's linked F04
+receipt, original journals and both digests. Explicit bounded duplicate and conflicting
+identity probes produce no second economic effect; older no-retry assertions remain.
+Both verify V3 manifests, read-only workspace audits and complete facts chains with
+page limit 3, plus truncation/tamper refusal using existing offline verifiers.
+N4's `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT` uses ScenarioReplaySource and the
+existing recovery distribution helper. The disposable settlement book is closed before
+the ordinary server reopens immutable `READ_ONLY_FIXTURE` inputs for audit/export.
+That cut describes the reopened fixture context; it does not attest persistence of the
+disposable settlement book or authenticated recovery cash. `funds_executed`,
+`integrated` and `qualification_claimed` remain false. COA payment postings and
+allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
 <!-- handbook-section:slice-registry-desk -->
 
 ### slice-registry-desk
@@ -1178,3 +1203,23 @@ policy_adopted=false / NOT_IN_EXPORT_V1입니다. V1·export·golden은 변경�
 ### Protocol delivery 8ba7f6c
 
 부분 환불은 B5 `REQUESTER`이며 수취인 액면을 유지하고 가용 현금을 기존 순서대로 배정한다. 부분 환불이 열린 동안 F04는 `REFUND_OBLIGATION_OPEN`을 반환한다. 정산 차이와 공유 노출 관측에는 호출자가 KRW tolerance와 limit를 각각 입력한다. 관측은 승인 권한을 부여하지 않으며 RC별 shadow 환불 분할은 `SHADOW_NOT_APPLIED`다.
+
+## 오프라인 상환 재원 부족 보고서
+
+저장소 루트에서 합성 캡처와 정산 유입 일정을 함께 지정한다. 서버를 시작할 필요가 없다. 결과는 표준 출력으로 한 줄의 JSON을 반환한다.
+
+```sh
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/timely.schedule.json
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/late.schedule.json
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/insufficient.schedule.json
+```
+
+세 일정의 상환 의무는 논리일 60일에 10,115원이다. 당일 유입의 최대·말일 부족은 0원, 이틀 지연은 최대 10,115원과 말일 0원, 1원 적은 당일 유입은 최대·말일 모두 1원이다. `daily`에서 전일 이월과 미충족액, 당일 유입과 새 의무, 충족액과 일말 부족을 확인한다. `outside_horizon`은 종료일 뒤 유입과 의무를 각각 집계한다.
+
+다른 캡처를 검토하려면 기준일 종료 후의 `workspace.json`과 같은 컷의 `GET /api/portfolio/snapshot?instance_id=…` 결과를 확보한다. 일정의 `workspace_id`에는 파일 바이트의 SHA-256 앞에 `sha256:`을 붙이고, `snapshot_digest`에는 스냅샷이 반환한 값을 그대로 넣는다. `advance_ids`는 `demo-org-alpha`의 기존 인출을 선택한다. `sources: []`는 명시적으로 재원이 없는 상황이다. 정산 재원을 입력할 때는 `PROSPECTIVE_PRE_SETOFF_ALLOCATION` 가정과 예산, 기준 유입일, 지연 일수, 금액을 명시한다. 기초현금은 생략 시 0원이며 따로 가정할 때는 기준일과 출처별 내역을 함께 지정한다. 일정 파일은 1 MiB 이하의 로컬 JSON 파일이다. [필드와 검증 규칙](INTEGRATION.md#offline-funding-gap-report)
+
+동일한 정산 권리에서 양수 금액을 여러 번 유입시키려면 각각의 `release_offset_krw`를 입력한다. 시작값 0, 금액 40원인 유입과 시작값 40, 금액 40원인 유입은 예산에서 서로 다른 구간을 사용한다. 정산 권리를 다른 방식으로 참조해도 같은 예산을 기준으로 검증한다. 구간이 누락되거나 겹치면 `UNEVALUATED`를 반환한다.
+
+이자 발생은 각 구간의 F04 미상환 원금으로 검증하며, 기록된 상환은 당시 잔액과 공용 충당 순서에 따라 다시 확인한다. 선택하지 않은 선지급이 종결된 경우에도 이자 발생과 상환 근거가 확인되고 잔액이 모두 소거되어야 그 정산 재원을 사용할 수 있다. 이자 기록이 누락되거나 기장된 충당 내역이 어긋나면 해당 재원 또는 의무가 `NOT_BOUND`가 된다.
+
+`EVALUATED_HYPOTHETICAL`은 종료 코드 0이다. 입력 오류 `INVALID_INPUT`과 미평가 `UNEVALUATED`는 1이며, 행별 `NOT_BOUND` 사유와 작업공간 감사의 `failed_check`를 확인할 수 있다. 잘못된 CLI 인자에는 2를 반환한다. `SIMULATED`, `READ_ONLY_FIXTURE`, `HYPOTHETICAL_FUNDING_GAP`는 합성 재원과 상환 의무의 비교를 뜻한다. 가정은 잠정이며, 실행 권한은 `NOT_AUTHORIZED`이다.
