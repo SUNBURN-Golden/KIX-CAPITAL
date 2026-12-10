@@ -1,0 +1,1989 @@
+{
+  "format": "KIX_CAPITAL_SHADOW_CONFORMANCE_V1",
+  "label": "SIMULATED",
+  "input_source": "READ_ONLY_FIXTURE",
+  "upstream_binding": "NOT_BOUND",
+  "upstream_receipt": "NONE",
+  "semantic_conformance": false,
+  "inputs": {
+    "refund-rc1-split": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-split-first",
+          "amount": 40000,
+          "reason_class": "RC1_BUYER_WITHIN_POLICY",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        },
+        {
+          "refund_id": "sim-split-second",
+          "amount": 60000,
+          "reason_class": "RC1_BUYER_WITHIN_POLICY",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "refund-rc2-partial": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-partial",
+          "amount": 40000,
+          "reason_class": "RC2_EVENT_CANCELLED_OR_ORGANIZER_FAULT",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "refund-rc2-full": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-full",
+          "amount": 100000,
+          "reason_class": "RC2_EVENT_CANCELLED_OR_ORGANIZER_FAULT",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "refund-rc3-then-rc1": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-platform-fault",
+          "amount": 20000,
+          "reason_class": "RC3_PLATFORM_FAULT",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        },
+        {
+          "refund_id": "sim-buyer-refund",
+          "amount": 40000,
+          "reason_class": "RC1_BUYER_WITHIN_POLICY",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "refund-rc4-unadjudicated": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-dispute",
+          "amount": 40000,
+          "reason_class": "RC4_PROVIDER_CHARGEBACK_OR_DISPUTE",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "refund-rc4-adjudicated": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-adjudicated",
+          "amount": 40000,
+          "reason_class": "RC4_PROVIDER_CHARGEBACK_OR_DISPUTE",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": true
+        }
+      ]
+    },
+    "refund-rc5-routed": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-resale-routed",
+          "amount": 10000,
+          "reason_class": "RC5_RESALE_UNWIND",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "refund-over-gross": {
+      "gross": 100000,
+      "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+      "obligations": [
+        {
+          "payee": "organizer",
+          "face": 95000,
+          "distributed": 92000,
+          "cancelled_unpaid": 0,
+          "outstanding": 3000
+        },
+        {
+          "payee": "platform",
+          "face": 5000,
+          "distributed": 5000,
+          "cancelled_unpaid": 0,
+          "outstanding": 0
+        }
+      ],
+      "refunds": [
+        {
+          "refund_id": "sim-excess",
+          "amount": 100001,
+          "reason_class": "RC2_EVENT_CANCELLED_OR_ORGANIZER_FAULT",
+          "evidence_ref": "sim-환불",
+          "adjudicated_platform_fault": false
+        }
+      ]
+    },
+    "resale-ru1-premium": {
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500,
+      "primary": {
+        "gross": 100000,
+        "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+        "obligations": [
+          {
+            "payee": "organizer",
+            "face": 95000,
+            "distributed": 92000,
+            "cancelled_unpaid": 0,
+            "outstanding": 3000
+          },
+          {
+            "payee": "platform",
+            "face": 5000,
+            "distributed": 5000,
+            "cancelled_unpaid": 0,
+            "outstanding": 0
+          }
+        ]
+      }
+    },
+    "resale-ru1-small-premium": {
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 103000,
+      "seller_due": 92700,
+      "organizer_due": 5150,
+      "platform_due": 5150,
+      "primary": {
+        "gross": 100000,
+        "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+        "obligations": [
+          {
+            "payee": "organizer",
+            "face": 95000,
+            "distributed": 92000,
+            "cancelled_unpaid": 0,
+            "outstanding": 3000
+          },
+          {
+            "payee": "platform",
+            "face": 5000,
+            "distributed": 5000,
+            "cancelled_unpaid": 0,
+            "outstanding": 0
+          }
+        ]
+      }
+    },
+    "resale-ru1-discount": {
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 80000,
+      "primary": {
+        "gross": 100000,
+        "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+        "obligations": [
+          {
+            "payee": "organizer",
+            "face": 95000,
+            "distributed": 92000,
+            "cancelled_unpaid": 0,
+            "outstanding": 3000
+          },
+          {
+            "payee": "platform",
+            "face": 5000,
+            "distributed": 5000,
+            "cancelled_unpaid": 0,
+            "outstanding": 0
+          }
+        ]
+      }
+    },
+    "resale-ru2-full": {
+      "trigger": "RU2_LISTING_CANCELLED_AFTER_PAYMENT_BEFORE_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500
+    },
+    "resale-ru3-full": {
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500,
+      "chargeback_amount": 130000
+    },
+    "resale-ru3-partial": {
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500,
+      "chargeback_amount": 50000
+    },
+    "resale-ru3-organizer-priority": {
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500,
+      "chargeback_amount": 120000
+    },
+    "resale-missing-dues": {
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "primary": {
+        "gross": 100000,
+        "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
+        "obligations": [
+          {
+            "payee": "organizer",
+            "face": 95000,
+            "distributed": 92000,
+            "cancelled_unpaid": 0,
+            "outstanding": 3000
+          },
+          {
+            "payee": "platform",
+            "face": 5000,
+            "distributed": 5000,
+            "cancelled_unpaid": 0,
+            "outstanding": 0
+          }
+        ]
+      }
+    },
+    "resale-excessive-chargeback": {
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "P_p": 100000,
+      "P_r": 130000,
+      "seller_due": 117000,
+      "organizer_due": 6500,
+      "platform_due": 6500,
+      "chargeback_amount": 130001
+    },
+    "participation-floor-and-headroom": {
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "class2_allocated": 1003,
+      "organizer_borne_refunds": 104,
+      "F": 101,
+      "paid_to_date": 100
+    },
+    "participation-ratio-limited": {
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "class2_allocated": 95000,
+      "organizer_borne_refunds": 0,
+      "F": 50000,
+      "paid_to_date": 0
+    },
+    "participation-missing-input": {
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "class2_allocated": 1003,
+      "organizer_borne_refunds": 104,
+      "F": 101
+    },
+    "participation-inconsistent": {
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "class2_allocated": 1003,
+      "organizer_borne_refunds": 104,
+      "F": 101,
+      "paid_to_date": 152
+    },
+    "purchase-t1": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 96000,
+      "open_refund_face": 1000,
+      "tier": "T1_COMMIT_OBSERVED",
+      "expected_days": 60
+    },
+    "purchase-t2": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 96000,
+      "open_refund_face": 1000,
+      "tier": "T2_UNBOUND",
+      "expected_days": 60
+    },
+    "purchase-t1-one-floor": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 100,
+      "open_refund_face": 0,
+      "tier": "T1_COMMIT_OBSERVED",
+      "expected_days": 62
+    },
+    "purchase-t1-floor-not-round": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 101,
+      "open_refund_face": 0,
+      "tier": "T1_COMMIT_OBSERVED",
+      "expected_days": 60
+    },
+    "purchase-t1-registry": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 100,
+      "open_refund_face": 0,
+      "tier": "T1_COMMIT_OBSERVED",
+      "expected_days": 62,
+      "registry": {
+        "state": {"claim_slices": {"slices": {}, "entries": []}},
+        "identity": {
+          "claim_id": "sim-registry-claim",
+          "payee_label": "organizer",
+          "beneficiary_role": "fixture-organizer",
+          "tier": "T1_COMMIT_OBSERVED",
+          "holder_role": "KIX_CAPITAL_LENDER"
+        },
+        "witness": {
+          "observations": {
+            "sim-registry-claim": {
+              "refund_face_krw": 0,
+              "fixture_reclassified": false,
+              "lines": {"organizer": {"face": 100, "outstanding": 100, "distributed": 0, "recovery_due": 0}}
+            }
+          },
+          "advances": {},
+          "gates": {"sim-registry-claim": "MOCK_COMMIT_OBSERVED"}
+        },
+        "policy": {
+          "caps": {
+            "single_advance_cap_krw": 500000000,
+            "beneficiary_aggregate_cap_krw": 2000000000,
+            "portfolio_cap_krw": 20000000000
+          },
+          "bounds": {
+            "max_registry_entries": 256,
+            "max_slices_total": 64,
+            "max_non_terminal_slices": 24,
+            "max_non_terminal_per_beneficiary": 3,
+            "max_recourse_entries_per_slice": 8,
+            "max_string_bytes": 64,
+            "demo_script_budget_operations": 40
+          },
+          "payees": {"fixture-organizer": ["organizer"]},
+          "rates": {"T1_COMMIT_OBSERVED": 8500, "T2_UNBOUND": 5000},
+          "tier_gates": {"MOCK_COMMIT_OBSERVED": "T1_COMMIT_OBSERVED", "UNBOUND": "T2_UNBOUND"}
+        }
+      }
+    },
+    "purchase-missing-input": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 96000,
+      "open_refund_face": 1000,
+      "tier": "T1_COMMIT_OBSERVED"
+    },
+    "purchase-inconsistent": {
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "outstanding": 96000,
+      "open_refund_face": 96001,
+      "tier": "T1_COMMIT_OBSERVED",
+      "expected_days": 60
+    },
+    "partition-uc1-uc2-uc3": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 200,
+      "undistributed_cash": 150,
+      "refund_outstanding": 30,
+      "reclassified": true,
+      "pg_adjustment_outstanding": 25,
+      "obligations": [{"face": 150, "distributed": 50, "cancelled_unpaid": 0, "outstanding": 100}]
+    },
+    "partition-uc1-before-uc2": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 160,
+      "undistributed_cash": 110,
+      "refund_outstanding": 30,
+      "reclassified": true,
+      "pg_adjustment_outstanding": 25,
+      "obligations": [{"face": 150, "distributed": 50, "cancelled_unpaid": 0, "outstanding": 100}]
+    },
+    "partition-uc4-overpayment": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 105,
+      "undistributed_cash": 5,
+      "refund_outstanding": 0,
+      "reclassified": false,
+      "pg_adjustment_outstanding": 12,
+      "obligations": [{"face": 100, "distributed": 100, "cancelled_unpaid": 0, "outstanding": 0}]
+    },
+    "partition-uc4-no-overpayment": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 105,
+      "undistributed_cash": 5,
+      "refund_outstanding": 0,
+      "reclassified": false,
+      "pg_adjustment_outstanding": 0,
+      "obligations": [{"face": 105, "distributed": 100, "cancelled_unpaid": 5, "outstanding": 0}]
+    },
+    "partition-missing-input": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 200,
+      "undistributed_cash": 150,
+      "refund_outstanding": 30,
+      "pg_adjustment_outstanding": 25,
+      "obligations": [{"face": 150, "distributed": 50, "cancelled_unpaid": 0, "outstanding": 100}]
+    },
+    "partition-inconsistent": {
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "confirmed_cash": 200,
+      "undistributed_cash": 149,
+      "refund_outstanding": 30,
+      "reclassified": true,
+      "pg_adjustment_outstanding": 25,
+      "obligations": [{"face": 150, "distributed": 50, "cancelled_unpaid": 0, "outstanding": 100}]
+    }
+  },
+  "bodies": {
+    "status-bound": {
+      "outcome": "BOUND",
+      "reason": null,
+      "provisional": true,
+      "policy_version": "CAPITAL-SETTLEMENT-POLICY-V1"
+    },
+    "status-not-bound": {
+      "outcome": "NOT_BOUND",
+      "reason": "shadow note not bound",
+      "provisional": true,
+      "policy_version": null
+    },
+    "settlement-not-bound": {"status": "SHADOW_NOT_BOUND", "detail": "shadow note not bound"},
+    "entry-not-bound": {"status": "SHADOW_NOT_BOUND", "detail": "decided entry not bound in the note"},
+    "refund-rc1-split": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-split-first",
+          "reason_class": "RC1_BUYER_WITHIN_POLICY",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 40000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 38000,
+              "shadow_cancelled_unpaid": 3000,
+              "shadow_recovery_due": 35000
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 2000,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 2000
+            }
+          ],
+          "shadow_platform_pool_obligation": 0,
+          "shadow_carry": 0,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        },
+        {
+          "refund_id": "sim-split-second",
+          "reason_class": "RC1_BUYER_WITHIN_POLICY",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 60000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 57000,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 57000
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 3000,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 3000
+            }
+          ],
+          "shadow_platform_pool_obligation": 0,
+          "shadow_carry": 0,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 100000,
+        "shadow_platform_pool_obligation": 0,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 95000,
+            "shadow_cancelled_unpaid": 3000,
+            "shadow_recovery_due": 92000
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 5000,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 5000
+          }
+        ],
+        "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+      }
+    },
+    "refund-rc2-partial": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-partial",
+          "reason_class": "RC2_EVENT_CANCELLED_OR_ORGANIZER_FAULT",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 40000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 40000,
+              "shadow_cancelled_unpaid": 3000,
+              "shadow_recovery_due": 37000
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 0,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 0
+            }
+          ],
+          "shadow_platform_pool_obligation": 0,
+          "shadow_carry": 0,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 40000,
+        "shadow_platform_pool_obligation": 0,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 40000,
+            "shadow_cancelled_unpaid": 3000,
+            "shadow_recovery_due": 37000
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 0,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 0
+          }
+        ],
+        "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+      }
+    },
+    "refund-rc2-full": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-full",
+          "reason_class": "RC2_EVENT_CANCELLED_OR_ORGANIZER_FAULT",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 100000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 95000,
+              "shadow_cancelled_unpaid": 3000,
+              "shadow_recovery_due": 92000
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 5000,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 5000
+            }
+          ],
+          "shadow_platform_pool_obligation": 0,
+          "shadow_carry": 0,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "MATCHES_PINNED_FSM"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 100000,
+        "shadow_platform_pool_obligation": 0,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 95000,
+            "shadow_cancelled_unpaid": 3000,
+            "shadow_recovery_due": 92000
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 5000,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 5000
+          }
+        ],
+        "reconciliation": "MATCHES_PINNED_FSM"
+      }
+    },
+    "refund-rc3-then-rc1": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-platform-fault",
+          "reason_class": "RC3_PLATFORM_FAULT",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 20000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 0,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 0
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 5000,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 5000
+            }
+          ],
+          "shadow_platform_pool_obligation": 15000,
+          "shadow_carry": 0,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        },
+        {
+          "refund_id": "sim-buyer-refund",
+          "reason_class": "RC1_BUYER_WITHIN_POLICY",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 40000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 40000,
+              "shadow_cancelled_unpaid": 3000,
+              "shadow_recovery_due": 37000
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 0,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 0
+            }
+          ],
+          "shadow_platform_pool_obligation": 0,
+          "shadow_carry": 0,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 60000,
+        "shadow_platform_pool_obligation": 15000,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 40000,
+            "shadow_cancelled_unpaid": 3000,
+            "shadow_recovery_due": 37000
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 5000,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 5000
+          }
+        ],
+        "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+      }
+    },
+    "refund-rc4-unadjudicated": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-dispute",
+          "reason_class": "RC4_PROVIDER_CHARGEBACK_OR_DISPUTE",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 40000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 40000,
+              "shadow_cancelled_unpaid": 3000,
+              "shadow_recovery_due": 37000
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 0,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 0
+            }
+          ],
+          "shadow_platform_pool_obligation": 0,
+          "shadow_carry": 0,
+          "working_assumption": true,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 40000,
+        "shadow_platform_pool_obligation": 0,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 40000,
+            "shadow_cancelled_unpaid": 3000,
+            "shadow_recovery_due": 37000
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 0,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 0
+          }
+        ],
+        "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+      }
+    },
+    "refund-rc4-adjudicated": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-adjudicated",
+          "reason_class": "RC4_PROVIDER_CHARGEBACK_OR_DISPUTE",
+          "adjudicated_platform_fault": true,
+          "status": "SHADOW_COMPUTED",
+          "detail": null,
+          "routed_to": null,
+          "shadow_refund_amount": 40000,
+          "lines": [
+            {
+              "payee": "organizer",
+              "shadow_reversal": 0,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 0
+            },
+            {
+              "payee": "platform",
+              "shadow_reversal": 5000,
+              "shadow_cancelled_unpaid": 0,
+              "shadow_recovery_due": 5000
+            }
+          ],
+          "shadow_platform_pool_obligation": 35000,
+          "shadow_carry": 0,
+          "working_assumption": true,
+          "auto_reclassified": false,
+          "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 40000,
+        "shadow_platform_pool_obligation": 35000,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 0,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 0
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 5000,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 5000
+          }
+        ],
+        "reconciliation": "DIVERGES_PINNED_FSM_BY_DESIGN"
+      }
+    },
+    "refund-rc5-routed": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "refunds": [
+        {
+          "refund_id": "sim-resale-routed",
+          "reason_class": "RC5_RESALE_UNWIND",
+          "adjudicated_platform_fault": false,
+          "status": "SHADOW_INPUT_UNKNOWN",
+          "detail": "resale unwind needs the resale input vector, not a refund vector",
+          "routed_to": "resale_prior_contract_cancel_burden",
+          "shadow_refund_amount": 10000,
+          "lines": null,
+          "shadow_platform_pool_obligation": null,
+          "shadow_carry": null,
+          "working_assumption": false,
+          "auto_reclassified": false,
+          "reconciliation": "NOT_COMPARABLE"
+        }
+      ],
+      "cumulative": {
+        "shadow_cumulative_refund": 0,
+        "shadow_platform_pool_obligation": 0,
+        "auto_reclassified": false,
+        "lines": [
+          {
+            "payee": "organizer",
+            "shadow_reversal": 0,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 0
+          },
+          {
+            "payee": "platform",
+            "shadow_reversal": 0,
+            "shadow_cancelled_unpaid": 0,
+            "shadow_recovery_due": 0
+          }
+        ],
+        "reconciliation": "NOT_COMPARABLE"
+      }
+    },
+    "refund-over-gross": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "cumulative refund exceeds gross (REFUND_CEILING)",
+      "refunds": null,
+      "cumulative": null
+    },
+    "resale-ru1-premium": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 113000,
+      "shadow_holder_market_risk": 17000,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 117000,
+      "shadow_primary_refund_by_line": [
+        {
+          "payee": "organizer",
+          "shadow_reversal": 95000,
+          "shadow_cancelled_unpaid": 3000,
+          "shadow_recovery_due": 92000
+        },
+        {
+          "payee": "platform",
+          "shadow_reversal": 5000,
+          "shadow_cancelled_unpaid": 0,
+          "shadow_recovery_due": 5000
+        }
+      ],
+      "shadow_resale_line_reversal": [
+        {"line": "seller_due", "shadow_reversal": 0},
+        {"line": "organizer_due", "shadow_reversal": 6500},
+        {"line": "platform_due", "shadow_reversal": 6500}
+      ],
+      "shadow_recovery_due": [],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": "MATCHES_PINNED_FSM"
+    },
+    "resale-ru1-small-premium": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 103000,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 92700,
+      "shadow_primary_refund_by_line": [
+        {
+          "payee": "organizer",
+          "shadow_reversal": 95000,
+          "shadow_cancelled_unpaid": 3000,
+          "shadow_recovery_due": 92000
+        },
+        {
+          "payee": "platform",
+          "shadow_reversal": 5000,
+          "shadow_cancelled_unpaid": 0,
+          "shadow_recovery_due": 5000
+        }
+      ],
+      "shadow_resale_line_reversal": [
+        {"line": "seller_due", "shadow_reversal": 0},
+        {"line": "organizer_due", "shadow_reversal": 3000},
+        {"line": "platform_due", "shadow_reversal": 0}
+      ],
+      "shadow_recovery_due": [],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": "MATCHES_PINNED_FSM"
+    },
+    "resale-ru1-discount": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 80000,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 20000,
+      "shadow_seller_kept": null,
+      "shadow_primary_refund_by_line": [
+        {
+          "payee": "organizer",
+          "shadow_reversal": 95000,
+          "shadow_cancelled_unpaid": 3000,
+          "shadow_recovery_due": 92000
+        },
+        {
+          "payee": "platform",
+          "shadow_reversal": 5000,
+          "shadow_cancelled_unpaid": 0,
+          "shadow_recovery_due": 5000
+        }
+      ],
+      "shadow_resale_line_reversal": [
+        {"line": "seller_due", "shadow_reversal": 0},
+        {"line": "organizer_due", "shadow_reversal": 0},
+        {"line": "platform_due", "shadow_reversal": 0}
+      ],
+      "shadow_recovery_due": [],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": "MATCHES_PINNED_FSM"
+    },
+    "resale-ru2-full": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU2_LISTING_CANCELLED_AFTER_PAYMENT_BEFORE_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 130000,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 0,
+      "shadow_primary_refund_by_line": null,
+      "shadow_resale_line_reversal": [
+        {"line": "seller_due", "shadow_reversal": 117000},
+        {"line": "organizer_due", "shadow_reversal": 6500},
+        {"line": "platform_due", "shadow_reversal": 6500}
+      ],
+      "shadow_recovery_due": [],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": null
+    },
+    "resale-ru3-full": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 0,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 0,
+      "shadow_primary_refund_by_line": null,
+      "shadow_resale_line_reversal": [
+        {"line": "organizer_due", "shadow_reversal": 6500},
+        {"line": "platform_due", "shadow_reversal": 6500}
+      ],
+      "shadow_recovery_due": [{"line": "seller_due", "shadow_recovery_due": 117000}],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": null
+    },
+    "resale-ru3-partial": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 0,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 67000,
+      "shadow_primary_refund_by_line": null,
+      "shadow_resale_line_reversal": [{"line": "organizer_due", "shadow_reversal": 0}, {"line": "platform_due", "shadow_reversal": 0}],
+      "shadow_recovery_due": [{"line": "seller_due", "shadow_recovery_due": 50000}],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": null
+    },
+    "resale-ru3-organizer-priority": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "missing_inputs": [],
+      "shadow_holder_entitlement": 0,
+      "shadow_holder_market_risk": 0,
+      "shadow_seller_receives": 0,
+      "shadow_seller_kept": 0,
+      "shadow_primary_refund_by_line": null,
+      "shadow_resale_line_reversal": [
+        {"line": "organizer_due", "shadow_reversal": 3000},
+        {"line": "platform_due", "shadow_reversal": 0}
+      ],
+      "shadow_recovery_due": [{"line": "seller_due", "shadow_recovery_due": 117000}],
+      "reconciliation": "NOT_COMPARABLE",
+      "primary_refund_reconciliation": null
+    },
+    "resale-missing-dues": {
+      "status": "SHADOW_INPUT_UNKNOWN",
+      "detail": "required resale inputs are absent",
+      "trigger": "RU1_EVENT_CANCELLED_AFTER_TRANSFER",
+      "missing_inputs": ["seller_due", "organizer_due", "platform_due"]
+    },
+    "resale-excessive-chargeback": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "chargeback_amount exceeds P_r",
+      "trigger": "RU3_CHARGEBACK_ON_RESALE_PAYMENT_AFTER_TRANSFER",
+      "missing_inputs": []
+    },
+    "participation-floor-and-headroom": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "shadow_base": 899,
+      "shadow_participation": 179,
+      "shadow_cap": 151,
+      "shadow_payable": 51
+    },
+    "participation-ratio-limited": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "shadow_base": 95000,
+      "shadow_participation": 19000,
+      "shadow_cap": 75000,
+      "shadow_payable": 19000
+    },
+    "participation-missing-input": {
+      "status": "SHADOW_INPUT_UNKNOWN",
+      "detail": "required inputs are absent",
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": ["paid_to_date"]
+    },
+    "participation-inconsistent": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "paid_to_date exceeds the cap",
+      "vector_id": "sim-participation",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": []
+    },
+    "purchase-t1": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "tier": "T1_COMMIT_OBSERVED",
+      "shadow_slice_face_max": 80750,
+      "shadow_discount": 929,
+      "shadow_price": 79821
+    },
+    "purchase-t2": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "tier": "T2_UNBOUND",
+      "shadow_slice_face_max": 0,
+      "shadow_discount": 0,
+      "shadow_price": 0
+    },
+    "purchase-t1-one-floor": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "tier": "T1_COMMIT_OBSERVED",
+      "shadow_slice_face_max": 85,
+      "shadow_discount": 1,
+      "shadow_price": 84
+    },
+    "purchase-t1-floor-not-round": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "tier": "T1_COMMIT_OBSERVED",
+      "shadow_slice_face_max": 85,
+      "shadow_discount": 0,
+      "shadow_price": 85
+    },
+    "purchase-t1-registry": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "tier": "T1_COMMIT_OBSERVED",
+      "shadow_slice_face_max": 85,
+      "shadow_discount": 1,
+      "shadow_price": 84,
+      "registry_check": {
+        "mode": "SHADOW_NOT_APPLIED",
+        "read_only": true,
+        "status": "ADMISSIBLE",
+        "codes": [],
+        "sliceable": true,
+        "open_slice_exists": false,
+        "free_face_krw": 100,
+        "admissible_face_max_krw": 85,
+        "capacity": {
+          "scope": "claim_slice_registry",
+          "entries": 0,
+          "slices": 0,
+          "non_terminal": 0,
+          "bounds": {
+            "max_registry_entries": 256,
+            "max_slices_total": 64,
+            "max_non_terminal_slices": 24,
+            "max_non_terminal_per_beneficiary": 3,
+            "max_recourse_entries_per_slice": 8,
+            "max_string_bytes": 64,
+            "demo_script_budget_operations": 40
+          }
+        }
+      }
+    },
+    "purchase-missing-input": {
+      "status": "SHADOW_INPUT_UNKNOWN",
+      "detail": "required inputs are absent",
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": ["expected_days"]
+    },
+    "purchase-inconsistent": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "open refund face exceeds the line outstanding",
+      "vector_id": "sim-purchase",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": []
+    },
+    "partition-uc1-uc2-uc3": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "shadow_uc1": 100,
+      "shadow_uc2": 30,
+      "shadow_uc3": 20,
+      "shadow_uc4": 0
+    },
+    "partition-uc1-before-uc2": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "shadow_uc1": 100,
+      "shadow_uc2": 10,
+      "shadow_uc3": 0,
+      "shadow_uc4": 0
+    },
+    "partition-uc4-overpayment": {
+      "status": "SHADOW_COMPUTED",
+      "detail": null,
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": [],
+      "shadow_uc1": 0,
+      "shadow_uc2": 0,
+      "shadow_uc3": 0,
+      "shadow_uc4": 5
+    },
+    "partition-uc4-no-overpayment": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "undistributed cash fits no UC state",
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": []
+    },
+    "partition-missing-input": {
+      "status": "SHADOW_INPUT_UNKNOWN",
+      "detail": "required inputs are absent",
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": ["reclassified"]
+    },
+    "partition-inconsistent": {
+      "status": "SHADOW_INCONSISTENT",
+      "detail": "undistributed_cash != confirmed_cash - sum distributed",
+      "vector_id": "sim-partition",
+      "input_source": "READ_ONLY_FIXTURE",
+      "reconciliation": "NOT_COMPARABLE",
+      "missing_inputs": []
+    }
+  },
+  "cases": [
+    {
+      "id": "status-bound",
+      "profile": "bound",
+      "method": "status",
+      "args": [],
+      "expected": "status-bound"
+    },
+    {
+      "id": "refund-rc1-split",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc1-split"],
+      "expected": "refund-rc1-split"
+    },
+    {
+      "id": "refund-rc2-partial",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "refund-rc2-partial"
+    },
+    {
+      "id": "refund-rc2-full",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc2-full"],
+      "expected": "refund-rc2-full"
+    },
+    {
+      "id": "refund-rc3-then-rc1",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc3-then-rc1"],
+      "expected": "refund-rc3-then-rc1"
+    },
+    {
+      "id": "refund-rc4-unadjudicated",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc4-unadjudicated"],
+      "expected": "refund-rc4-unadjudicated"
+    },
+    {
+      "id": "refund-rc4-adjudicated",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc4-adjudicated"],
+      "expected": "refund-rc4-adjudicated"
+    },
+    {
+      "id": "refund-rc5-routed",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-rc5-routed"],
+      "expected": "refund-rc5-routed"
+    },
+    {
+      "id": "refund-over-gross",
+      "profile": "bound",
+      "method": "refund",
+      "args": ["refund-over-gross"],
+      "expected": "refund-over-gross"
+    },
+    {
+      "id": "resale-ru1-premium",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru1-premium"],
+      "expected": "resale-ru1-premium"
+    },
+    {
+      "id": "resale-ru1-small-premium",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru1-small-premium"],
+      "expected": "resale-ru1-small-premium"
+    },
+    {
+      "id": "resale-ru1-discount",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru1-discount"],
+      "expected": "resale-ru1-discount"
+    },
+    {
+      "id": "resale-ru2-full",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "resale-ru2-full"
+    },
+    {
+      "id": "resale-ru3-full",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru3-full"],
+      "expected": "resale-ru3-full"
+    },
+    {
+      "id": "resale-ru3-partial",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru3-partial"],
+      "expected": "resale-ru3-partial"
+    },
+    {
+      "id": "resale-ru3-organizer-priority",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-ru3-organizer-priority"],
+      "expected": "resale-ru3-organizer-priority"
+    },
+    {
+      "id": "resale-missing-dues",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-missing-dues"],
+      "expected": "resale-missing-dues"
+    },
+    {
+      "id": "resale-excessive-chargeback",
+      "profile": "bound",
+      "method": "resale",
+      "args": ["resale-excessive-chargeback"],
+      "expected": "resale-excessive-chargeback"
+    },
+    {
+      "id": "participation-floor-and-headroom",
+      "profile": "bound",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "participation-floor-and-headroom"
+    },
+    {
+      "id": "participation-ratio-limited",
+      "profile": "bound",
+      "method": "participation",
+      "args": ["participation-ratio-limited"],
+      "expected": "participation-ratio-limited"
+    },
+    {
+      "id": "participation-missing-input",
+      "profile": "bound",
+      "method": "participation",
+      "args": ["participation-missing-input"],
+      "expected": "participation-missing-input"
+    },
+    {
+      "id": "participation-inconsistent",
+      "profile": "bound",
+      "method": "participation",
+      "args": ["participation-inconsistent"],
+      "expected": "participation-inconsistent"
+    },
+    {
+      "id": "purchase-t1",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "purchase-t1"
+    },
+    {
+      "id": "purchase-t2",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-t2"],
+      "expected": "purchase-t2"
+    },
+    {
+      "id": "purchase-t1-one-floor",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-t1-one-floor"],
+      "expected": "purchase-t1-one-floor"
+    },
+    {
+      "id": "purchase-t1-floor-not-round",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-t1-floor-not-round"],
+      "expected": "purchase-t1-floor-not-round"
+    },
+    {
+      "id": "purchase-t1-registry",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-t1-registry"],
+      "expected": "purchase-t1-registry"
+    },
+    {
+      "id": "purchase-missing-input",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-missing-input"],
+      "expected": "purchase-missing-input"
+    },
+    {
+      "id": "purchase-inconsistent",
+      "profile": "bound",
+      "method": "claim_purchase",
+      "args": ["purchase-inconsistent"],
+      "expected": "purchase-inconsistent"
+    },
+    {
+      "id": "partition-uc1-uc2-uc3",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "partition-uc1-uc2-uc3"
+    },
+    {
+      "id": "partition-uc1-before-uc2",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-uc1-before-uc2"],
+      "expected": "partition-uc1-before-uc2"
+    },
+    {
+      "id": "partition-uc4-overpayment",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-uc4-overpayment"],
+      "expected": "partition-uc4-overpayment"
+    },
+    {
+      "id": "partition-uc4-no-overpayment",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-uc4-no-overpayment"],
+      "expected": "partition-uc4-no-overpayment"
+    },
+    {
+      "id": "partition-missing-input",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-missing-input"],
+      "expected": "partition-missing-input"
+    },
+    {
+      "id": "partition-inconsistent",
+      "profile": "bound",
+      "method": "residual_partition",
+      "args": ["partition-inconsistent"],
+      "expected": "partition-inconsistent"
+    },
+    {
+      "id": "divide-tie-codepoint",
+      "profile": "bound",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "divide-unequal-remainders",
+      "profile": "bound",
+      "method": "divide",
+      "args": [7, [["a", 5], ["z", 2], ["m", 1]]],
+      "expected": [["a", 4], ["z", 2], ["m", 1]]
+    },
+    {
+      "id": "divide-remainder-and-tie",
+      "profile": "bound",
+      "method": "divide",
+      "args": [8, [["c", 2], ["z", 5], ["B", 2], ["a", 2]]],
+      "expected": [["c", 1], ["z", 4], ["B", 2], ["a", 1]]
+    },
+    {
+      "id": "divide-zero-total",
+      "profile": "bound",
+      "method": "divide",
+      "args": [0, [["b", 1], ["a", 2], ["c", 0]]],
+      "expected": [["b", 0], ["a", 0], ["c", 0]]
+    },
+    {
+      "id": "divide-zero-weight",
+      "profile": "bound",
+      "method": "divide",
+      "args": [2, [["a", 0], ["b", 0]]],
+      "raises": {"type": "ShadowInconsistent", "detail": "total weight is zero"}
+    },
+    {
+      "id": "settlement_missing-status",
+      "profile": "settlement_missing",
+      "method": "status",
+      "args": [],
+      "expected": "status-not-bound"
+    },
+    {
+      "id": "settlement_missing-refund",
+      "profile": "settlement_missing",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_missing-resale",
+      "profile": "settlement_missing",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_missing-participation",
+      "profile": "settlement_missing",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_missing-claim_purchase",
+      "profile": "settlement_missing",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_missing-residual_partition",
+      "profile": "settlement_missing",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_missing-divide",
+      "profile": "settlement_missing",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "settlement_malformed-status",
+      "profile": "settlement_malformed",
+      "method": "status",
+      "args": [],
+      "expected": "status-not-bound"
+    },
+    {
+      "id": "settlement_malformed-refund",
+      "profile": "settlement_malformed",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_malformed-resale",
+      "profile": "settlement_malformed",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_malformed-participation",
+      "profile": "settlement_malformed",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_malformed-claim_purchase",
+      "profile": "settlement_malformed",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_malformed-residual_partition",
+      "profile": "settlement_malformed",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "settlement-not-bound"
+    },
+    {
+      "id": "settlement_malformed-divide",
+      "profile": "settlement_malformed",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "terms_missing-status",
+      "profile": "terms_missing",
+      "method": "status",
+      "args": [],
+      "expected": "status-bound"
+    },
+    {
+      "id": "terms_missing-refund",
+      "profile": "terms_missing",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "refund-rc2-partial"
+    },
+    {
+      "id": "terms_missing-resale",
+      "profile": "terms_missing",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "resale-ru2-full"
+    },
+    {
+      "id": "terms_missing-participation",
+      "profile": "terms_missing",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "participation-floor-and-headroom"
+    },
+    {
+      "id": "terms_missing-claim_purchase",
+      "profile": "terms_missing",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "terms_missing-residual_partition",
+      "profile": "terms_missing",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "partition-uc1-uc2-uc3"
+    },
+    {
+      "id": "terms_missing-divide",
+      "profile": "terms_missing",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "terms_malformed-status",
+      "profile": "terms_malformed",
+      "method": "status",
+      "args": [],
+      "expected": "status-bound"
+    },
+    {
+      "id": "terms_malformed-refund",
+      "profile": "terms_malformed",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "refund-rc2-partial"
+    },
+    {
+      "id": "terms_malformed-resale",
+      "profile": "terms_malformed",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "resale-ru2-full"
+    },
+    {
+      "id": "terms_malformed-participation",
+      "profile": "terms_malformed",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "participation-floor-and-headroom"
+    },
+    {
+      "id": "terms_malformed-claim_purchase",
+      "profile": "terms_malformed",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "terms_malformed-residual_partition",
+      "profile": "terms_malformed",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "partition-uc1-uc2-uc3"
+    },
+    {
+      "id": "terms_malformed-divide",
+      "profile": "terms_malformed",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "shadow_missing-status",
+      "profile": "shadow_missing",
+      "method": "status",
+      "args": [],
+      "expected": "status-bound"
+    },
+    {
+      "id": "shadow_missing-refund",
+      "profile": "shadow_missing",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "refund-rc2-partial"
+    },
+    {
+      "id": "shadow_missing-resale",
+      "profile": "shadow_missing",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "resale-ru2-full"
+    },
+    {
+      "id": "shadow_missing-participation",
+      "profile": "shadow_missing",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "shadow_missing-claim_purchase",
+      "profile": "shadow_missing",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "shadow_missing-residual_partition",
+      "profile": "shadow_missing",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "shadow_missing-divide",
+      "profile": "shadow_missing",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "shadow_malformed-status",
+      "profile": "shadow_malformed",
+      "method": "status",
+      "args": [],
+      "expected": "status-bound"
+    },
+    {
+      "id": "shadow_malformed-refund",
+      "profile": "shadow_malformed",
+      "method": "refund",
+      "args": ["refund-rc2-partial"],
+      "expected": "refund-rc2-partial"
+    },
+    {
+      "id": "shadow_malformed-resale",
+      "profile": "shadow_malformed",
+      "method": "resale",
+      "args": ["resale-ru2-full"],
+      "expected": "resale-ru2-full"
+    },
+    {
+      "id": "shadow_malformed-participation",
+      "profile": "shadow_malformed",
+      "method": "participation",
+      "args": ["participation-floor-and-headroom"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "shadow_malformed-claim_purchase",
+      "profile": "shadow_malformed",
+      "method": "claim_purchase",
+      "args": ["purchase-t1"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "shadow_malformed-residual_partition",
+      "profile": "shadow_malformed",
+      "method": "residual_partition",
+      "args": ["partition-uc1-uc2-uc3"],
+      "expected": "entry-not-bound"
+    },
+    {
+      "id": "shadow_malformed-divide",
+      "profile": "shadow_malformed",
+      "method": "divide",
+      "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
+      "expected": [["c", 0], ["a", 1], ["b", 1]]
+    }
+  ]
+}

@@ -447,6 +447,8 @@ Capital이 선언하는 자산은 하나다. `capital/assets.py`의 AssetSpec `{
 
 그림자 판정은 `SHADOW_COMPUTED`, `SHADOW_DEFERRED`, `SHADOW_NOT_BOUND`, `SHADOW_INPUT_UNKNOWN`, `SHADOW_INCONSISTENT` 중 하나다. 수익 참여, 채권 슬라이스, 잔여·늦은 현금 항목은 노트가 정한 단일 청구 산술만 `vectors`로 계산한다. 비율·상한·선지급률·금리는 노트에서 읽는다. 다중 청구 기준, 90일 창, 슬라이스 등록부, 180일 타이머, D+1 배치는 `deferred` 행의 해제 seam과 함께 `SHADOW_DEFERRED`로 남고, 입력이 빠지면 `SHADOW_INPUT_UNKNOWN`이다. `applied_to_fsm`, `funds_executed`, `policy_adopted`를 포함한 상수 false 플래그가 붙는다. 고정 FSM은 호출하지 않고 `state_digest`도 바뀌지 않는다. 노트가 없거나 깨지면 `SHADOW_NOT_BOUND`다. `.pyz`도 같은 번들 정산 노트로 그림자 산술을 평가한다. 이것은 `SIMULATED` 산수이지 집행된 분배가 아니다.
 
+`ShadowPolicyPort` 교체 후보는 `tests/shadow_conformance.py`의 `run_shadow_vectors(factory)`에 연결한다. `factory(profile)`은 각 케이스마다 새 포트를 만들고, `bound`와 정산·금융조건·그림자 노트 각각의 누락·손상 조건을 재현한다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터를 실행한다. 일곱 메서드의 값과 자료형, 다이제스트, 입력 보존과 반복 호출 간 결과 분리를 검사한다. 두 번째 호출 뒤에도 첫 결과의 각 가변 컨테이너가 원래 경로에서 같은 객체로 유지되는지 확인한다. 통과는 로컬 포트 적합성만 뜻한다. 업스트림은 `NOT_BOUND`, receipt는 `NONE`, `semantic_conformance`는 false다. 프로필 이름과 팩토리 계약은 [SEAMS](SEAMS.md#shadowpolicyport-replacement-gate)에 있다.
+
 <!-- /handbook-section -->
 
 <!-- handbook-section:caps-binding-fixtures -->

@@ -318,6 +318,8 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 
 ## 검증
 
+`ShadowPolicyPort` 교체 검증은 `tests/vectors/shadow_conformance.json`의 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터로 일곱 메서드의 결과, 입력 보존, 반복 호출, 정책 노트 누락·손상을 확인합니다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 실행합니다. 통과는 로컬 포트 적합성만 뜻하며 업스트림은 `NOT_BOUND`, receipt는 `NONE`입니다.
+
 ```sh
 python3 -m unittest discover -s tests -v
 python3 scripts/decision_bindings.py --check
