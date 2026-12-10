@@ -94,14 +94,18 @@ def verify_manifest(document, key=None, key_error=None, *, keyset=None, keyset_e
             from capital import overlay, recovery, slices
             body = sections[OVERLAY_SECTION]['body']
             journal = sections['journal']['body']['entries']
+            fixtures = sections['fixtures']['body']
+            if type(fixtures) is not dict:
+                raise ValueError('fixtures body must be an object')
+            rows = fixtures.get('rows', {})
             state = overlay.fold(body['journal'], len(journal))
             recovery.validate_links(body['journal'], journal)
-            slices.validate_links(body['journal'], journal, sections['fixtures']['body'].get('rows', {}))
+            slices.validate_links(body['journal'], journal, rows)
             from capital.observation_record import validate_links as validate_observations
-            validate_observations(body['journal'], journal, sections['fixtures']['body'].get('rows', {}))
+            validate_observations(body['journal'], journal, rows)
             if body['state'] != state or body['overlay_state_digest'] != overlay.state_digest(state):
                 raise ValueError('overlay fold differs')
-        except (ValueError, KeyError, TypeError, ArithmeticError):
+        except (ValueError, LookupError, TypeError, ArithmeticError, AttributeError, StopIteration):
             pending[OVERLAY_SECTION] = 'OVERLAY_FOLD_MISMATCH'
             return _fail('OVERLAY_FOLD_MISMATCH', pending, 'MATCHED')
     return _check_signature(document, key, key_error, pending, keyset, keyset_error)
