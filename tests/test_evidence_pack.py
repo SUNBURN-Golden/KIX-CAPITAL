@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from capital import evidence
@@ -128,6 +129,37 @@ class PackCliTests(unittest.TestCase):
         proc = self._cli('--verify', os.fspath(path))
         self.assertEqual(proc.stderr, '')
         return proc.returncode, json.loads(proc.stdout)
+
+    def test_audit_and_manifest_use_only_the_captured_workspace(self):
+        seed_workspace(self.dir)
+        path = self.dir / 'workspace.json'
+        capture = evidence.store.read_workspace_bytes
+
+        def replace_after_capture(name):
+            raw = capture(name)
+            path.write_bytes(b'{}')
+            return raw
+
+        with mock.patch.object(evidence.store, 'read_workspace_bytes', side_effect=replace_after_capture) as read:
+            pack = evidence.pack_document(self.dir)
+        read.assert_called_once_with(path)
+        self.assertEqual(pack['status'], 'COMPLETE')
+        self.assertTrue(evidence.verify_pack(pack)['ok'])
+        section = pack['sections']['export_manifest']
+        section['body']['document'] = {'status': 'UNAVAILABLE'}
+        section['sha256'] = sha256_hex(section['body'])
+        pack['content_digest'] = evidence.content_digest(pack)
+        self.assertEqual(evidence.verify_pack(pack)['reason'], 'EMBEDDED_MANIFEST:MANIFEST_SHAPE')
+
+    def test_pack_output_never_overwrites_workspace_through_an_alias(self):
+        seed_workspace(self.dir)
+        before = snapshot(self.dir)
+        self.assertEqual(self._pack(out=self.dir)[0], 1)
+        self.out.mkdir()
+        (self.out / PACK_FILE).symlink_to(self.dir / 'workspace.json')
+        self.assertEqual(self._pack()[0], 0)
+        self.assertFalse((self.out / PACK_FILE).is_symlink())
+        self.assertEqual(snapshot(self.dir), before)
 
     def test_seeded_workspace_packs_complete_and_verifies(self):
         seed_workspace(self.dir)

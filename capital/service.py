@@ -18,12 +18,15 @@ from capital.auth import (
     ROLES, UNLABELED, Principal, require, LocalRoleAuthorizer,
 )
 from capital.observability import Observability
+from capital.overlay_replay import journal_day, validate_repayment_links
 from capital.decisions import DecisionIndex
 from capital.export import VOLATILE_KEYS, UnsignedSigner, build_manifest, manifest_status
 from capital.gate_producer import GateProtocolError, TransportLost
 from capital.producer import CreditError, PinnedFsmProducer
 from capital.projection import ProjectionError, SimulationProjection
-from capital.protocol import VENDOR, MockSettlement, SettlementMachine, matches_workspace_state_digest
+from capital.protocol import (
+    PROVENANCE, VENDOR, MockSettlement, SettlementMachine, matches_workspace_state_digest, simulated_receipt,
+)
 from capital.recon import build_reconciliation
 from capital.policy import (
     POLICY_LABEL, POLICY_NOT_BOUND, SCENARIO_ID, DecisionNoteSettlementPolicy,
@@ -41,7 +44,6 @@ from capital.readiness import GROUPS, UPSTREAM_BINDING_NOTE, resolve_note_blocke
 from capital.resources import vendor_manifest
 from capital.store import InMemoryStorage, WorkspaceError, overlay_section, verify_document
 
-PROVENANCE = 'MOCK_CREDIT_F04_ONLY'
 OVERLAY_LABEL = 'SIMULATED memo ledger — not a payment, not a receivable, not an F04 journal entry'
 CAPACITY_LABEL = 'DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY'
 _REASON_MAX = 120  # a reason is a short note; the entry byte bound still applies
@@ -254,12 +256,13 @@ class CapitalService:
             labeled = self._label_restored_receipts(receipts)
             mapping_copy = copy.deepcopy(mapping)
             entries = self._restore_overlay(document, len(journal))
-            self._require_repayment_links(entries, journal, receipts)
             try:
+                # Every journal row already has an ACCEPTED receipt above.
+                validate_repayment_links(entries, journal)
                 recovery.validate_links(entries, journal)
                 slices.validate_links(entries, journal, self.fixtures)
                 observation_record.validate_links(entries, journal, self.fixtures)
-            except ValueError as exc:
+            except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         except Exception:
             if restored is not None and restored is not self.producer:
@@ -276,23 +279,6 @@ class CapitalService:
             return overlay.restore(section, journal_length)
         except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
-
-    def _require_repayment_links(self, entries, journal, receipts):
-        """A recorded principal portion must be the F04 repay it names. Replay reads it; it never calls the producer."""
-        for position, entry in enumerate(entries):
-            if entry['kind'] != overlay.KIND_REPAYMENT:
-                continue
-            payload = entry['payload']
-            key = payload['f04_operation_id']
-            if key is None:
-                continue
-            index = next((number for number, row in enumerate(journal) if row['idempotency_key'] == key), None)
-            row = None if index is None else journal[index]
-            if (row is None or row['op'] != 'repay' or row['advance_id'] != payload['advance_ref']
-                    or row['body'].get('amount') != payload['allocation']['principal_krw']
-                    or row['body'].get('repay_id') != payload['f04_receipt_ref']
-                    or entry['after_journal_index'] != index + 1 or key not in receipts):
-                raise WorkspaceError('WORKSPACE_UNREADABLE')
 
     def _label_restored_receipts(self, receipts):
         """Keep a stored role. A pre-label workspace file loads as UNLABELED and is not rewritten here."""
@@ -317,9 +303,9 @@ class CapitalService:
             fingerprint, receipt = stored['fingerprint'], stored['receipt']
             if type(fingerprint) is not str or len(fingerprint) != 64 or any(char not in '0123456789abcdef' for char in fingerprint):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
-            if type(receipt) is not dict or receipt.get('operation_id') != key or receipt.get('outcome') not in {'ACCEPTED', 'REJECTED'}:
+            if type(receipt) is not dict or receipt.get('operation_id') != key or receipt.get('outcome') not in ('ACCEPTED', 'REJECTED'):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
-            if type(receipt.get('instance_id')) is not str:
+            if type(receipt.get('instance_id')) is not str or not simulated_receipt(receipt):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
 
     def _persist(self, entries=None):
@@ -1507,7 +1493,7 @@ class CapitalService:
             except (KeyError, TypeError):
                 raise self._overlay_not_bound('draw receipt gate not found')
             claim = self.fixtures.view(self.case_fixtures[ref])['claim']
-            draw_day = overlay.draw_day_for(entries, index)
+            draw_day = journal_day(entries, index)
             subjects.append({'advance_id': ref, 'case': case, 'claim': claim, 'gate': gate,
                              'draw_day': draw_day, 'principal': case['outstanding_exposure']})
         return subjects
@@ -1614,7 +1600,9 @@ class CapitalService:
             from_day, to_day, reason = body['from_sim_day'], body['to_sim_day'], body['reason']
             self._require_day(from_day)
             self._require_day(to_day)
-            if type(reason) is not str or not reason.strip() or len(reason) > _REASON_MAX:
+            # The reason is stored and must round-trip in a UTF-8 receipt.
+            if (type(reason) is not str or not reason.strip() or len(reason) > _REASON_MAX
+                    or re.search(r'[\ud800-\udfff]', reason)):
                 raise ApiError('INVALID_ARGUMENTS')
             directive = body.get('writeoff')
             if 'writeoff' in body:
@@ -2186,6 +2174,10 @@ class CapitalService:
             if len(self.receipts) >= MAX_OPERATIONS:
                 raise ApiError('SIMULATION_CAPACITY', 409)
             f04_id = f04_repayment_operation_id(operation_id)
+            # Rejected commands and reconcile receipts survive a restart, even
+            # though replaying the accepted journal cannot reserve their IDs.
+            if f04_id in self.receipts:
+                raise ApiError('REPAYMENT_ADVANCE_STATE', 409, {'reason': 'IDEMPOTENCY_CONFLICT'})
             sequence = subject['case'].get('next_repayment_sequence')
             if type(sequence) is not int:
                 # A terminal F04 phase (DEFAULTED, CLOSED) exposes no sequence and takes no repay.
@@ -2330,7 +2322,7 @@ class CapitalService:
                   if entry['kind'] == overlay.KIND_REPAYMENT}
         return [{'code': 'UNPOSTED_F04_REPAY', 'advance_id': row['advance_id'], 'journal_index': index,
                  'amount_krw': row['body']['amount'],
-                 'attributed_sim_day': overlay.draw_day_for(self.overlay_entries, index)}
+                 'attributed_sim_day': journal_day(self.overlay_entries, index)}
                 for index, row in enumerate(self.machine.export_journal())
                 if row['op'] == 'repay' and row['idempotency_key'] not in posted]
 
@@ -2684,12 +2676,14 @@ class CapitalService:
     def _same_frozen(self, frozen):
         return self._frozen() == frozen
 
-    def _subject_payload(self):
+    def _subject_payload(self, export_inputs=None):
         """Checksum-valid workspace payload and overlay section when they exist; otherwise the live book."""
         try:
             document = self.storage.load()
         except WorkspaceError as exc:
             return None, exc.code, None
+        if export_inputs is not None and portfolio_snapshot.document_health(document, export_inputs):
+            return None, 'RECON_MISMATCH', None
         if document is None:
             return {
                 'receipts': copy.deepcopy(self.receipts),
@@ -2700,7 +2694,7 @@ class CapitalService:
         persisted = overlay_section(document)
         return copy.deepcopy(document['payload']), None, copy.deepcopy(persisted)
 
-    def reconciliation(self, probe_operation_id=None, mode=None, *, _export_legacy=False):
+    def reconciliation(self, probe_operation_id=None, mode=None, *, _export_legacy=False, _subject=None):
         """Read-only exception report. No receipt is written and nothing is retried.
 
         mode=coa-candidate appends the six COA candidate checks; the default report and the
@@ -2711,7 +2705,7 @@ class CapitalService:
                 raise ApiError('NOT_BOUND', 400)
             frozen = self._frozen()
             try:
-                payload, unreadable, persisted = self._subject_payload()
+                payload, unreadable, persisted = self._subject_payload() if _subject is None else _subject
                 rows = copy.deepcopy(self.fixtures.rows)
                 entries = copy.deepcopy(self.overlay_entries)
                 if _export_legacy:
@@ -2760,7 +2754,7 @@ class CapitalService:
                 note = ('Accepted in-memory commands only. Rejected receipts are not in the Protocol journal. No bank reconciliation or durable recovery. '
                         'An opt-in LOCAL_FILE_WORKSPACE file is not stage5 durable transaction recovery.')
             return {'format': 'KIX_CAPITAL_SIMULATION_V1', 'instance_id': self.instance_id,
-                    'provenance': PROVENANCE, 'source': self.source,
+                    'provenance': PROVENANCE, 'source': copy.deepcopy(self.source),
                     'fixtures_digest': digest(self.fixtures.rows), 'journal': journal,
                     'state_digest': self.machine.state_digest(),
                     'replay_matched': matched,
@@ -2809,10 +2803,18 @@ class CapitalService:
         with self.lock:
             frozen = self._frozen()
             try:
-                journal, _matched = self._replay_journal()
+                journal, matched = self._replay_journal()
                 projection = self.projection(None)
-                full_reconciliation = self.reconciliation()
-                reconciliation = (self.reconciliation(_export_legacy=True)
+                # Both reports must describe the same stored book as the live sections.
+                inputs = {'producer': {'canonical_state': self.machine.canonical_state(),
+                                       'state_digest': self.machine.state_digest()},
+                          'receipts': self.receipts, 'case_fixtures': self.case_fixtures,
+                          'overlay_entries': self.overlay_entries}
+                subject = self._subject_payload(inputs if self.workspace_status == 'ACTIVE' else None)
+                if not matched:
+                    subject = None, 'RECON_MISMATCH', None
+                full_reconciliation = self.reconciliation(_subject=subject)
+                reconciliation = (self.reconciliation(_export_legacy=True, _subject=subject)
                                   if any(e['kind'] == observation_record.KIND for e in self.overlay_entries)
                                   else full_reconciliation)
                 statement = self.statement()

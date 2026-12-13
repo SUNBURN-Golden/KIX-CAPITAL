@@ -33,6 +33,17 @@ seed = _load()
 
 
 class SeedDemoTests(unittest.TestCase):
+    def test_seed_cannot_reset_a_locked_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            active = FileWorkspace.open(tmp)
+            try:
+                active.path.write_bytes(b'existing')
+                with self.assertRaisesRegex(seed.SeedError, 'WORKSPACE_LOCKED'):
+                    seed.open_fresh(tmp)
+                self.assertEqual(active.path.read_bytes(), b'existing')
+            finally:
+                active.close()
+
     def test_fixed_operation_ids_cover_every_required_case(self):
         ids = [step[0] for step in seed.STEPS]
         self.assertEqual(ids, list(OPERATION_IDS))

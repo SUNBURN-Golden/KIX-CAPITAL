@@ -24,6 +24,8 @@ def build_server(port, scenario):
         assert command(service, op, 'seed-' + op.replace('_', '-'), **args)['outcome'] == 'ACCEPTED'
     if scenario != 'unanchored':
         tick(service, 'seed-day10', 0, 10)
+    if scenario == 'drawn':
+        return server
     result = service.execute({'instance_id': service.instance_id, 'operation_id': 'seed-default',
                               'op': 'default', 'advance_id': 'sim-recovery', 'args': {},
                               'approvals': [{'approver_label': 'sim-seed-a'}, {'approver_label': 'sim-seed-b'}]})
@@ -54,7 +56,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--scenario', choices=['normal', 'eligible', 'high', 'unavailable', 'policy-race',
-                                             'unanchored', 'no-sources'], default='normal')
+                                             'unanchored', 'no-sources', 'drawn'], default='normal')
     args = parser.parse_args()
     server = build_server(args.port, args.scenario)
     try:

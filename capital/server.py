@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from capital import __version__
-from capital.limits import MAX_REQUEST_BYTES
+from capital.limits import MAX_REQUEST_BYTES, request_length
+from capital.strict_json import loads
 from capital.auth import (
     AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_WITHDRAW,
     COMMAND_SUBMIT, DEFAULT_ROLE, OVERLAY_COMMAND, PROVENANCE, ROLES, Principal,
@@ -89,15 +90,6 @@ def route_label(path):
         if path == prefix:
             return prefix
     return 'other'
-
-
-def strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('duplicate key')
-        result[key] = value
-    return result
 
 
 def projection_mode(query):
@@ -227,13 +219,14 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             origins = self.headers.get_all('Origin', [])
             if origins and origins != [f'http://{host}']:
                 raise ApiError('ORIGIN_REJECTED', 403)
-            if self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+            sites = self.headers.get_all('Sec-Fetch-Site', [])
+            if sites and sites not in (['same-origin'], ['none']):
                 raise ApiError('CROSS_SITE_REJECTED', 403)
             if mutate:
                 tokens = self.headers.get_all('X-Capital-Token')
                 if not tokens or len(tokens) != 1 or not self.token_known(tokens[0]):
                     raise ApiError('LOCAL_TOKEN_REQUIRED', 403)
-                if self.headers.get('Content-Type') != 'application/json':
+                if self.headers.get_all('Content-Type') != ['application/json']:
                     raise ApiError('JSON_REQUIRED', 415)
 
         def token_known(self, value):
@@ -439,17 +432,19 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             return self.reply(200, service.operation(route.path.rsplit('/', 1)[-1], instance))
 
         def read_json(self):
-            lengths = self.headers.get_all('Content-Length', [])
-            if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit() or self.headers.get('Transfer-Encoding'):
+            try:
+                length = request_length(self.headers, MAX_REQUEST_BYTES)
+            except ValueError:
                 raise ApiError('INVALID_LENGTH')
-            length = int(lengths[0])
-            if not 0 < length <= MAX_REQUEST_BYTES:
+            except OverflowError:
                 raise ApiError('BODY_TOO_LARGE', 413)
             self.connection.settimeout(3)
             try:
                 raw = self.rfile.read(length)
-                return json.loads(raw, object_pairs_hook=strict_object,
-                                  parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                if len(raw) != length:
+                    raise ApiError('INVALID_JSON')
+                # The HTTP corpus permits one leading UTF-8 BOM.
+                return loads(raw.removeprefix(b'\xef\xbb\xbf'))
             except (ValueError, UnicodeDecodeError, TimeoutError, RecursionError):
                 raise ApiError('INVALID_JSON')
 

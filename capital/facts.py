@@ -16,6 +16,7 @@ from pathlib import Path
 from capital import overlay, recovery, slices
 from capital.assets import KRW
 from capital.export import sha256_hex
+from capital.overlay_replay import validate_repayment_links
 from capital.producer import FixtureViews
 from capital.protocol import CreditError, CreditMachine
 from capital.store import canonical_bytes
@@ -520,7 +521,8 @@ def verify_raw_pages(raw_pages, *, limits=None):
                    for k in ('state_digest', 'fixtures_digest', 'cut_id'))
             or cut['cut_id'] != cut_digest(cut)):
         return report('CUT_MISMATCH')
-    if any(page['cut'] != cut or page['row_count_total'] != pages[0]['row_count_total'] for page in pages):
+    if any(canonical_bytes(page['cut']) != canonical_bytes(cut)
+           or page['row_count_total'] != pages[0]['row_count_total'] for page in pages):
         return report('CUT_MISMATCH')
     if after is not None or count != pages[0]['row_count_total']:
         return report('MISSING_FINAL_PAGE')
@@ -545,6 +547,7 @@ def verify_raw_pages(raw_pages, *, limits=None):
     except (ValueError, KeyError, TypeError, ArithmeticError):
         return report('OVERLAY_FOLD_MISMATCH')
     try:
+        validate_repayment_links(entries, journal)
         recovery.validate_links(entries, journal)
         slices.validate_links(entries, journal, fixtures.rows)
         from capital.observation_record import validate_links as validate_observations

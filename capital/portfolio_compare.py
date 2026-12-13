@@ -14,6 +14,7 @@ import sys
 
 from capital import audit, covenants, margin, overlay, risk
 from capital.evidence import offline_service
+from capital.overlay_replay import journal_day
 from capital.portfolio_snapshot import FrozenInputs, digest
 from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
@@ -139,7 +140,7 @@ def _prepare(frozen, info, side, checks):
             case = scratch.machine.view(key)
             drawn.append({'advance_id': key, 'case': case,
                           'claim': views.view(data['case_fixtures'][key])['claim'], 'gate': gates[key],
-                          'draw_day': overlay.draw_day_for(entries, index), 'principal': case['outstanding_exposure']})
+                          'draw_day': journal_day(entries, index), 'principal': case['outstanding_exposure']})
     drawn.sort(key=lambda row: row['advance_id'])
     margins, bad_margins = [], []
     for subject in drawn:

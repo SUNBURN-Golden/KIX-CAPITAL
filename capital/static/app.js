@@ -12,7 +12,15 @@ function rememberRole(value){try{sessionStorage.setItem(roleStorageKey,value);}c
 function can(permission){return !!state?.auth?.permissions?.[permission]?.allowed;}
 function permissionReason(permission){return state?.auth?.permissions?.[permission]?.reason||`${currentRole()} 역할은 ${permission} 권한이 없습니다.`;}
 function notice(text, error=false) { $('notice').textContent=text; $('notice').classList.toggle('error',error); }
-function readPending(){try{const value=localStorage.getItem(storageKey);pending=value?JSON.parse(value):null;if(pending && (typeof pending.operation_id!=='string'||typeof pending.instance_id!=='string')) throw Error();}catch{storageBlocked=true;pending=null;}}
+function readPending(){
+ try{
+  const value=localStorage.getItem(storageKey);
+  if(value===null){pending=null;return;}
+  const saved=JSON.parse(value);
+  if(!['operation_id','instance_id','op'].every(key=>typeof saved?.[key]==='string'&&saved[key].length))throw Error();
+  pending=saved;
+ }catch{storageBlocked=true;pending=null;}
+}
 function savePending(value){try{if(value)localStorage.setItem(storageKey,JSON.stringify(value));else localStorage.removeItem(storageKey);pending=value;}catch{storageBlocked=true;throw Error('STORAGE_UNAVAILABLE');}}
 function applyRoleGate(el, permission, blocked){
  if(!state?.auth?.permissions){el.disabled=blocked;return;}
@@ -785,6 +793,17 @@ function showReceipt(receipt){if(receipt.outcome==='REJECTED')notice(`${errors[r
 function validateReceipt(receipt,body){
  const accepted=receipt?.outcome==='ACCEPTED';
  const fields=['operation_id','instance_id','provenance','funds_executed','economic_finality_claimed','transport_duplicate','role','role_provenance','outcome',accepted?'result':'error'];
+ // Overlay defaults include the policy snapshot. The case form sends no approvals.
+ if(accepted&&body.op==='default'&&(Object.hasOwn(receipt,'approvals')||Object.hasOwn(receipt,'recovery_authority'))){
+  fields.push('approvals','recovery_authority');
+  const authority=receipt.recovery_authority,credit=receipt.result?.credit;
+  if(!Array.isArray(receipt.approvals)||receipt.approvals.length||!authority
+   ||Object.keys(authority).sort().join()!=='policy_digest,principal_krw,two_person_threshold_krw'
+   ||!comparisonDigest(authority.policy_digest)||credit?.phase!=='DEFAULTED'
+   ||!paymentInteger(authority.principal_krw)||authority.principal_krw!==credit.outstanding_exposure
+   ||!paymentInteger(authority.two_person_threshold_krw)||authority.two_person_threshold_krw<1
+   ||authority.principal_krw>authority.two_person_threshold_krw)throw Error('INVALID_RECEIPT');
+ }
  const labeled=syntheticRoles.includes(receipt?.role)&&receipt?.role_provenance==='SYNTHETIC_LOCAL_ROLE';
  const historical=receipt?.role==='UNLABELED'&&receipt?.role_provenance==='UNLABELED';
  if(!receipt||Object.keys(receipt).sort().join()!==fields.sort().join()||receipt.operation_id!==body.operation_id||receipt.instance_id!==body.instance_id||receipt.provenance!=='MOCK_CREDIT_F04_ONLY'||receipt.funds_executed!==false||receipt.economic_finality_claimed!==false||typeof receipt.transport_duplicate!=='boolean'||!['ACCEPTED','REJECTED'].includes(receipt.outcome)||!(labeled||historical))throw Error('INVALID_RECEIPT');

@@ -181,17 +181,17 @@ def _fingerprints_match(receipts, journal, mapping):
     return True
 
 
+def capture_workspace(directory):
+    """Return the bytes of one workspace file or None on a failed capture."""
+    try:
+        return store.read_workspace_bytes(Path(directory) / FILE_NAME)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
 def audit_workspace(directory, mode=None):
     """Audit DIR/workspace.json read-only. Returns the JSON report dict."""
-    workspace = str(directory)
-    try:
-        path = Path(directory) / FILE_NAME
-        if not path.is_file():
-            raise OSError('workspace file absent')
-        raw = path.read_bytes()
-    except (OSError, TypeError, ValueError):
-        raw = None
-    return audit_workspace_bytes(raw, workspace=workspace, mode=mode)
+    return audit_workspace_bytes(capture_workspace(directory), workspace=str(directory), mode=mode)
 
 
 def audit_workspace_bytes(raw, *, workspace, mode=None):

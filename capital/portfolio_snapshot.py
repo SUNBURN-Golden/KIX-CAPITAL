@@ -12,9 +12,10 @@ import json
 from dataclasses import dataclass
 
 from capital import covenants, forecast, margin, overlay, risk
+from capital.overlay_replay import journal_day
 from capital.producer import CreditError, FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
-from capital.protocol import CreditMachine
+from capital.protocol import CreditMachine, legacy_state_digest
 from capital.store import WorkspaceError, canonical_bytes, overlay_section, verify_document
 from capital.terms import DecisionNoteTermsPolicy
 
@@ -90,6 +91,14 @@ def storage_health(storage, workspace_status, data):
         return workspace_status
     try:
         document = storage.load()
+    except (WorkspaceError, OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+        return exc.code if isinstance(exc, WorkspaceError) else 'WORKSPACE_UNREADABLE'
+    return document_health(document, data)
+
+
+def document_health(document, data):
+    """Compare a single storage read with the captured live inputs."""
+    try:
         producer = data['producer']
         journal = json.loads(producer['canonical_state'])['journal']
         if document is None:
@@ -99,15 +108,24 @@ def storage_health(storage, workspace_status, data):
         payload = document['payload']
         expected = {'journal': journal, 'state_digest': producer['state_digest'],
                     'case_fixtures': data['case_fixtures'], 'receipts': data['receipts']}
-        # Legacy restored receipt labels are added in RAM without rewriting storage.
+        # Normalize only the two legacy representations accepted by restore.
         persisted = copy.deepcopy(payload)
-        for stored in persisted.get('receipts', {}).values():
+        if (persisted.get('state_digest') != producer['state_digest']
+                and persisted.get('state_digest') == legacy_state_digest(producer['canonical_state'])):
+            persisted['state_digest'] = producer['state_digest']
+        if type(persisted.get('receipts')) is not dict:
+            return 'WORKSPACE_UNREADABLE'
+        for stored in persisted['receipts'].values():
             receipt = stored['receipt']
+            if type(receipt) is not dict:
+                return 'WORKSPACE_UNREADABLE'
             if 'role' not in receipt and 'role_provenance' not in receipt:
                 receipt.update(role='UNLABELED', role_provenance='UNLABELED')
         section = overlay_section(document)
         entries = [] if section is None else overlay.restore(section, len(journal))
-        if persisted != expected or entries != data['overlay_entries']:
+        # JSON flags and integers must stay distinct even though False == 0 in Python.
+        if (canonical_bytes(persisted) != canonical_bytes(expected)
+                or canonical_bytes(entries) != canonical_bytes(data['overlay_entries'])):
             return 'STORAGE_STATE_MISMATCH'
     except (WorkspaceError, OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
         return exc.code if isinstance(exc, WorkspaceError) else 'WORKSPACE_UNREADABLE'
@@ -184,7 +202,7 @@ def compose(frozen, body):
     for index, row in enumerate(journal):
         if row['op'] == 'draw':
             key = row['advance_id']
-            drawn.append({**by_id[key], 'gate': gates[key], 'draw_day': overlay.draw_day_for(entries, index),
+            drawn.append({**by_id[key], 'gate': gates[key], 'draw_day': journal_day(entries, index),
                           'principal': cases[key]['outstanding_exposure']})
     drawn.sort(key=lambda subject: subject['advance_id'])
     margins = []

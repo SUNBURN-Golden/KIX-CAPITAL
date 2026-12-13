@@ -46,6 +46,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from capital.producer import CreditError, PinnedFsmProducer
+from capital.limits import request_length
+from capital.strict_json import loads
 from capital.protocol_delivery import PIN_HEADER, read_delivery
 
 LABEL = 'LOCAL_FAKE_GATE'
@@ -99,15 +101,6 @@ def require_loopback(host):
         raise FakeGateError('NON_LOOPBACK_BIND') from exc
     if not address.is_loopback:
         raise FakeGateError('NON_LOOPBACK_BIND')
-
-
-def strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('duplicate key')
-        result[key] = value
-    return result
 
 
 def _stamp(**fields):
@@ -561,22 +554,20 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, body)
 
     def _read_json(self):
-        if self.headers.get('Content-Type') != 'application/json':
+        if self.headers.get_all('Content-Type') != ['application/json']:
             return None, 'JSON_REQUIRED'
-        lengths = self.headers.get_all('Content-Length', [])
-        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit() or self.headers.get('Transfer-Encoding'):
+        try:
+            length = request_length(self.headers, MAX_BODY_BYTES)
+        except ValueError:
             return None, 'INVALID_LENGTH'
-        length = int(lengths[0])
-        if not 0 < length <= MAX_BODY_BYTES:
+        except OverflowError:
             return None, 'BODY_TOO_LARGE'
         self.connection.settimeout(3)
         try:
             raw = self.rfile.read(length)
             if len(raw) != length:
                 return None, 'INVALID_LENGTH'
-            payload = json.loads(
-                raw.decode('utf-8'), object_pairs_hook=strict_object,
-                parse_constant=lambda _value: (_ for _ in ()).throw(ValueError('constant')))
+            payload = loads(raw)
         except (ValueError, UnicodeError, TimeoutError, RecursionError):
             return None, 'INVALID_JSON'
         return payload, None

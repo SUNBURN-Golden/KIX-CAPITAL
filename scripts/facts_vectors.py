@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from capital import facts, overlay
+from capital import facts
 from capital.service import CapitalService, digest
 from capital.store import canonical_bytes
 from scripts.seed_demo import apply_steps

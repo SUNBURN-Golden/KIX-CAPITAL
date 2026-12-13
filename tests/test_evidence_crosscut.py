@@ -312,9 +312,10 @@ class CrosscutCliTests(unittest.TestCase):
     def test_hash_valid_empty_v3_overlay_is_present(self):
         from capital.verify import verify_manifest
 
-        state = overlay.fold([], len(self.data_b['journal']))
+        # Keep the empty overlay internally consistent so this still exercises
+        # the cross-cut presence check after standalone verification.
         manifest = reseal(self.data_b['manifest'], lambda sections: sections['overlay']['body'].update(
-            journal=[], state=state, overlay_state_digest=overlay.state_digest(state)))
+            overlay.export_section([], len(self.data_b['journal']))))
         self.assertTrue(verify_manifest(manifest)['ok'])
         self.manifest_b.write_bytes(canonical_bytes(manifest))
 

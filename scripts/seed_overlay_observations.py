@@ -13,8 +13,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from capital import observation, overlay
-from capital.observation_record import CHECK_ID, OP, project_fake
-from capital.service import ApiError, CapitalService
+from capital.observation_record import CHECK_ID, project_fake
+from capital.service import CapitalService
 from capital.verify import verify_manifest
 from tests.test_overlay import draw_book, tick
 
