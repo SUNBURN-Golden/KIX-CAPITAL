@@ -44,7 +44,7 @@ REQUIRED_STAGES = (
 _RAN = re.compile(r'^Ran (\d+) tests?(?: in .+)?$')
 _PASSED = re.compile(r'^(\d+) passed(?: \(.+\))?$')
 _FAILED_LINE = re.compile(r'^(\d+) failed$')
-_UNIT_FAILED = re.compile(r'^FAILED \((.+)\)$')
+_UNIT_SUMMARY = re.compile(r'^(?:FAILED|OK) \((.+)\)$')
 _SMOKE = re.compile(r'^smoke ok: (.+)$')
 _SEED = re.compile(r'^seed demo (ok|updated) ')
 _JOURNEYS = re.compile(r'^sim journeys ok SIMULATED (.+)$')
@@ -54,7 +54,7 @@ JOURNEY_IDS = ('T03-sim', 'T04-sim', 'T05-sim', 'T06-sim', 'N1-sim', 'N2-sim', '
 _CLAIMS = re.compile(
     r'^CLAIM_CONFORMANCE passed=(\d+) total=(\d+) failed=(\d+)'
     r'(?: documented_divergences=(\d+))?$')
-_COUNT_WORD = re.compile(r'(failures|errors|skipped)=(\d+)')
+_COUNT_WORD = re.compile(r'(failures|errors|skipped|unexpected successes)=(\d+)')
 
 
 def build_plan(root=None, protocol_dir=None):
@@ -169,6 +169,7 @@ def parse_test_count(text):
     ran = passed = failed = None
     smoke_checks = None
     documented_divergences = 0
+    skipped = 0
     for raw in text.splitlines():
         line = raw.strip()
         match = _RAN.fullmatch(line)
@@ -177,6 +178,8 @@ def parse_test_count(text):
             ran = int(match.group(1))
             passed = None
             failed = None
+            smoke_checks = None
+            documented_divergences = skipped = 0
             continue
         match = _PASSED.fullmatch(line)
         if match:
@@ -186,10 +189,11 @@ def parse_test_count(text):
         if match:
             failed = int(match.group(1))
             continue
-        match = _UNIT_FAILED.fullmatch(line)
+        match = _UNIT_SUMMARY.fullmatch(line)
         if match:
             counts = {name: int(value) for name, value in _COUNT_WORD.findall(match.group(1))}
-            failed = counts.get('failures', 0) + counts.get('errors', 0)
+            failed = counts.get('failures', 0) + counts.get('errors', 0) + counts.get('unexpected successes', 0)
+            skipped = counts.get('skipped', 0)
             continue
         match = _SMOKE.fullmatch(line)
         if match:
@@ -215,12 +219,14 @@ def parse_test_count(text):
     if ran is None and passed is None and failed is None:
         return None
     if ran is not None and passed is None:
-        passed = ran - (failed or 0)
+        passed = ran - (failed or 0) - skipped
     if failed is None and (ran is not None or passed is not None):
         failed = 0
     if ran is None and passed is not None:
         ran = passed + (failed or 0)
     result = {'ran': ran, 'passed': passed, 'failed': failed}
+    if skipped:
+        result['skipped'] = skipped
     if documented_divergences:
         result['documented_divergences'] = documented_divergences
     return result
@@ -328,7 +334,7 @@ def _run_stage(stage, root):
 
 
 def _merge_counts(records):
-    ran = passed = failed = 0
+    ran = passed = failed = skipped = 0
     documented_divergences = 0
     seen = False
     for record in records:
@@ -339,10 +345,13 @@ def _merge_counts(records):
         ran += count.get('ran') or 0
         passed += count.get('passed') or 0
         failed += count.get('failed') or 0
+        skipped += count.get('skipped') or 0
         documented_divergences += count.get('documented_divergences') or 0
     if not seen:
         return None
     result = {'ran': ran, 'passed': passed, 'failed': failed}
+    if skipped:
+        result['skipped'] = skipped
     if documented_divergences:
         result['documented_divergences'] = documented_divergences
     return result

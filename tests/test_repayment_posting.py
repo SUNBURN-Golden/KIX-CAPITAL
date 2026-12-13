@@ -9,16 +9,17 @@ import json
 import tempfile
 import threading
 import unittest
+from fractions import Fraction
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest import mock
 
-from capital import export, overlay, recon, verify
+from capital import export, facts, overlay, recon, verify
 from capital.audit import audit_workspace
 from capital.auth import ROLES
 from capital.producer import PinnedFsmProducer
 from capital.server import make_server
-from capital.service import ApiError, CapitalService
+from capital.service import ApiError, CapitalService, f04_repayment_operation_id
 from capital.store import FileWorkspace, InMemoryStorage, WorkspaceError, canonical_bytes, section_checksum
 from capital.terms import DecisionNoteTermsPolicy, read_decision_block
 from tests import facade_schema
@@ -126,8 +127,8 @@ class SplitTests(unittest.TestCase):
         paid = first['allocation']['interest_krw'] + second['allocation']['interest_krw']
         self.assertEqual(paid, formula_due(90000 * 6, 700))
         self.assertEqual(row(service)['interest_due_krw'], 0)
-        self.assertEqual(row(service)['carried_remainder_contract'], row(service)['carried_remainder_contract'])
-        state = overlay.fold(service.overlay_entries)
+        exact = Fraction(90000 * 6 * 700, 10000 * 365)
+        self.assertEqual(Fraction(row(service)['carried_remainder_contract']), exact - paid)
         witness = service.overlay_entries[-1]['payload']['witness']
         self.assertEqual(witness['denominator'], 10000 * 365)
         self.assertEqual(int(witness['accrued_interest_num']) // witness['denominator'], paid)
@@ -155,6 +156,35 @@ def formula_due(person_days, bps):
 
 
 class F04CouplingTests(unittest.TestCase):
+    def test_detached_repayment_reference_fails_even_when_hashes_match(self):
+        service = drawn()
+        pay(service, 'p-1', 5000)
+        service.overlay_entries[-1]['payload']['f04_receipt_ref'] = 'unrelated'
+        service._persist()
+        self.assertEqual(service.reconciliation()['status'], 'RECON_MISMATCH')
+        manifest = service.export_manifest()
+        self.assertEqual(verify.verify_manifest(manifest)['reason'], 'OVERLAY_FOLD_MISMATCH')
+        page = service.export_facts('instance_id=' + service.instance_id)
+        report = facts.verify_raw_pages([('page-1.json', canonical_bytes(page))])
+        self.assertEqual(report['reason'], 'OVERLAY_LINK_MISMATCH')
+        self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+
+    def test_derived_id_never_overwrites_a_nonjournal_receipt(self):
+        for op, args in [('repay', {'amount': 1, 'sequence': 100}), ('reconcile', {})]:
+            service = drawn()
+            taken = f04_repayment_operation_id('payment')
+            receipt = run(service, op, 'sim-a', taken, **args)
+            self.assertNotIn(taken, [row['idempotency_key'] for row in service.machine.export_journal()])
+            for restart in (False, True):
+                with self.subTest(op=op, restart=restart):
+                    if restart:
+                        service = CapitalService(service.storage)
+                    before = whole(service), service.storage.load()
+                    error = refused(self, lambda: pay(service, 'payment', 5000))
+                    self.assertEqual((error.code, error.status), ('REPAYMENT_ADVANCE_STATE', 409))
+                    self.assertEqual((whole(service), service.storage.load()), before)
+                    self.assertEqual(service.operation(taken, service.instance_id), receipt)
+
     def test_an_interest_only_posting_never_calls_f04(self):
         service = drawn()
         before = f04_view(service)

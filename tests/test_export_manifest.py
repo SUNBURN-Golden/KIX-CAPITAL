@@ -271,6 +271,20 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(status, 'INCOMPLETE')
         self.assertGreaterEqual(len(reasons), 2)
 
+    def test_valid_but_different_or_missing_stored_book_is_incomplete(self):
+        storage = HoldStorage()
+        live, other = CapitalService(storage), CapitalService()
+        for service, name in ((live, 'a'), (other, 'b')):
+            command(service, 'offer', 'sim-' + name, 'op-' + name, fixture_id='sim-committed', amount=60000)
+        self.assertEqual(live.export_manifest()['status'], 'COMPLETE')
+        for document in (other.storage.load(), None):
+            storage.document = document
+            manifest = live.export_manifest()
+            self.assertEqual(manifest['status'], 'INCOMPLETE')
+            self.assertIn('RECONCILIATION_NOT_CLEAN', manifest['incomplete_reasons'])
+            self.assertEqual(manifest['sections']['reconciliation']['body']['status'], 'RECON_MISMATCH')
+            self.assertIs(storage.document, document)
+
     def test_unreadable_or_dirty_workspace_is_not_silently_clean(self):
         original = CapitalService()
         command(original, 'offer', 'sim-a', 'op-1', fixture_id='sim-committed', amount=60_000)

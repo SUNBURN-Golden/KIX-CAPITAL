@@ -174,6 +174,15 @@ class AcceptanceTests(unittest.TestCase):
         claims = acceptance.parse_test_count('CLAIM_CONFORMANCE passed=87 total=87 failed=0\n')
         self.assertEqual(claims, {'ran': 87, 'passed': 87, 'failed': 0})
 
+    def test_skipped_tests_are_never_counted_as_passes(self):
+        summary = ('smoke ok: fixture\nCLAIM_CONFORMANCE passed=2 total=3 failed=0 documented_divergences=1\n'
+                   'Ran 5 tests in 0.1s\n')
+        ok = acceptance.parse_test_count(summary + 'OK (skipped=2)')
+        failed = acceptance.parse_test_count(summary + 'FAILED (errors=1, skipped=1)')
+        self.assertEqual(ok, {'ran': 5, 'passed': 3, 'failed': 0, 'skipped': 2})
+        self.assertEqual(acceptance._merge_counts([{'test_count': ok}, {'test_count': failed}]),
+                         {'ran': 10, 'passed': 6, 'failed': 1, 'skipped': 3})
+
     def test_journey_line_counts_as_nine_checks_and_the_summary_is_parsed(self):
         line = (
             'sim journeys ok SIMULATED T03-sim steps=22 T04-sim steps=38 T05-sim steps=35 T06-sim steps=33 '

@@ -170,6 +170,22 @@ class AccrualTests(unittest.TestCase):
         self.assertEqual(row(service)['interest_due_krw'], formula(90000 * 10, 700))
         self.assertEqual(row(service)['maturity_day'], 70)
 
+    def test_repeated_old_clock_cannot_backdate_a_draw_or_default(self):
+        service = CapitalService()
+        tick(service, 'first', 0, 10)
+        old = copy.deepcopy(service.overlay_entries[-1])
+        tick(service, 'second', 10, 20)
+        draw_book(service)
+        run(service, 'default', 'sim-a', 'default')
+        service.overlay_entries.append(old)
+        service._persist()
+        restored = CapitalService(service.storage)
+        self.assertEqual(restored.workspace_status, 'ACTIVE')
+        self.assertEqual(row(restored)['draw_day'], 20)
+        snapshot = restored.portfolio_snapshot(restored.instance_id)
+        self.assertEqual(snapshot['risk']['risk_digest'], restored.risk()['risk_digest'])
+        self.assertEqual(snapshot['forecast']['advances'][0]['draw_day'], 20)
+
     def test_tier_comes_from_the_draw_receipt_gate_and_defaulted_cases_keep_accruing(self):
         service = seed.build_service()
         tick(service, 'c-1', 0, 30)
@@ -319,6 +335,7 @@ class ClockTests(unittest.TestCase):
         self.refuse('INVALID_ARGUMENTS', 400, body_changes={'to_sim_day': 1.5})
         self.refuse('INVALID_ARGUMENTS', 400, body_changes={'to_sim_day': 1234567})
         self.refuse('INVALID_ARGUMENTS', 400, body_changes={'reason': ''})
+        self.refuse('INVALID_ARGUMENTS', 400, body_changes={'reason': '\ud800'})
         self.refuse('INVALID_ARGUMENTS', 400, body_changes={'reason': 'x' * 121})
         self.refuse('INVALID_ARGUMENTS', 400, body_changes={'reason': 5})
         with self.assertRaises(ApiError) as caught:

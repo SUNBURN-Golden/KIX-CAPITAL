@@ -15,6 +15,7 @@ import sys
 
 from capital import assets, audit, limits, overlay, resources, risk, margin, strict_json
 from capital.evidence import offline_service
+from capital.overlay_replay import journal_day
 from capital.portfolio_snapshot import FrozenInputs, digest
 from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.protocol import CreditMachine
@@ -258,7 +259,7 @@ def prepare(frozen, policy):
         gates[key] = gate
         case = cases[key]
         claim = claims[fixture_keys[data['case_fixtures'][key]]]
-        args = {'gate': gate, 'draw_day': overlay.draw_day_for(data['overlay_entries'], index)}
+        args = {'gate': gate, 'draw_day': journal_day(data['overlay_entries'], index)}
         drawn.append({'advance_id': key, 'case': case, 'claim': claim, **args,
                       'principal': case['outstanding_exposure'],
                       'ledger': terms.ledger_terms(case, claim, **args),

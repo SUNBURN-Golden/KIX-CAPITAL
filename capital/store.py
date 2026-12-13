@@ -8,7 +8,10 @@ import hashlib
 import hmac
 import json
 import os
+import stat
 from pathlib import Path
+
+from capital.strict_json import loads
 
 FORMAT = 'KIX_CAPITAL_LOCAL_WORKSPACE_V1'
 # `format` stays the document-type tag. Schema evolution is `envelope_version`, which is
@@ -31,21 +34,13 @@ def canonical_bytes(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
 
 
-def _strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('duplicate key')
-        result[key] = value
-    return result
-
-
-def _loads(raw):
-    if raw.startswith(b'\xef\xbb\xbf') or b'\x00' in raw:
-        raise ValueError('rejected encoding')
-    text = raw.decode('utf-8')
-    return json.loads(text, object_pairs_hook=_strict_object,
-                      parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+def read_workspace_bytes(path):
+    """Capture a single regular file without following a link or waiting on a FIFO."""
+    with open(path, 'rb', opener=lambda name, flags: os.open(
+            name, flags | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0))) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError('workspace is not a regular file')
+        return stream.read()
 
 
 def _checksum(payload):
@@ -213,12 +208,14 @@ class FileWorkspace(StoragePort):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
             directory.mkdir(parents=True, exist_ok=True)
             lock_path = directory / LOCK_NAME
-            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         except WorkspaceError:
             raise
         except OSError as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError('invalid lock file')
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             os.close(fd)
@@ -235,21 +232,21 @@ class FileWorkspace(StoragePort):
         return workspace
 
     def load(self):
-        if not self.path.exists():
-            return None
-        if not self.path.is_file():
-            raise WorkspaceError('WORKSPACE_UNREADABLE')
         try:
-            raw = self.path.read_bytes()
+            raw = read_workspace_bytes(self.path)
+        except FileNotFoundError:
+            return None
         except OSError as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         try:
-            document = _loads(raw)
-        except (UnicodeError, ValueError, json.JSONDecodeError, RecursionError) as exc:
+            document = loads(raw)
+        except (ValueError, RecursionError) as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         return verify_document(document)
 
     def save(self, document, overlay=None):
+        if self._lock_fd is None:
+            raise WorkspaceError('WORKSPACE_WRITE_FAILED')
         body = canonical_bytes(envelope(self.writer_instance, document, overlay))
         self._atomic_write(body)
 
@@ -273,6 +270,8 @@ class FileWorkspace(StoragePort):
                     child.unlink()
                 except FileNotFoundError:
                     pass
+                except OSError as exc:
+                    raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
 
     def _atomic_write(self, data):
         tmp = self.directory / f'.workspace.json.{os.getpid()}.tmp'
@@ -306,6 +305,6 @@ class FileWorkspace(StoragePort):
                     pass
             try:
                 os.unlink(tmp)
-            except FileNotFoundError:
+            except OSError:
                 pass
             raise WorkspaceError('WORKSPACE_WRITE_FAILED') from exc

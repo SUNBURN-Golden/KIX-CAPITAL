@@ -148,6 +148,24 @@ class VerifierTests(unittest.TestCase):
         self.assertEqual(report['reason'], 'SECTION_HASH_MISMATCH:overlay')
         self.assertEqual(report['sections']['overlay'], 'SECTION_HASH_MISMATCH')
 
+    def test_resealed_summary_must_describe_the_fold_exactly(self):
+        for key, value in [('entry_count', 0), ('sim_day', 42), ('terms_binding', None),
+                           ('clock_source', 'other'), ('overlay_schema', True), ('label', 'other')]:
+            with self.subTest(key=key):
+                doc = copy.deepcopy(self.v3)
+                section = doc['sections']['overlay']
+                section['body'][key] = value
+                section['sha256'] = export.sha256_hex(section['body'])
+                report = verify.verify_manifest(resealed(doc))
+                self.assertEqual(report['reason'], 'OVERLAY_FOLD_MISMATCH')
+                self.assertEqual(report['signature'], 'NOT_CHECKED')
+
+    def test_signature_fields_outside_the_digest_are_checked(self):
+        for alg in ('UNSIGNED', 'DEV_HMAC_SHA256'):
+            doc = copy.deepcopy(self.v2)
+            doc['signature'].update(alg=alg, key_hex='unexpected')
+            self.assertEqual(verify.verify_manifest(doc)['reason'], 'SIGNATURE_SHAPE')
+
     def test_verify_path_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'm.json'
@@ -190,6 +208,18 @@ class ReconciliationTests(unittest.TestCase):
                 self.assertIn('RECONCILIATION_NOT_CLEAN', manifest['incomplete_reasons'])
             finally:
                 port.close()
+
+    def test_fold_check_compares_the_actual_persisted_state_and_journal(self):
+        service = ticked_service()
+        entries = service.overlay_entries
+        for field in ('state', 'journal'):
+            section = overlay.build_section(entries)
+            if field == 'state':
+                section['overlay_state']['state']['sim_day'] += 1
+            else:
+                section['journal'] = []
+            matched, _, detail = recon.overlay_fold_check(entries, section, len(service.machine.export_journal()))
+            self.assertEqual((matched, detail), (False, 'overlay_digest_differs'))
 
     def test_fold_check_reports_a_corrupt_journal(self):
         entries = ticked_service().overlay_entries

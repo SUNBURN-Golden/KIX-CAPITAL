@@ -264,6 +264,30 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(after['operation_count'], self.baseline['operation_count'])
         self._probe_health()
 
+    def test_invalid_framing_or_json_never_executes_a_command(self):
+        payload = json.dumps({
+            'instance_id': self.baseline['instance_id'], 'operation_id': 'framing',
+            'op': 'offer', 'advance_id': 'sim-body',
+            'args': {'fixture_id': 'sim-committed', 'amount': 1},
+        }).encode()
+        for body, length, extra, status, code in (
+            (payload, len(payload) + 1, [], 400, 'INVALID_JSON'),
+            (payload, '9' * 5000, [], 413, 'BODY_TOO_LARGE'),
+            (payload, None, [('Content-Type', 'text/plain')], 415, 'JSON_REQUIRED'),
+            (payload, None, [('Transfer-Encoding', '')], 400, 'INVALID_LENGTH'),
+            (payload, None, [('Sec-Fetch-Site', 'same-origin'), ('Sec-Fetch-Site', 'cross-site')],
+             403, 'CROSS_SITE_REJECTED'),
+            (payload.replace(b'"amount": 1', b'"amount": 1e999'), None, [], 400, 'INVALID_JSON'),
+        ):
+            with self.subTest(code=code, extra=extra):
+                headers = conformance._post_headers(conformance._host(self.port), self.token, length or len(body))
+                raw = conformance._exchange(self.port, conformance._join_request(
+                    'POST', '/api/commands', headers + extra, body))
+                self._assert_clean(raw)
+                actual, _, response = _split(raw)
+                self.assertEqual((actual, json.loads(response)['error']), (status, code))
+                self._assert_post_state()
+
     def test_every_recipe_replays_its_pin(self):
         for name in sorted(self.recipes):
             recipe = self.recipes[name]

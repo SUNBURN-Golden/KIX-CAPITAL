@@ -11,6 +11,7 @@ import hashlib
 import re
 
 from capital import overlay
+from capital.overlay_replay import journal_day
 from capital.store import canonical_bytes
 from capital.resources import note_path
 from capital.terms import read_decision_block
@@ -409,7 +410,7 @@ def validate_links(entries, journal):
         p, n = entry['payload'], entry['after_journal_index']
         if n < 1 or n > len(journal):
             raise overlay.OverlayError('default link')
-        if overlay.draw_day_for(entries, n - 1) != entry['sim_day']:
+        if journal_day(entries, n - 1) != entry['sim_day']:
             raise overlay.OverlayError('default logical day link')
         row = journal[n - 1]
         if row['op'] != 'default' or row['advance_id'] != p['advance_id'] or row['idempotency_key'] != p['f04_operation_id']:

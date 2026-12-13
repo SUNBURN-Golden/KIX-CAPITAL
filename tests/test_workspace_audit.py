@@ -104,6 +104,11 @@ class AuditCliTests(unittest.TestCase):
             self.assertEqual(service.workspace_status, 'ACTIVE')
             self.assertEqual(service.machine.state_digest(), current)
             self.assertEqual(service.machine.view('sim-unbound')['open_terms']['mock_boundary'], 'UNFILLED')
+            snapshot = service.portfolio_snapshot(service.instance_id)
+            self.assertEqual(snapshot['completeness']['storage'], 'HEALTHY')
+            self.assertEqual(snapshot['cut']['state_digest'], current)
+            page = service.export_facts('instance_id=' + service.instance_id)
+            self.assertEqual(page['cut']['state_digest'], current)
         finally:
             port.close()
         self.assertEqual(path.read_bytes(), before)

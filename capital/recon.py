@@ -13,7 +13,9 @@ import json
 from capital import coa
 from capital.projection import ProjectionError
 from capital import overlay as overlay_ledger
-from capital.protocol import CreditError, CreditMachine, matches_workspace_state_digest
+from capital.overlay_replay import validate_repayment_links
+from capital.protocol import CreditError, CreditMachine, matches_workspace_state_digest, simulated_receipt
+from capital.store import canonical_bytes
 
 
 def _digest(value):
@@ -70,7 +72,8 @@ def _journal_entries(journal):
         return None
     entries = []
     for entry in journal:
-        if type(entry) is not dict:
+        if (type(entry) is not dict or type(entry.get('idempotency_key')) is not str
+                or type(entry.get('advance_id')) is not str):
             return None
         entries.append(entry)
     return entries
@@ -84,7 +87,7 @@ def _outcome(stored):
     if receipt is None:
         return None
     outcome = receipt.get('outcome')
-    if outcome not in {'ACCEPTED', 'REJECTED'}:
+    if outcome not in ('ACCEPTED', 'REJECTED') or not simulated_receipt(receipt):
         return None
     return outcome
 
@@ -176,9 +179,14 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
             overlay_entries, overlay_persisted, len(journal))
         if overlay_ok:
             try:
+                validate_repayment_links(overlay_entries, journal)
+            except (ValueError, KeyError, TypeError):
+                overlay_ok, overlay_detail = False, 'repayment_link'
+        if overlay_ok:
+            try:
                 from capital.recovery import validate_links
                 validate_links(overlay_entries, journal)
-            except ValueError:
+            except (ValueError, KeyError, TypeError):
                 overlay_ok, overlay_detail = False, 'recovery_default_link'
         try:
             from capital.slices import KINDS as slice_kinds, validate_links as validate_slice_links
@@ -311,7 +319,9 @@ def overlay_fold_check(entries, persisted, journal_length):
         return False, None, 'overlay_fold'
     folded = overlay_ledger.state_digest(state)
     cached = persisted.get('overlay_state') if type(persisted) is dict else None
-    if type(cached) is not dict or cached.get('digest') != folded:
+    if (type(cached) is not dict or cached.get('digest') != folded
+            or canonical_bytes(cached.get('state')) != canonical_bytes(state)
+            or canonical_bytes(persisted.get('journal')) != canonical_bytes(entries)):
         return False, folded, 'overlay_digest_differs'
     return True, folded, None
 
@@ -550,7 +560,7 @@ def _fixtures_match(journal, mapping, fixture_rows, fixtures_digest):
         if face is None:
             return False
         claim_id = face.get('claim_id')
-        if mapping.get(entry.get('advance_id')) != claim_id or claim_id not in fixture_rows:
+        if type(claim_id) is not str or mapping.get(entry.get('advance_id')) != claim_id or claim_id not in fixture_rows:
             return False
         claim = fixture_rows[claim_id].get('claim') if type(fixture_rows[claim_id]) is dict else None
         if type(claim) is not dict:

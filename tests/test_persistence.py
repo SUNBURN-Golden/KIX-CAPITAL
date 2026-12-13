@@ -24,6 +24,37 @@ def command(service, op, case, operation_id, instance_override=None, **args):
 
 
 class MemoryPortTests(unittest.TestCase):
+    def test_export_does_not_share_its_source_pin_with_the_service(self):
+        service = CapitalService()
+        before = service.export()
+        service.export()['source']['files'].clear()
+        self.assertTrue(before['source']['files'])
+        self.assertEqual(service.export(), before)
+
+    def test_malformed_keys_and_false_effect_claims_degrade_restore_and_reconciliation(self):
+        storage = InMemoryStorage()
+        service = CapitalService(storage)
+        command(service, 'offer', 'sim-a', 'offer-a', fixture_id='sim-committed', amount=100)
+        for where, field, value in (
+            ('journal', 'advance_id', []), ('journal', 'idempotency_key', {}),
+            ('receipt', 'outcome', []), ('receipt', 'funds_executed', True),
+            ('receipt', 'provenance', 'OTHER'), ('result', 'economic_finality_claimed', 1),
+            ('credit', 'bank_debit_observed', True),
+        ):
+            with self.subTest(field=field):
+                payload = storage.load()['payload']
+                receipt = payload['receipts']['offer-a']['receipt']
+                rows = {'journal': payload['journal'][0], 'receipt': receipt,
+                        'result': receipt['result'], 'credit': receipt['result']['credit']}
+                rows[where][field] = value
+                changed = InMemoryStorage()
+                changed.writer_instance = 'simulation'
+                changed.save(payload)
+                restored = CapitalService(changed)
+                self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+                self.assertEqual(restored.reconciliation()['status'], 'RECON_MISMATCH')
+                self.assertEqual(restored.export_manifest()['status'], 'INCOMPLETE')
+
     def test_default_service_stays_in_memory(self):
         service = CapitalService()
         snap = service.snapshot()
@@ -70,6 +101,25 @@ class FileWorkspaceTests(unittest.TestCase):
 
     def service(self):
         return CapitalService(self.occupy(FileWorkspace.open(self.dir)))
+
+    def test_closed_writer_cannot_overwrite_a_new_lock_holders_file(self):
+        first = self.service()
+        first.storage.close()
+        second = self.service()
+        command(second, 'offer', 'sim-b', 'second', fixture_id='sim-committed', amount=100)
+        before = second.storage.path.read_bytes()
+        with self.assertRaisesRegex(ApiError, 'WORKSPACE_WRITE_FAILED'):
+            command(first, 'offer', 'sim-a', 'first', fixture_id='sim-committed', amount=1)
+        self.assertEqual(second.storage.path.read_bytes(), before)
+
+    def test_dangling_workspace_link_is_unreadable_and_never_replaced(self):
+        path = self.dir / 'workspace.json'
+        path.symlink_to(self.dir / 'absent')
+        service = self.service()
+        self.assertEqual(service.workspace_status, 'WORKSPACE_UNREADABLE')
+        with self.assertRaisesRegex(ApiError, 'WORKSPACE_UNREADABLE'):
+            command(service, 'offer', 'sim-a', 'first', fixture_id='sim-committed', amount=1)
+        self.assertTrue(path.is_symlink())
 
     def test_round_trip_restores_canonical_state_and_original_receipts(self):
         original = self.service()

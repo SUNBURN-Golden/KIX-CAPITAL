@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from capital.ports import ProducerPort
 from capital.producer import CreditError, FixtureViews
 from capital.resources import ROOT
+from capital.strict_json import loads
 from capital.compat_preflight import check_bundle
 from capital.protocol_delivery import COMMIT, PIN_HEADER, read_delivery
 
@@ -131,15 +132,6 @@ def load_fake_gate():
         sys.modules.pop(_FAKE_GATE_MODULE, None)
         raise
     return module
-
-
-def _strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('duplicate key')
-        result[key] = value
-    return result
 
 
 def _honest(payload):
@@ -396,8 +388,8 @@ class GateHttpProducer:
         if not raw:
             raise TransportLost(operation_id)
         try:
-            parsed = json.loads(raw.decode('utf-8'), object_pairs_hook=_strict_object)
-        except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            parsed = loads(raw)
+        except (ValueError, RecursionError) as exc:
             raise GateProtocolError('INVALID_JSON') from exc
         return status, parsed
 

@@ -87,15 +87,6 @@ class _DocumentStorage(store.StoragePort):
         raise AssertionError('evidence pack does not write')
 
 
-def read_workspace_document(directory):
-    """Strict-parse DIR/workspace.json bytes, or None. No lock, no write."""
-    try:
-        raw = (Path(directory) / store.FILE_NAME).read_bytes()
-        return loads(raw)
-    except (OSError, UnicodeError, ValueError, json.JSONDecodeError, RecursionError):
-        return None
-
-
 def offline_service(document):
     """Restore the workspace document into a read-only service.
 
@@ -148,16 +139,13 @@ def _auth_matrix_body(root):
     return {'label': 'SIMULATED', 'status': 'NOT_BOUND', 'reason': AUTH_MATRIX_NOT_BOUND}
 
 
-def section_bodies(workspace_dir, document, *, root=None, workspace_label=None):
+def section_bodies(audit, document, *, root=None):
     """The five surface bodies. Read-only; degrades honestly on failure.
 
     When the workspace audit fails the audit body carries the failure and the
     service-derived sections are UNAVAILABLE rather than silently rebuilt.
     """
     root = default_root() if root is None else Path(root)
-    audit = audit_module.audit_workspace(workspace_dir)
-    if workspace_label is not None:
-        audit = {**audit, 'workspace': workspace_label}
     bodies = {'workspace_audit': audit}
     if audit['ok'] and type(document) is dict:
         service = offline_service(document)
@@ -254,10 +242,11 @@ def pack_document(workspace_dir, *, root=None, workspace_label=None):
     `workspace_label` replaces the recorded path for pinned corpora, where the
     generating directory differs between runs.
     """
-    document = read_workspace_document(workspace_dir)
-    bodies = section_bodies(
-        workspace_dir, document, root=root, workspace_label=workspace_label)
-    audit = bodies['workspace_audit']
+    workspace = workspace_label if workspace_label is not None else str(workspace_dir)
+    raw = audit_module.capture_workspace(workspace_dir)
+    audit = audit_module.audit_workspace_bytes(raw, workspace=workspace)
+    document = loads(raw) if audit['checks']['strict_json'] == 'MATCHED' else None
+    bodies = section_bodies(audit, document, root=root)
     if audit['ok']:
         status, reasons = 'COMPLETE', []
     else:
@@ -268,7 +257,7 @@ def pack_document(workspace_dir, *, root=None, workspace_label=None):
     else:
         saved_by = saved_at = None
     volatile_body = {
-        'workspace': workspace_label if workspace_label is not None else str(workspace_dir),
+        'workspace': workspace,
         'saved_by_instance': saved_by,
         'saved_at': saved_at,
         'producer_instance': OFFLINE_INSTANCE,
@@ -362,7 +351,10 @@ def verify_pack(document):
             digest_status='CONTENT_DIGEST_MISMATCH', pack_status=pack_status)
     body = sections['export_manifest']['body']
     embedded = body.get('document') if type(body) is dict else None
-    if type(embedded) is not dict or embedded.get('status') == 'UNAVAILABLE':
+    if type(embedded) is not dict or (embedded.get('status') == 'UNAVAILABLE' and pack_status != 'INCOMPLETE'):
+        return _fail('EMBEDDED_MANIFEST:MANIFEST_SHAPE', pending, volatile='MATCHED',
+                     digest_status='MATCHED', embedded='MISMATCH', pack_status=pack_status)
+    if embedded.get('status') == 'UNAVAILABLE':
         embedded_status = 'NOT_APPLICABLE'
     else:
         report = verify_manifest(embedded)

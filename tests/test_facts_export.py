@@ -70,6 +70,20 @@ class FactsTests(unittest.TestCase):
                 self.assertEqual([r['seq'] for r in rows], list(range(len(rows))))
                 self.assertEqual(s._frozen(), before)
 
+    def test_every_page_must_use_the_same_typed_cut(self):
+        service = seed()
+        first = fetch(service, limit=1)
+        second = fetch(service, limit=500, after=first['next_cursor'])
+        pages = [first, second]
+
+        def verify():
+            return facts.verify_raw_pages((str(i), canonical_bytes(page)) for i, page in enumerate(pages))
+
+        self.assertTrue(verify()['ok'])
+        second['cut']['journal_length'] = float(second['cut']['journal_length'])
+        second['page_digest'] = facts.page_digest(second)
+        self.assertEqual(verify()['reason'], 'CUT_MISMATCH')
+
     def test_query_limits_cursor_and_session_fail_closed(self):
         s = seed()
         for limit in ('0', '-1', '501', '1000', '', '01', '1.0', 'true', '١', '1e2'):
@@ -151,6 +165,24 @@ class FactsTests(unittest.TestCase):
                 failed = CapitalService(storage)
                 self.assertEqual(failed.workspace_status,'WORKSPACE_UNREADABLE')
                 self.assert_error('WORKSPACE_UNREADABLE',503,lambda:fetch(failed))
+
+    def test_checksum_valid_malformed_or_retyped_receipts_degrade_both_reads(self):
+        service = seed()
+        for malformed in (True, False):
+            payload = service.storage.load()['payload']
+            if malformed:
+                payload['receipts'] = []
+                reason = 'WORKSPACE_UNREADABLE'
+            else:
+                stored = next(iter(payload['receipts'].values()))
+                stored['receipt']['funds_executed'] = 0
+                reason = 'STORAGE_STATE_MISMATCH'
+            document = envelope('copy', payload)
+            with self.subTest(reason=reason), patch.object(service.storage, 'load', return_value=document):
+                self.assert_error(reason, 503, lambda: fetch(service))
+                view = service.portfolio_snapshot(service.instance_id)
+                self.assertFalse(view['complete'])
+                self.assertIn(reason, view['completeness']['reasons'])
 
     def test_unsupported_producer_and_row_widths_fail_closed(self):
         s = seed()

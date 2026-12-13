@@ -1,3 +1,15 @@
 """Shared local computation bounds; these are not financial limits."""
 
 MAX_REQUEST_BYTES = 8192
+
+
+def request_length(headers, maximum):
+    """Require one bounded decimal length and no transfer coding on local POSTs."""
+    lengths = headers.get_all('Content-Length', [])
+    if (len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit()
+            or headers.get_all('Transfer-Encoding')):
+        raise ValueError('INVALID_LENGTH')
+    digits = lengths[0].lstrip('0')
+    if not digits or len(digits) > len(str(maximum)) or int(digits) > maximum:
+        raise OverflowError('BODY_TOO_LARGE')
+    return int(digits)

@@ -35,7 +35,7 @@ if str(ROOT) not in sys.path:
 
 from capital import risk
 from capital.service import CapitalService
-from capital.store import FILE_NAME, FileWorkspace
+from capital.store import FileWorkspace, WorkspaceError
 
 GOLDEN = ROOT / 'tests' / 'golden' / 'demo.json'
 EMPTY_OVERLAY_GOLDEN = GOLDEN.with_name('overlay_empty.json')
@@ -249,15 +249,16 @@ def diff_paths(expected, actual, path='$'):
 
 
 def open_fresh(directory):
-    path = Path(directory)
     try:
-        path.mkdir(parents=True, exist_ok=True)
-        target = path / FILE_NAME
-        if target.exists():
-            target.unlink()
-        return FileWorkspace.open(path)
-    except OSError as exc:
+        workspace = FileWorkspace.open(directory)
+    except WorkspaceError as exc:
         raise SeedError(f'workspace: {exc}') from exc
+    try:
+        workspace.path.unlink(missing_ok=True)
+    except OSError as exc:
+        workspace.close()
+        raise SeedError(f'workspace: {exc}') from exc
+    return workspace
 
 
 def load_golden(path):

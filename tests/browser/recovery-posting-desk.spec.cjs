@@ -84,6 +84,36 @@ async function raw(request, body) {
   const state = await getState();
   return request.post(`${base}/api/overlay/commands`, {headers: {'X-Capital-Token': state.local_token}, data: {instance_id: state.instance_id, ...body}});
 }
+for (const corrupt of [false, true]) test(`overlay default validates its policy receipt, corrupt=${corrupt}`, async ({page}) => {
+  await withServer('drawn', async () => {
+    const seen = watch(page);
+    if (corrupt) await page.route('**/api/commands', async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.recovery_authority.principal_krw++;
+      await route.fulfill({response, json});
+    });
+    await page.goto(`${base}/?case=sim-recovery`);
+    await page.locator('#actions [data-op="default"]').click();
+    await expect(page.locator('#phase')).toContainText('DEFAULTED');
+    if (corrupt) {
+      await expect(page.locator('#recovery')).toBeVisible();
+      await page.locator('#recover').click();
+    }
+    await expect(page.locator('#recovery')).toBeHidden();
+    expect(await pending(page)).toBeNull();
+    expect(seen.posts).toHaveLength(1);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
+test('a corrupt pending record blocks new commands even when JSON parses to null', async ({page}) => {
+  await page.addInitScript(key => localStorage.setItem(key, 'null'), storageKey);
+  await page.goto('/');
+  await expect(page.locator('#recovery-copy')).toContainText('손상');
+  await expect(page.locator('#offer-form button').first()).toBeDisabled();
+});
+
 async function compareFacts(page, view) {
   const row = recoveryRow(view);
   for (const key of ['default_day_status', 'default_sim_day', 'writeoff_sim_day', 'writeoff_eligible', 'principal_krw', 'interest_krw', 'default_interest_krw', 'claim_krw', 'outstanding_loss_krw', 'residual_claim_krw']) {
