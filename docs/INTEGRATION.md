@@ -405,7 +405,7 @@ Every bound draw reads the immutable settlement view and does not call settlemen
 
 Command, recovery and session acknowledgment share the same Web Lock; pending deletion compares the current operation and instance identity so late callbacks cannot erase a newer request. Accepted receipts also validate the inner F04 case, prohibited-effect flags and replay match.
 
-Browser writes persist the pending request **before** one POST and use a Web Lock to avoid same-origin overlapping tabs. Only an identity-bound receipt clears pending. Invalid response/network loss holds UNKNOWN across reload. Storage unavailable/corrupt or Web Locks unavailable disables new writes. Server restart produces a new instance; old requests cannot affect it. A stale tab that still holds the previous instance receives `SESSION_CHANGED` on receipt lookup and keeps UNKNOWN. Explicit new-session acknowledgment discards the UI pending request but never replays it and does not claim the old outcome known. When the restarted process loaded `LOCAL_FILE_WORKSPACE`, that acknowledgment says the workspace was restored rather than calling the book empty. No automatic polling/retry.
+Browser writes persist the pending request **before** one POST and use a Web Lock to avoid same-origin overlapping tabs. An identity-bound receipt resolves UNKNOWN. Invalid responses and network loss keep the command pending across reloads. Unavailable or corrupt storage and unavailable Web Locks each disable new writes. F04 receipt lookup requires `receipt:read`; overlay lookup requires `projection:read`. A server restart creates a new instance. F04 lookup with the previous instance returns `SESSION_CHANGED` and keeps UNKNOWN. For legacy F04, clock, recovery and write-off commands, explicit new-session acknowledgment releases the browser write block and leaves the old outcome UNKNOWN. When the restarted process loaded `LOCAL_FILE_WORKSPACE`, the acknowledgment identifies the restored workspace. For `post_repayment`, the write block stays in place until explicit lookup finds a matching receipt, including after restart. The browser never polls or resends pending commands.
 
 The idempotency fingerprint is `operation_id`, `op`, `advance_id`, and `args`. It does not include `instance_id`, `role`, `role_provenance`, `asset`, or observability counters. `asset` can carry only the one accepted value, so leaving it out of the fingerprint cannot hide a conflict, and replaying a stored operation with or without it returns the stored receipt. Repeating that command on the new instance returns the stored receipt with `transport_duplicate=true`, the original inner `instance_id`, and the original role label. A different payload for the same `operation_id` is `IDEMPOTENCY_CONFLICT`. Authorization still requires the current `instance_id`.
 
@@ -841,6 +841,43 @@ pages (~12 MiB) at limit=500, and 2500 pages (~21 MiB) at limit=1.
 This candidate is `SIMULATED`, `source_cut: NOT_BOUND`, `authentication: NOT_BOUND`,
 and not `k-stage7-authenticated-export`. Hashes do not authenticate a source or
 prevent replacement of a whole consistent book. No import or resume path exists.
+
+### Repayment desk UI · SIMULATED / UNVERIFIED_ASSERTED
+
+The `#desk` panel reuses `GET /api/terms/{advance_id}/allocation` with recorded
+overlay draw_day, current sim_day and entered cash. It validates the instance,
+advance, F04 digest, terms version, simulation flags and numeric section values.
+The preview snapshot also includes the overlay digest, draft amount and optional
+synthetic evidence_ref. Input, case, role or refresh changes invalidate it; late
+responses cannot authorize posting. The quote is hypothetical (constant current
+principal), not posting-equivalent after payment history or held cash. Recorded
+dues appear beside it; JavaScript performs no financial allocation arithmetic.
+
+An organizer explicitly submits `post_repayment` to the existing
+`POST /api/overlay/commands`, using advance_ref, at_sim_day, amount_krw and
+optional evidence_ref (`[A-Za-z0-9._:-]{1,64}`). No allocation, timestamp, sequence
+or proposal_id is sent. Matching bound terms, ACTIVE workspace, a fresh preview
+and overlay:command permission are required. Before the first explicit clock
+advance, `REPAYMENT_TERMS_NOT_BOUND` is explained without advancing automatically.
+The existing `kix-capital-writer` lock and `kix-capital-pending-v1` record protect
+all commands. The complete command is saved before POST. Only explicit
+`GET /api/overlay?operation_id=...` lookup of a matching receipt clears UNKNOWN.
+After a file-workspace restart, reload the page to bind the current session. The
+lookup envelope carries the current instance ID, while the restored receipt core
+must match the saved operation ID, advance, amount, sim_day and optional refs.
+A missing or malformed receipt keeps the original command pending and blocks
+writes even after restart. Once a receipt is recovered, a subsequent refresh
+failure is reported separately and a new preview requires a successful refresh.
+Known stale-session/clock rejection also requires a successful refresh and
+another explicit preview. The browser never retries the command automatically.
+
+The panel displays server-recorded allocation, held cash before/after, entry_no,
+synthetic evidence, F04 references and advisory close_gate. `UNVERIFIED_ASSERTED`
+is not verified payment. `SIM_UNAPPLIED_MEMO` cannot be released or refunded by
+this panel. close_gate is advisory and does not alter close policy or cause
+automatic close. Auditors see read-only server records; observers receive no
+repayment reads or controls, and agent tokens cannot submit payments. No new
+endpoints, money movement, payment verification or financial formulas are added.
 
 ## Offline SQL projection cross-check
 

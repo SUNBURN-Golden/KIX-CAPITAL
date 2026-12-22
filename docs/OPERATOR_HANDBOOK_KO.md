@@ -871,6 +871,35 @@ JSON 디코딩 전 중첩이 32단계 이하인지 확인한다(`capital.facts.I
 
 <!-- /handbook-section -->
 
+### 상환 데스크 · SIMULATED / UNVERIFIED_ASSERTED
+
+`#desk`에서 organizer는 사례를 선택하고 양의 정수 모의 주장 금액과 선택적
+합성 evidence_ref를 입력한다. 계좌·실명·실제 입금 근거를 넣지 않는다.
+먼저 명시적 sim_day 진행으로 조건을 연결해야 한다. 연결 전에는
+`REPAYMENT_TERMS_NOT_BOUND`를 표시하며 자동으로 시간을 진행하지 않는다.
+**서버 배정 미리보기**로 연체이자·이자·원금·미배정 가정 금액을 확인한 뒤
+**모의 상환 명시적 기록**을 한 번 누른다. 가정 조회는 기록된 draw_day와
+sim_day를 쓰며 다른 화면의 가정 일자 입력을 사용하지 않는다.
+
+미리보기는 현재 원금을 일정하다고 보는 가정이며 실제 배정을 보장하지
+않는다. 실제 기록은 누적 이자, 이전 상환, 보유 현금을 사용하므로 결과가
+다를 수 있다. 화면의 기록된 dues, 배정, receipt의 entry_no·F04 참조·합성
+근거를 함께 확인한다. 모든 금액은 서버 결과이며 입금 검증이 아니다.
+`UNVERIFIED_ASSERTED`는 주장 금액이다. `SIM_UNAPPLIED_MEMO`는 보유 메모이며
+환불·해제 기능이 아니다. advisory close_gate와 가정 close_ready는 자동
+종결이나 종결 정책 변경을 뜻하지 않는다. 기존 직접 F04 상환 경로와 dossier
+다운로드는 별도로 유지한다.
+
+응답을 잃으면 operation_id와 전체 명령이 브라우저에 남고 다른 명령을
+차단한다. 서버를 재시작한 뒤에는 브라우저를 새로고침하고 **원 요청 결과
+조회**를 누른다. 파일 작업공간에서 복원된 기록이 원 명령과 일치하면
+UNKNOWN이 해소된다. 기록이 없거나 일치하지 않으면 재시작 뒤에도 쓰기
+차단을 유지한다. 명령은 자동으로 재전송되지 않는다. 결과 확인 후 상태
+새로고침에 실패하면 확인한 receipt는 계속 표시되며 다음 미리보기 전에
+상태를 다시 조회해야 한다. SESSION_CHANGED·SIM_CLOCK_STALE도 성공한 상태
+새로고침 뒤 명시적 미리보기가 필요하다. auditor는 읽기 전용 기록을 보고
+observer·agent는 상환을 제출할 수 없다.
+
 <!-- handbook-section:observation-http-fake -->
 
 ### observation-http-fake
