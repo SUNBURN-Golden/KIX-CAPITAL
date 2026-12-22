@@ -312,6 +312,7 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 - 추가형 `CAPITAL-COA-V1` 후보 투영은 `GET /api/projection?mode=coa-candidate`로만 읽습니다(`capital/coa.py`, chart `SIMULATION_FIXED_V2`). 4자리 코드와 차원(`asset`, `advance_id`, `claim_id`, `sim_day`, `chart_version`, `terms_version`), KRW AssetSpec 한 개, 오버레이 이자 전기(1110/4100/4110, DEFAULTED 이후는 9700 메모), 청구 액면은 9100/9110 메모에만 둡니다. `GET /api/reconciliation?mode=coa-candidate`만 `coa_candidate_totals_vs_v1`, `interest_ledger_vs_projection` 및 `payment_ledger_vs_projection`, `recovery_ledger_vs_projection`, `writeoff_ledger_vs_projection` 검사를 더합니다. 후보는 납입 이자 현금 메모(1000/1110), 회수·상각(4300/5200), 9700 해제의 9790 및 미배분 현금 전용 9810/9890 메모를 포함합니다. V1 응답·manifest·golden은 그대로이고 `accounting_policy`는 `SYNTHETIC_UNADOPTED`, `tax`는 `NOT_BOUND`입니다. 수익인식·세무 채택이 아닙니다.
 - 로컬 facade 계약은 `capital-local-facade/1` (`capital/contract/facade-v1.json`)입니다. `ProducerPort`의 기본 구현은 고정 FSM wrapper입니다. 양성·음성 vectors는 SEMANTIC_CONFORMANCE가 아니고, CAP-16 exact tuple은 NOT_BOUND입니다. 옵트인 `--producer gate-fake`는 127.0.0.1의 `LOCAL_FAKE_GATE`(`scripts/fake_gate.py`)에만 붙습니다. 그 라벨은 채택이 아니고 ProducerPort는 NOT_BOUND입니다. 옵트인 `--authorizer fake-idp`는 `POST /api/session`에서만 `scripts/fake_idp.py`의 HS256 토큰(커밋된 테스트 벡터 키, 자격 증명 아님)을 요구하는 `LOCAL_FAKE_IDP`이고, identity와 authentication은 NOT_BOUND입니다. 포트 목록은 [docs/SEAMS.md](docs/SEAMS.md)에 있습니다.
 - 어댑터 정체성 클레임 표(`tests/adapter_identity_claims.json`, `KIX_CAPITAL_ADAPTER_IDENTITY_CLAIMS_V1`, 30행). `capital/adapter_identity_claims.py`는 별도 핀 `e2a029d8ac3af7575888dac22fc4bf173ebec232`의 `docs/contracts/ADAPTER_EVENT_IDENTITY.md` §2 정체성·§3 기수·§5 경우 행렬을 `ObservationPort` fake와 loopback facade로 실행합니다. 라벨은 `CLAIM_CONFORMANCE`, 결과는 `SIMULATED`입니다. facade 명령은 `COMMAND_BOUNDARY_ANALOGUE`이며 `COMMAND_RECEIPT_IDEMPOTENCY_IS_NOT_EVENT_IDENTITY`를 명시합니다. facade에 없는 범위는 `ISOLATION_ONLY`, 수단은 `METHOD_IS_CONTENT_NOT_SCOPE_IN_LOCAL_PROFILE` divergence입니다. 실제 제공자·커널·SEMANTIC_CONFORMANCE 주장이 아닙니다. `scripts/adapter_identity_claims_check.py`는 체크아웃 없이 `SKIPPED`, `--protocol-dir`는 읽기 전용 절·needle 드리프트와 `SOURCE_SHA256 match|differs`를 보고합니다.
+- 일회성 다중 청구 참여 재생(`capital/participation.py`, `python3 -m capital.participation --input BOOK.json`). `docs/decisions/CAPITAL_PARTICIPATION_WINDOW.md`(`participation-window-decision`)의 여덟 잠정 `ADOPTED`와 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`의 `entries.revenue_participation.value`(비율·상한·정책 버전·기간 종료 규칙)만 읽어, 단일 계약·단일 수익자의 합성 분류액 북을 메모리에서만 다시 접습니다. 명세서는 `(book_id, agreement_id, anchor_day)`이고 `(sim_day, sequence)` 순서로만 접습니다. 제외 클래스를 뺀 잔여를 홀더 우선 → 선지급 상계 → 참여 순으로 분해하고, anchor+90일을 포함하는 창 안 보정만 정산 금액을 바꿉니다. 창 밖 사실은 진단과 입력 digest에 남기고 금액을 바꾸지 않으며, 양의 배정은 누적 한도 latch와 기간 `T`까지만, 환수는 그 명세서 순배정 한도입니다. 관측일 `as_of_day` 종료 기준으로 명세서가 닫히고 모두 닫히면 `FINAL_SIMULATED`입니다. 어떤 결과도 저장·전기하지 않고 `SIMULATED`·`SHADOW_NOT_APPLIED`·`UNSUPPORTED_BY_PINNED_FSM`·production `NOT_AUTHORIZED` 라벨과 거짓 실행 플래그를 유지합니다. 독립 계산 기대치는 `tests/vectors/participation_window.json`에 고정되고 `python3 scripts/participation_vectors.py --check`가 어긋난 JSON 경로를 보고하며 아무것도 다시 쓰지 않습니다.
 
 [청사진 요구사항·선행 매핑](docs/CAPITAL_REQUIREMENTS_KO.md), [API·연동 경계](docs/INTEGRATION.md), [검증 범위](docs/VALIDATION.md)를 참고하세요. 운영 절차는 [운영 핸드북](docs/OPERATOR_HANDBOOK_KO.md), [CAP 커버리지](docs/CAP_COVERAGE.md), [수용 점검표](docs/ACCEPTANCE_KO.md)에 있습니다. 채택된 금융 원장·수익참여·채권양수·담보/준비금·다중 자산·실제 Commerce/Protocol 연동은 정의와 선행조건을 유지하며 미구현 상태를 표시합니다. 로컬 복식 투영은 비채택 후보입니다.
 
@@ -336,6 +337,7 @@ python3 scripts/compat_preflight.py --check
 python3 -m unittest discover -s tests -p test_port_composition.py -v
 python3 scripts/forecast_vectors.py --check
 python3 scripts/risk_scenario_vectors.py --check
+python3 scripts/participation_vectors.py --check
 python3 scripts/docs_surface.py --check
 npm ci
 npx playwright install chromium
@@ -576,6 +578,30 @@ Focused synthetic inputs and expected diagnostics/maps live in
 rehashed tampered input). Check them with
 `python3 scripts/statement_trace_vectors.py --check`; deliberate updates require
 `python3 scripts/statement_trace_vectors.py --write`.
+### Operator repayment desk · SIMULATED
+
+At `#desk`, an organizer selects a drawn case, enters an `UNVERIFIED_ASSERTED`
+amount and optional synthetic `evidence_ref`, selects **서버 배정 미리보기**, then
+explicitly selects **모의 상환 명시적 기록** once. A prior explicit sim_day advance
+must have bound the terms (`REPAYMENT_TERMS_NOT_BOUND` otherwise). Preview uses
+recorded draw_day and sim_day, independently of the hypothetical day fields.
+It is a hypothetical constant-principal quote, **not a guaranteed posting
+allocation**: accumulated ledger dues, prior payments and held cash can change
+what posting records. All allocation amounts come from the server.
+
+The desk shows recorded default interest, interest, principal, held cash,
+synthetic evidence, F04 references and the receipt. `SIM_UNAPPLIED_MEMO` is a
+held memo; the desk cannot release or refund it. Advisory `close_gate` and quote
+`close_ready` never automatically close a case or change the existing close
+policy. Auditor records are read-only; observer and agent sessions cannot post.
+On UNKNOWN, the persisted operation blocks further commands across tabs and
+reloads. After a server restart, reload the page and use the explicit receipt
+lookup. A matching receipt restored from the file workspace clears UNKNOWN.
+If the receipt is missing or mismatched, the write block stays in place. A
+recovered receipt remains visible if the subsequent state refresh fails. No
+automatic retry occurs. Stale session/clock errors require a successful refresh
+and a fresh explicit preview. The direct F04 repayment flow remains
+available separately. Browser coverage: `tests/browser/repayment-desk.spec.cjs`.
 
 ## Offline SQLite projection cross-check
 
@@ -805,6 +831,16 @@ and [the operator handbook](docs/OPERATOR_HANDBOOK_KO.md#residual-obligations-re
 Focused checks: `python3 -m unittest discover -s tests -p test_residuals.py -v`
 and `python3 scripts/docs_surface.py --check`.
 
+Refund frontier analytics (SIMULATED / provisional):
+`GET /api/risk?refund_frontier=1&instance_id=…` requires `projection:read`.
+It returns integer-KRW boundaries, predecessor witnesses, per-advance margin
+measurements, affected cases, coverage and canonical source/result digests.
+Portfolio minima are `ASSESSED_CASES_ONLY`; incomplete beneficiary minima are
+null unless a validated existing breach proves zero. Immutable fixtures, missing
+line refund attribution and positive residual slice encumbrance are explicit
+diagnostics. This read writes no journal and makes no forecast or probability claim.
+Pinned synthetic evidence: `tests/vectors/refund_frontier.json`;
+`python3 scripts/refund_frontier_vectors.py --check`.
 Disposable UC3 hold replay: `tests/vectors/uc3_replay.json` pins synthetic
 arrival, boundary, conflict, capacity and operator-review evidence. Run
 `python3 scripts/uc3_replay.py --check` to compare it without rewriting it.
@@ -844,3 +880,18 @@ and [handbook](docs/OPERATOR_HANDBOOK_KO.md#loss-allowance-postings).
 ## Protocol delivery
 
 The local bundle pins kix-protocol `8ba7f6c36373ac0ec49246f51f7471c164ac3a28`. It contains all 69 tracked F04 and F01–F03 reference files, the two OpenAPI documents, the FSM command contract and the BOOTSTRAP SDK byte pins. For a read-only checkout at that SHA, run `python3 scripts/protocol_bundle.py --check --protocol-dir PATH` and `python3 scripts/protocol_bundle.py --test-vendor --protocol-dir PATH`. The latter runs both vendored suites and the database-free Stage-5 tests. The local gate checks the delivery tuple before each POST. CAP-16 and upstream query and source-map adoption stay `NOT_BOUND`.
+
+## 정산 지연과 상환 재원 보고서
+
+오프라인 CLI는 감사한 합성 작업공간에서 `demo-org-alpha`의 선택 선지급 상환 의무와 고유 정산 재원의 일별 충족액을 비교합니다. 아래 예제는 `tests/vectors/funding_gap/`의 같은 캡처를 사용합니다.
+
+```sh
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/timely.schedule.json
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/late.schedule.json
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/insufficient.schedule.json
+python3 scripts/funding_gap_vectors.py --check
+```
+
+60일의 합성 상환 의무는 10,115원입니다. 당일 유입이면 부족액은 0원, 이틀 지연이면 최대 10,115원과 말일 0원, 1원 적은 당일 유입이면 최대·말일 모두 1원입니다. 평가된 시나리오는 부족액이 있어도 종료 코드 0을 반환합니다. 모든 결과는 `SIMULATED`·`READ_ONLY_FIXTURE`이며 실행 권한은 `NOT_AUTHORIZED`입니다. [한국어 운영 절차](docs/OPERATOR_HANDBOOK_KO.md#오프라인-상환-재원-부족-보고서) · [입출력 계약](docs/INTEGRATION.md#offline-funding-gap-report)
+
+같은 정산 재원에서 양수 금액을 여러 번 유입시키는 일정은 각 유입의 `release_offset_krw`로 예산 안에서 서로 겹치지 않는 구간을 지정합니다. 구간이 누락되거나 겹치면 보고서는 `UNEVALUATED`를 반환합니다.

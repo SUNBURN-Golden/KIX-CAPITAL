@@ -871,6 +871,35 @@ JSON 디코딩 전 중첩이 32단계 이하인지 확인한다(`capital.facts.I
 
 <!-- /handbook-section -->
 
+### 상환 데스크 · SIMULATED / UNVERIFIED_ASSERTED
+
+`#desk`에서 organizer는 사례를 선택하고 양의 정수 모의 주장 금액과 선택적
+합성 evidence_ref를 입력한다. 계좌·실명·실제 입금 근거를 넣지 않는다.
+먼저 명시적 sim_day 진행으로 조건을 연결해야 한다. 연결 전에는
+`REPAYMENT_TERMS_NOT_BOUND`를 표시하며 자동으로 시간을 진행하지 않는다.
+**서버 배정 미리보기**로 연체이자·이자·원금·미배정 가정 금액을 확인한 뒤
+**모의 상환 명시적 기록**을 한 번 누른다. 가정 조회는 기록된 draw_day와
+sim_day를 쓰며 다른 화면의 가정 일자 입력을 사용하지 않는다.
+
+미리보기는 현재 원금을 일정하다고 보는 가정이며 실제 배정을 보장하지
+않는다. 실제 기록은 누적 이자, 이전 상환, 보유 현금을 사용하므로 결과가
+다를 수 있다. 화면의 기록된 dues, 배정, receipt의 entry_no·F04 참조·합성
+근거를 함께 확인한다. 모든 금액은 서버 결과이며 입금 검증이 아니다.
+`UNVERIFIED_ASSERTED`는 주장 금액이다. `SIM_UNAPPLIED_MEMO`는 보유 메모이며
+환불·해제 기능이 아니다. advisory close_gate와 가정 close_ready는 자동
+종결이나 종결 정책 변경을 뜻하지 않는다. 기존 직접 F04 상환 경로와 dossier
+다운로드는 별도로 유지한다.
+
+응답을 잃으면 operation_id와 전체 명령이 브라우저에 남고 다른 명령을
+차단한다. 서버를 재시작한 뒤에는 브라우저를 새로고침하고 **원 요청 결과
+조회**를 누른다. 파일 작업공간에서 복원된 기록이 원 명령과 일치하면
+UNKNOWN이 해소된다. 기록이 없거나 일치하지 않으면 재시작 뒤에도 쓰기
+차단을 유지한다. 명령은 자동으로 재전송되지 않는다. 결과 확인 후 상태
+새로고침에 실패하면 확인한 receipt는 계속 표시되며 다음 미리보기 전에
+상태를 다시 조회해야 한다. SESSION_CHANGED·SIM_CLOCK_STALE도 성공한 상태
+새로고침 뒤 명시적 미리보기가 필요하다. auditor는 읽기 전용 기록을 보고
+observer·agent는 상환을 제출할 수 없다.
+
 <!-- handbook-section:observation-http-fake -->
 
 ### observation-http-fake
@@ -1203,3 +1232,23 @@ policy_adopted=false / NOT_IN_EXPORT_V1입니다. V1·export·golden은 변경�
 ### Protocol delivery 8ba7f6c
 
 부분 환불은 B5 `REQUESTER`이며 수취인 액면을 유지하고 가용 현금을 기존 순서대로 배정한다. 부분 환불이 열린 동안 F04는 `REFUND_OBLIGATION_OPEN`을 반환한다. 정산 차이와 공유 노출 관측에는 호출자가 KRW tolerance와 limit를 각각 입력한다. 관측은 승인 권한을 부여하지 않으며 RC별 shadow 환불 분할은 `SHADOW_NOT_APPLIED`다.
+
+## 오프라인 상환 재원 부족 보고서
+
+저장소 루트에서 합성 캡처와 정산 유입 일정을 함께 지정한다. 서버를 시작할 필요가 없다. 결과는 표준 출력으로 한 줄의 JSON을 반환한다.
+
+```sh
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/timely.schedule.json
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/late.schedule.json
+python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule tests/vectors/funding_gap/insufficient.schedule.json
+```
+
+세 일정의 상환 의무는 논리일 60일에 10,115원이다. 당일 유입의 최대·말일 부족은 0원, 이틀 지연은 최대 10,115원과 말일 0원, 1원 적은 당일 유입은 최대·말일 모두 1원이다. `daily`에서 전일 이월과 미충족액, 당일 유입과 새 의무, 충족액과 일말 부족을 확인한다. `outside_horizon`은 종료일 뒤 유입과 의무를 각각 집계한다.
+
+다른 캡처를 검토하려면 기준일 종료 후의 `workspace.json`과 같은 컷의 `GET /api/portfolio/snapshot?instance_id=…` 결과를 확보한다. 일정의 `workspace_id`에는 파일 바이트의 SHA-256 앞에 `sha256:`을 붙이고, `snapshot_digest`에는 스냅샷이 반환한 값을 그대로 넣는다. `advance_ids`는 `demo-org-alpha`의 기존 인출을 선택한다. `sources: []`는 명시적으로 재원이 없는 상황이다. 정산 재원을 입력할 때는 `PROSPECTIVE_PRE_SETOFF_ALLOCATION` 가정과 예산, 기준 유입일, 지연 일수, 금액을 명시한다. 기초현금은 생략 시 0원이며 따로 가정할 때는 기준일과 출처별 내역을 함께 지정한다. 일정 파일은 1 MiB 이하의 로컬 JSON 파일이다. [필드와 검증 규칙](INTEGRATION.md#offline-funding-gap-report)
+
+동일한 정산 권리에서 양수 금액을 여러 번 유입시키려면 각각의 `release_offset_krw`를 입력한다. 시작값 0, 금액 40원인 유입과 시작값 40, 금액 40원인 유입은 예산에서 서로 다른 구간을 사용한다. 정산 권리를 다른 방식으로 참조해도 같은 예산을 기준으로 검증한다. 구간이 누락되거나 겹치면 `UNEVALUATED`를 반환한다.
+
+이자 발생은 각 구간의 F04 미상환 원금으로 검증하며, 기록된 상환은 당시 잔액과 공용 충당 순서에 따라 다시 확인한다. 선택하지 않은 선지급이 종결된 경우에도 이자 발생과 상환 근거가 확인되고 잔액이 모두 소거되어야 그 정산 재원을 사용할 수 있다. 이자 기록이 누락되거나 기장된 충당 내역이 어긋나면 해당 재원 또는 의무가 `NOT_BOUND`가 된다.
+
+`EVALUATED_HYPOTHETICAL`은 종료 코드 0이다. 입력 오류 `INVALID_INPUT`과 미평가 `UNEVALUATED`는 1이며, 행별 `NOT_BOUND` 사유와 작업공간 감사의 `failed_check`를 확인할 수 있다. 잘못된 CLI 인자에는 2를 반환한다. `SIMULATED`, `READ_ONLY_FIXTURE`, `HYPOTHETICAL_FUNDING_GAP`는 합성 재원과 상환 의무의 비교를 뜻한다. 가정은 잠정이며, 실행 권한은 `NOT_AUTHORIZED`이다.
