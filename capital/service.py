@@ -1616,6 +1616,10 @@ class CapitalService:
             self._require_day(to_day)
             if type(reason) is not str or not reason.strip() or len(reason) > _REASON_MAX:
                 raise ApiError('INVALID_ARGUMENTS')
+            try:
+                reason.encode('utf-8')
+            except UnicodeEncodeError:
+                raise ApiError('INVALID_ARGUMENTS')
             directive = body.get('writeoff')
             if 'writeoff' in body:
                 if type(directive) is not dict or 'op' in directive or 'instance_id' in directive:
