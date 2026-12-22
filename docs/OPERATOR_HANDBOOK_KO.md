@@ -101,7 +101,34 @@ python3 scripts/acceptance.py
 
 합격·불합격 문장은 [수용 점검표](ACCEPTANCE_KO.md)에 있다. 그 점검표를 사람이 채우기 전에는 수용이 아니다.
 
-`unit` 단계는 `python3 -m unittest discover -s tests -v` 다음에 `python3 scripts/decision_bindings.py --check`, `python3 scripts/finance_properties.py --seeds 200 --check`를 추가 명령으로 순서대로 실행한다. `storage-conformance` 단계도 벡터 discovery 다음에 `python3 -m unittest tests.test_crash_replay -v`를 둘째 명령으로 실행한다. `upstream-claims` 단계는 `python3 scripts/upstream_claims_check.py --execute`, `python3 scripts/agent_claims_check.py --execute`, `python3 scripts/read_model_claims_check.py` (`--protocol-dir` 없이는 행 SKIPPED), `python3 scripts/ce1_claims_check.py --execute`, `python3 scripts/adapter_identity_claims_check.py --execute`, `python3 scripts/lifecycle_claims_check.py --execute`, `python3 scripts/readiness_claims_check.py --execute` 일곱 명령을 순서대로 실행한다. FSM 계약 클레임 표(`tests/fsm_contract_claims.json`)는 unit discovery가 `tests/test_fsm_contract_claims.py`로도 실행하고, 단독 명령 `python3 scripts/fsm_contract_claims_check.py --execute`로도 돌린다. 그 표는 `upstream-claims` 단계의 명령이 아니다 — 네 번째 명령은 `python3 scripts/ce1_claims_check.py --execute`고 일곱 번째 명령은 `python3 scripts/readiness_claims_check.py --execute`다.
+`unit` 단계는 `python3 -m unittest discover -s tests -v` 다음에 `python3 scripts/decision_bindings.py --check`, `python3 scripts/finance_properties.py --seeds 200 --check`를 추가 명령으로 순서대로 실행한다. `storage-conformance` 단계도 벡터 discovery 다음에 `python3 -m unittest tests.test_crash_replay -v`를 둘째 명령으로 실행한다.
+
+### 현재 `upstream-claims` 단계
+
+`scripts/acceptance.py`의 `build_plan()`은 다음 일곱 명령을 순서대로 실행하도록 지정한다. 아래 노드별 기록의 명령 수와 합계(324행 등)는 각 노드 작성 당시의 값이다.
+
+| 순서 | 기본 명령 | 표의 행 수 |
+|---:|---|---:|
+| 1 | `python3 scripts/upstream_claims_check.py --execute` | 87 |
+| 2 | `python3 scripts/agent_claims_check.py --execute` | 94 |
+| 3 | `python3 scripts/read_model_claims_check.py` | 113 |
+| 4 | `python3 scripts/ce1_claims_check.py --execute` | 49 |
+| 5 | `python3 scripts/adapter_identity_claims_check.py --execute` | 30 |
+| 6 | `python3 scripts/lifecycle_claims_check.py --execute` | 12 |
+| 7 | `python3 scripts/readiness_claims_check.py --execute` | 13 |
+
+세 번째 명령에는 `--execute`를 붙이지 않는다. Protocol 체크아웃을 지정하지 않으면 이 명령은 `SKIPPED`를 출력하고 0행을 실행한다. `stages[*].skipped`에 해당 스크립트가 기록되며 나머지 여섯 명령은 로컬에서 실행된다. `python3 scripts/acceptance.py --protocol-dir PATH`로 실행하면 세 번째 명령에만 이 인자를 전달한다. 이때 읽기 모델 113행을 실행하고 체크아웃의 작업 트리에서 인용 절·문구·키 목록의 변경 여부를 읽기 전용으로 확인한다. 검사기 단독 실행 시 `--execute`는 인용 대조 없이 로컬 행만 실행한다.
+
+성공 시 예상하는 `CLAIM_CONFORMANCE` 집계는 다음과 같다. `SIMULATED` 검사이며 의미론적 적합성을 보증하지 않는다.
+
+| Protocol 체크아웃 | passed | total | failed | documented_divergences | skipped |
+|---|---:|---:|---:|---:|---|
+| 미지정 | 283 | 285 | 0 | 2 | `scripts/read_model_claims_check.py` |
+| 유효한 `--protocol-dir PATH` | 394 | 398 | 0 | 4 | 없음 |
+
+readiness의 2행과 읽기 모델 실행 시 추가되는 2행은 `DOCUMENTED_DIVERGENCE`로 따로 집계하므로 `total`에만 포함하고 `passed`에서는 제외한다.
+
+FSM 계약 클레임 표(`tests/fsm_contract_claims.json`)는 unit discovery가 `tests/test_fsm_contract_claims.py`로도 실행하고, 단독 명령 `python3 scripts/fsm_contract_claims_check.py --execute`로도 돌린다. 그 표는 `upstream-claims` 단계의 명령이 아니다 — 네 번째 명령은 `python3 scripts/ce1_claims_check.py --execute`고 일곱 번째 명령은 `python3 scripts/readiness_claims_check.py --execute`다.
 
 결정 노트 색인:
 
