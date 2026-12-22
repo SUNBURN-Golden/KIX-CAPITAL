@@ -311,6 +311,56 @@ test('delayed previous case response cannot overwrite changed case selection and
   });
 });
 
+test('INCOMPLETE portfolio snapshot still validates traces against the verified overlay cut', async ({page, request}) => {
+  await withServer(async base => {
+    const seen = watch(page);
+    // Make the snapshot INCOMPLETE without a usable cashflow section: deskData.overlay
+    // is never populated, but the overlay cut still matches snapshot.cut and is
+    // retained as recoveryOverlay. Valid traces must still render.
+    await page.route('**/api/portfolio/snapshot*', async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.complete = false;
+      body.status = 'INCOMPLETE';
+      body.completeness = {
+        ...body.completeness,
+        reasons: ['RECONCILIATION_FAILED'],
+        sections: {...body.completeness.sections, risk: 'NOT_BOUND'},
+      };
+      body.risk = null;
+      await route.fulfill({json: body});
+    });
+
+    const {trace: repayTrace} = await getTrace(request, base, 'sim-trace-repay');
+    await openDesk(page, base, 'sim-trace-repay', 'organizer');
+    const panel = page.locator('#desk-interest-trace');
+    await expect(page.locator('#desk-cash-status')).toContainText('INCOMPLETE');
+    await expect(page.locator('#desk-clock')).toContainText('overlay cut');
+
+    await page.locator('#desk-trace-open').click();
+    await expect(panel).toHaveAttribute('data-state', 'ready');
+    await expect(page.locator('#desk-trace-cut [data-field="advance_id"]')).toHaveText('sim-trace-repay');
+    await expect(page.locator('#desk-trace-segments tr')).toHaveCount(repayTrace.segments.length);
+    await expect(page.locator('#desk-trace-body')).toBeVisible();
+
+    // NOT_APPLICABLE sibling case uses the same verified cut.
+    await page.locator('#desk-case').selectOption('sim-trace-undrawn');
+    await expect(panel).toHaveAttribute('data-state', 'empty');
+    await expect(page.locator('#desk-trace-status')).toContainText('NOT_DRAWN');
+    await expect(page.locator('#desk-trace-cut [data-field="advance_id"]')).toHaveText('sim-trace-undrawn');
+
+    // Sound COMPUTED case with accrual segments.
+    await page.locator('#desk-case').selectOption('sim-trace-carry');
+    await expect(panel).toHaveAttribute('data-state', 'ready');
+    await expect(page.locator('#desk-trace-cut [data-field="advance_id"]')).toHaveText('sim-trace-carry');
+    await expect(page.locator('#desk-trace-segments tr').first()).toContainText('posted=');
+
+    expect(seen.posts).toEqual([]);
+    expect(seen.pageErrors).toEqual([]);
+    expect(seen.consoleErrors).toEqual([]);
+  });
+});
+
 test('distinct accessible states for empty history (NO_POSTINGS_YET & NOT_DRAWN), unavailable terms, and request/validation failures with retry', async ({page}) => {
   // 1. Empty history (NO_POSTINGS_YET and NOT_DRAWN) + error faults + recovery.
   await withServer(async base => {

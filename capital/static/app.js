@@ -1598,10 +1598,17 @@ const traceComp=value=>traceObj(value)&&Object.keys(value).length===8&&traceInt(
 const fmtRaw=value=>value===null||value===undefined?'—':String(value);
 const fmtKrw=value=>Number.isSafeInteger(value)?number(value):'—';
 function traceAllowed(){return deskOpen()&&['organizer','auditor'].includes(currentRole())&&state?.auth?.role===currentRole()&&can('projection:read');}
+function traceCut(desk){
+ // overlay is absent when the portfolio snapshot is INCOMPLETE (or for
+ // disposable books whose cut never matches the cashflow section), so fall
+ // back to the cut recovery already verified against the same overlay.
+ return desk?.overlay||desk?.recoveryOverlay||desk?.snapshot?.cut||null;
+}
 function traceCutKey(){
  if(!state||!deskData)return null;
- const ov=deskData.overlay?.overlay_state_digest??deskData.snapshot?.cut?.overlay_state_digest??'';
- const day=deskData.overlay?.sim_day??deskData.snapshot?.cut?.sim_day??'';
+ const cut=traceCut(deskData);
+ const ov=cut?.overlay_state_digest??'';
+ const day=cut?.sim_day??'';
  const man=deskData.manifest?.content_digest??'';
  return `${state.instance_id}|${state.state_digest}|${ov}|${day}|${man}|${sessionGeneration}|${currentRole()}`;
 }
@@ -1732,11 +1739,10 @@ function traceValid(body,expected){
  if(!traceObj(cut)||!digestOk(cut.state_digest)||!digestOk(cut.overlay_state_digest)||!traceInt(cut.journal_length)||!traceInt(cut.overlay_journal_length)||!traceTermsBindingValid(cut.terms_binding))return false;
  if(cut.state_digest!==body.observed_state_digest||cut.state_digest!==expected.stateDigest)return false;
  if(!traceTotalsValid(body.totals))return false;
- if(expected.overlay){
-  if(cut.overlay_state_digest!==expected.overlay.overlay_state_digest||body.sim_day!==expected.overlay.sim_day)return false;
+ if(expected.overlayCut){
+  if(cut.overlay_state_digest!==expected.overlayCut.overlay_state_digest||body.sim_day!==expected.overlayCut.sim_day)return false;
  }else{
   if(!expected.termsUnavailable||!traceStatusBlock(body.totals)||body.totals.status!=='NOT_BOUND')return false;
-  if(expected.snapshotCut&&(cut.overlay_state_digest!==expected.snapshotCut.overlay_state_digest||body.sim_day!==expected.snapshotCut.sim_day))return false;
  }
  if(expected.manifest){
   const entries=expected.manifest.sections?.journal?.body?.entries;
@@ -1994,8 +2000,7 @@ async function loadInterestTrace(){
   const termsUnavailable=capturedState.terms?.status==='NOT_BOUND'||capturedDesk.snapshot?.completeness?.terms==='NOT_BOUND'||snapReasons.includes('TERMS_NOT_BOUND')||snapReasons.includes('DRAW_RECEIPT_GATE_MISSING');
   const expected={
    advanceId:id,instanceId:capturedState.instance_id,stateDigest:capturedState.state_digest,
-   overlay:capturedDesk.overlay||null,snapshotCut:capturedDesk.snapshot?.cut||null,
-   manifest:capturedDesk.manifest||null,termsUnavailable,
+   overlayCut:traceCut(capturedDesk),manifest:capturedDesk.manifest||null,termsUnavailable,
   };
   if(!traceValid(body,expected))throw Error('INVALID_INTEREST_TRACE');
   paintInterestTrace(body);
@@ -2021,7 +2026,7 @@ function syncInterestTrace(){
  ++traceState.epoch;
  traceState.data=null;traceState.caseId=selected??null;traceState.cutKey=cutKey;traceState.stateRef=state;traceState.deskRef=deskData;
  clearTraceContent();
- if(wasOpen&&selected&&!refreshInFlight){
+ if(wasOpen&&selected&&!busy&&!refreshInFlight){
   traceState.open=true;
   void loadInterestTrace();
  }else{
