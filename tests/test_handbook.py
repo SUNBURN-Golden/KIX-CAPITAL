@@ -320,6 +320,7 @@ class HandbookTests(unittest.TestCase):
             'coa-candidate-projection': ('GET /api/projection?mode=coa-candidate', 'GET /api/reconciliation?mode=coa-candidate', 'SIMULATION_FIXED_V2', 'SYNTHETIC_UNADOPTED', '9790', 'coa_candidate_totals_vs_v1', 'interest_ledger_vs_projection'),
             'audit60-fix2': ('KIX_CAPITAL_EXPORT_MANIFEST_V2', 'KIX_CAPITAL_EXPORT_MANIFEST_V3', 'overlaypart', 'SECTION_SET', 'overlay_fold_digest_equals_persisted', 'tests/golden/overlay_demo.json'),
             'overlay-repayment-posting': ('post_repayment', 'REPAYMENT_ADVANCE_STATE', 'REPAYMENT_UNAPPLIED_CAP', 'SIM_UNAPPLIED_MEMO', 'UNPOSTED_F04_REPAY'),
+            'observation-http-fake': ('capital/observation_http.py', 'scripts/fake_observation.py', 'LOCAL_FAKE_OBSERVATION', 'OBSERVATION_UNAVAILABLE', 'INVALID_JSON', 'REPLY_TOO_LARGE', 'IDENTITY_MISMATCH', 'NON_LOOPBACK', 'NOT_BOUND', 'tests/test_observation_http.py', 'SIMULATED'),
         }
         for name, words in needed.items():
             start = text.index(f'<!-- handbook-section:{name} -->')
@@ -392,6 +393,17 @@ class HandbookTests(unittest.TestCase):
             self.assertIn(f'### {name}', body)
             for word in words:
                 self.assertIn(word, body, (name, word))
+
+    def test_cashflow_desk_boundaries_and_verification(self):
+        text = HANDBOOK.read_text(encoding='utf-8')
+        start = text.index('<!-- handbook-section:portfolio-cashflow-desk -->')
+        body = text[start:text.index('<!-- /handbook-section -->', start)]
+        for word in ('GET /api/portfolio/snapshot?instance_id=', 'snapshot_digest', 'sim_day',
+                     'SETTLEMENT_CASH_IN', 'PRINCIPAL', 'CONTRACT_INTEREST', 'EXPECTED_DAY_NOT_PROVIDED',
+                     'NOT_APPLICABLE', 'INCOMPLETE', 'NOT_BOUND', 'MATURITY_WINDOW', 'PAST_MATURITY',
+                     '가용 현금 잔액', '상환을 게시하지', 'tests/test_portfolio_cashflow_desk.py',
+                     'tests/browser/portfolio-cashflow-desk.spec.cjs', 'observer', '375px'):
+            self.assertIn(word, body)
 
     def test_docs_name_the_checkers_and_their_stage_placement(self):
         plan = {stage['id']: stage for stage in acceptance_ladder.build_plan()}

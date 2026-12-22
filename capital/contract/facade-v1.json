@@ -577,6 +577,36 @@
     },
     {
       "method": "GET",
+      "path": "/api/cases/{advance_id}/interest-trace",
+      "operationId": "local_case_interest_trace",
+      "dispatch": "/api/cases/",
+      "kind": "api",
+      "response": {
+        "$ref": "#/definitions/interest_trace"
+      },
+      "errors": [
+        "INVALID_TARGET",
+        "LOOPBACK_HOST_REQUIRED",
+        "ORIGIN_REJECTED",
+        "CROSS_SITE_REJECTED",
+        "NOT_FOUND",
+        "ROLE_UNKNOWN",
+        "LOCAL_TOKEN_REQUIRED",
+        "ROLE_MISMATCH",
+        "SESSION_REQUIRED",
+        "ROLE_FORBIDDEN",
+        "SESSION_CHANGED",
+        "INVALID_ARGUMENTS",
+        "READ_ONLY_INVARIANT",
+        "CASE_NOT_FOUND"
+      ],
+      "permission": "projection:read",
+      "query": [
+        "instance_id"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/portfolio/snapshot",
       "operationId": "local_portfolio_snapshot",
       "dispatch": "/api/portfolio/snapshot",
@@ -1762,9 +1792,23 @@
         "SESSION_REQUIRED",
         "ROLE_FORBIDDEN",
         "READ_ONLY_INVARIANT",
-        "NOT_BOUND"
+        "NOT_BOUND",
+        "INVALID_ARGUMENTS",
+        "SESSION_CHANGED",
+        "WORKSPACE_UNREADABLE",
+        "WORKSPACE_LOCKED",
+        "WORKSPACE_WRITE_FAILED"
       ],
-      "permission": "projection:read"
+      "permission": "projection:read",
+      "query": [
+        "refund_frontier",
+        "instance_id"
+      ],
+      "query_contract": {
+        "opt_in": "refund_frontier=1",
+        "when_present": "exactly one refund_frontier=1, exactly one nonblank current instance_id, no other parameters; authorization first; missing/blank/stale identity SESSION_CHANGED; malformed or duplicate parameters INVALID_ARGUMENTS",
+        "when_absent": "legacy query handling unchanged"
+      }
     },
     {
       "method": "GET",
@@ -13704,7 +13748,10 @@
           "type": "string"
         },
         "sim_day": {
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "terms_version": {
           "type": [
@@ -13735,6 +13782,9 @@
         },
         "observed_state_digest": {
           "type": "string"
+        },
+        "refund_frontier": {
+          "$ref": "#/definitions/refund_frontier"
         }
       }
     },
@@ -13844,6 +13894,9 @@
         },
         "observed_state_digest": {
           "type": "string"
+        },
+        "refund_frontier": {
+          "$ref": "#/definitions/refund_frontier"
         }
       }
     },
@@ -20436,6 +20489,898 @@
         }
       }
     },
+    "interest_trace_component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "days",
+        "rate_bps",
+        "cumulative_before",
+        "cumulative_after",
+        "exact_increment",
+        "posted_krw",
+        "remainder_before",
+        "remainder_after"
+      ],
+      "properties": {
+        "days": {
+          "type": "integer"
+        },
+        "rate_bps": {
+          "type": "integer"
+        },
+        "cumulative_before": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        },
+        "cumulative_after": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        },
+        "exact_increment": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        },
+        "posted_krw": {
+          "type": "integer"
+        },
+        "remainder_before": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        },
+        "remainder_after": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        }
+      }
+    },
+    "interest_trace_accrual_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "advance_id",
+        "tier",
+        "terms_version",
+        "principal",
+        "draw_day",
+        "maturity_day",
+        "from_day",
+        "to_day",
+        "contractual_days",
+        "default_days",
+        "contract_bps",
+        "default_bps",
+        "posted_contract_krw",
+        "posted_default_krw",
+        "cumulative_contract_exact",
+        "cumulative_default_exact"
+      ],
+      "properties": {
+        "advance_id": {
+          "type": "string"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "terms_version": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "integer"
+        },
+        "draw_day": {
+          "type": "integer"
+        },
+        "maturity_day": {
+          "type": "integer"
+        },
+        "from_day": {
+          "type": "integer"
+        },
+        "to_day": {
+          "type": "integer"
+        },
+        "contractual_days": {
+          "type": "integer"
+        },
+        "default_days": {
+          "type": "integer"
+        },
+        "contract_bps": {
+          "type": "integer"
+        },
+        "default_bps": {
+          "type": "integer"
+        },
+        "posted_contract_krw": {
+          "type": "integer"
+        },
+        "posted_default_krw": {
+          "type": "integer"
+        },
+        "cumulative_contract_exact": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        },
+        "cumulative_default_exact": {
+          "type": "string",
+          "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+        },
+        "recovery_witness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policy_version",
+            "denominator",
+            "stop_day"
+          ],
+          "properties": {
+            "policy_version": {
+              "const": "DEFAULT_RECOVERY_V1"
+            },
+            "denominator": {
+              "type": "integer"
+            },
+            "stop_day": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "interest_trace_segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "overlay_index",
+        "overlay_id",
+        "after_journal_index",
+        "sim_day",
+        "recorded_payload",
+        "components"
+      ],
+      "properties": {
+        "overlay_index": {
+          "type": "integer"
+        },
+        "overlay_id": {
+          "type": "string"
+        },
+        "after_journal_index": {
+          "type": "integer"
+        },
+        "sim_day": {
+          "type": "integer"
+        },
+        "recorded_payload": {
+          "$ref": "#/definitions/interest_trace_accrual_payload"
+        },
+        "components": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "contract",
+                "default"
+              ],
+              "properties": {
+                "status": {
+                  "const": "COMPUTED"
+                },
+                "contract": {
+                  "$ref": "#/definitions/interest_trace_component"
+                },
+                "default": {
+                  "$ref": "#/definitions/interest_trace_component"
+                }
+              }
+            },
+            {
+              "$ref": "#/definitions/dossier_unbound"
+            },
+            {
+              "$ref": "#/definitions/dossier_skipped"
+            }
+          ]
+        }
+      }
+    },
+    "interest_trace_repayment_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "advance_ref",
+        "amount_krw",
+        "unapplied_before_krw",
+        "allocation",
+        "witness",
+        "terms_binding",
+        "f04_operation_id",
+        "f04_receipt_ref",
+        "label",
+        "basis"
+      ],
+      "properties": {
+        "advance_ref": {
+          "type": "string"
+        },
+        "amount_krw": {
+          "type": "integer"
+        },
+        "unapplied_before_krw": {
+          "type": "integer"
+        },
+        "allocation": {
+          "$ref": "#/definitions/overlay_repayment_split"
+        },
+        "witness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "denominator",
+            "paid_interest_krw",
+            "paid_default_krw",
+            "principal_before_krw",
+            "accrued_interest_num",
+            "accrued_default_num"
+          ],
+          "properties": {
+            "denominator": {
+              "type": "integer"
+            },
+            "paid_interest_krw": {
+              "type": "integer"
+            },
+            "paid_default_krw": {
+              "type": "integer"
+            },
+            "principal_before_krw": {
+              "type": "integer"
+            },
+            "accrued_interest_num": {
+              "type": "string"
+            },
+            "accrued_default_num": {
+              "type": "string"
+            }
+          }
+        },
+        "terms_binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "terms_version"
+          ],
+          "properties": {
+            "terms_version": {
+              "type": "string"
+            }
+          }
+        },
+        "f04_operation_id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "f04_receipt_ref": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "label": {
+          "const": "SIMULATED"
+        },
+        "basis": {
+          "const": "SIM_REPAY_MEMO"
+        },
+        "evidence_ref": {
+          "type": "string"
+        },
+        "proposal_id": {
+          "type": "string"
+        }
+      }
+    },
+    "interest_trace_payment": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "overlay_index",
+            "overlay_id",
+            "after_journal_index",
+            "sim_day",
+            "payment_basis",
+            "f04_receipt",
+            "f04_journal_row",
+            "kind",
+            "recorded_payload"
+          ],
+          "properties": {
+            "overlay_index": {
+              "type": "integer"
+            },
+            "overlay_id": {
+              "type": "string"
+            },
+            "after_journal_index": {
+              "type": "integer"
+            },
+            "sim_day": {
+              "type": "integer"
+            },
+            "payment_basis": {
+              "const": "UNVERIFIED_ASSERTED"
+            },
+            "f04_receipt": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/definitions/accepted_receipt"
+                }
+              ]
+            },
+            "f04_journal_row": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "journal_index",
+                    "entry"
+                  ],
+                  "properties": {
+                    "journal_index": {
+                      "type": "integer"
+                    },
+                    "entry": {
+                      "$ref": "#/definitions/journal_entry"
+                    }
+                  }
+                }
+              ]
+            },
+            "kind": {
+              "const": "repayment"
+            },
+            "recorded_payload": {
+              "$ref": "#/definitions/interest_trace_repayment_payload"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "overlay_index",
+            "overlay_id",
+            "after_journal_index",
+            "sim_day",
+            "payment_basis",
+            "f04_receipt",
+            "f04_journal_row",
+            "kind",
+            "recorded_payload"
+          ],
+          "properties": {
+            "overlay_index": {
+              "type": "integer"
+            },
+            "overlay_id": {
+              "type": "string"
+            },
+            "after_journal_index": {
+              "type": "integer"
+            },
+            "sim_day": {
+              "type": "integer"
+            },
+            "payment_basis": {
+              "const": "UNVERIFIED_ASSERTED"
+            },
+            "f04_receipt": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/definitions/accepted_receipt"
+                }
+              ]
+            },
+            "f04_journal_row": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "journal_index",
+                    "entry"
+                  ],
+                  "properties": {
+                    "journal_index": {
+                      "type": "integer"
+                    },
+                    "entry": {
+                      "$ref": "#/definitions/journal_entry"
+                    }
+                  }
+                }
+              ]
+            },
+            "kind": {
+              "const": "RECOVERY"
+            },
+            "recorded_payload": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Recorded recovery/context evidence copied verbatim, validated by the authoritative overlay fold; no reader-defined policy schema."
+            }
+          }
+        }
+      ]
+    },
+    "interest_trace_event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "overlay_index",
+        "overlay_id",
+        "after_journal_index",
+        "sim_day",
+        "kind",
+        "recorded_payload"
+      ],
+      "properties": {
+        "overlay_index": {
+          "type": "integer"
+        },
+        "overlay_id": {
+          "type": "string"
+        },
+        "after_journal_index": {
+          "type": "integer"
+        },
+        "sim_day": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "margin_call",
+            "margin_cure",
+            "margin_acceleration",
+            "default_eligible_proposal",
+            "default_anchor",
+            "WRITEOFF",
+            "acceleration_event"
+          ]
+        },
+        "recorded_payload": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Recorded recovery/context evidence copied verbatim, validated by the authoritative overlay fold; no reader-defined policy schema."
+        }
+      }
+    },
+    "interest_trace_totals": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "reconciled",
+            "posted_krw",
+            "cumulative_exact",
+            "repayment",
+            "recovery_paid",
+            "writeoff_adjustments",
+            "residual_recovery_krw",
+            "recovery_fold",
+            "due_reader"
+          ],
+          "properties": {
+            "status": {
+              "const": "COMPUTED"
+            },
+            "reconciled": {
+              "const": true
+            },
+            "posted_krw": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "contract",
+                "default"
+              ],
+              "properties": {
+                "contract": {
+                  "type": "integer"
+                },
+                "default": {
+                  "type": "integer"
+                }
+              }
+            },
+            "cumulative_exact": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "contract",
+                "default"
+              ],
+              "properties": {
+                "contract": {
+                  "type": "string",
+                  "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+                },
+                "default": {
+                  "type": "string",
+                  "pattern": "(0|[1-9][0-9]*)/[1-9][0-9]*"
+                }
+              }
+            },
+            "repayment": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "paid_default_krw",
+                "paid_interest_krw",
+                "principal_krw",
+                "unapplied_cash_krw",
+                "postings"
+              ],
+              "properties": {
+                "paid_default_krw": {
+                  "type": "integer"
+                },
+                "paid_interest_krw": {
+                  "type": "integer"
+                },
+                "principal_krw": {
+                  "type": "integer"
+                },
+                "unapplied_cash_krw": {
+                  "type": "integer"
+                },
+                "postings": {
+                  "type": "integer"
+                }
+              }
+            },
+            "recovery_paid": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "paid_default_krw",
+                "paid_interest_krw",
+                "principal_recovered_krw"
+              ],
+              "properties": {
+                "paid_default_krw": {
+                  "type": "integer"
+                },
+                "paid_interest_krw": {
+                  "type": "integer"
+                },
+                "principal_recovered_krw": {
+                  "type": "integer"
+                }
+              }
+            },
+            "writeoff_adjustments": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "writeoff_principal_krw",
+                "accrued_interest_reversed_krw",
+                "suspended_interest_released_krw"
+              ],
+              "properties": {
+                "writeoff_principal_krw": {
+                  "type": "integer"
+                },
+                "accrued_interest_reversed_krw": {
+                  "type": "integer"
+                },
+                "suspended_interest_released_krw": {
+                  "type": "integer"
+                }
+              }
+            },
+            "residual_recovery_krw": {
+              "type": "integer"
+            },
+            "recovery_fold": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "principal_recovered_krw",
+                "paid_interest_krw",
+                "paid_default_krw",
+                "written_off_krw",
+                "residual_claim_krw",
+                "writeoff_sim_day"
+              ],
+              "properties": {
+                "principal_recovered_krw": {
+                  "type": "integer"
+                },
+                "paid_interest_krw": {
+                  "type": "integer"
+                },
+                "paid_default_krw": {
+                  "type": "integer"
+                },
+                "written_off_krw": {
+                  "type": "integer"
+                },
+                "residual_claim_krw": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "writeoff_sim_day": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "due_reader": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "interest_due_krw",
+                "default_interest_due_krw",
+                "recovery_position"
+              ],
+              "properties": {
+                "interest_due_krw": {
+                  "type": "integer"
+                },
+                "default_interest_due_krw": {
+                  "type": "integer"
+                },
+                "recovery_position": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "principal_krw",
+                        "interest_krw",
+                        "default_interest_krw",
+                        "claim_krw"
+                      ],
+                      "properties": {
+                        "principal_krw": {
+                          "type": "integer"
+                        },
+                        "interest_krw": {
+                          "type": "integer"
+                        },
+                        "default_interest_krw": {
+                          "type": "integer"
+                        },
+                        "claim_krw": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/definitions/dossier_unbound"
+        },
+        {
+          "$ref": "#/definitions/dossier_skipped"
+        }
+      ]
+    },
+    "interest_trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "label",
+        "mode",
+        "advance_id",
+        "drawn",
+        "sim_day",
+        "clock_source",
+        "cut",
+        "segments",
+        "payments",
+        "events",
+        "totals",
+        "diagnostics",
+        "trace_digest",
+        "funds_executed",
+        "workspace_mutated",
+        "write_authorized",
+        "instance_id",
+        "observed_state_digest"
+      ],
+      "properties": {
+        "format": {
+          "const": "KIX_CAPITAL_INTEREST_TRACE_V1"
+        },
+        "label": {
+          "const": "SIMULATED"
+        },
+        "mode": {
+          "const": "READ_ONLY_INTEREST_TRACE"
+        },
+        "advance_id": {
+          "type": "string"
+        },
+        "drawn": {
+          "type": "boolean"
+        },
+        "sim_day": {
+          "type": "integer"
+        },
+        "clock_source": {
+          "const": "SIM_LOGICAL_CLOCK"
+        },
+        "cut": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state_digest",
+            "overlay_state_digest",
+            "journal_length",
+            "overlay_journal_length",
+            "terms_binding"
+          ],
+          "properties": {
+            "state_digest": {
+              "type": "string"
+            },
+            "overlay_state_digest": {
+              "type": "string"
+            },
+            "journal_length": {
+              "type": "integer"
+            },
+            "overlay_journal_length": {
+              "type": "integer"
+            },
+            "terms_binding": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "terms_version",
+                    "status",
+                    "sim_day"
+                  ],
+                  "properties": {
+                    "terms_version": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "sim_day": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/interest_trace_segment"
+          }
+        },
+        "payments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/interest_trace_payment"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/interest_trace_event"
+          }
+        },
+        "totals": {
+          "$ref": "#/definitions/interest_trace_totals"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "status",
+              "reason"
+            ],
+            "properties": {
+              "scope": {
+                "enum": [
+                  "computed",
+                  "segments",
+                  "payments"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "NOT_BOUND",
+                  "NOT_APPLICABLE"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "trace_digest": {
+          "type": "string",
+          "pattern": "[0-9a-f]{64}"
+        },
+        "funds_executed": {
+          "const": false
+        },
+        "workspace_mutated": {
+          "const": false
+        },
+        "write_authorized": {
+          "const": false
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "observed_state_digest": {
+          "type": "string"
+        }
+      }
+    },
     "credit_open_terms": {
       "additionalProperties": false,
       "properties": {
@@ -20609,6 +21554,735 @@
         "terms"
       ],
       "type": "object"
+    },
+    "frontier_line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id",
+        "payee_label",
+        "attribution_source",
+        "outstanding_krw",
+        "refund_open_krw",
+        "eligible_krw"
+      ],
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "payee_label": {
+          "type": "string"
+        },
+        "attribution_source": {
+          "type": "string"
+        },
+        "outstanding_krw": {
+          "type": "integer"
+        },
+        "refund_open_krw": {
+          "type": "integer"
+        },
+        "eligible_krw": {
+          "type": "integer"
+        }
+      }
+    },
+    "frontier_allocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id",
+        "payee_label",
+        "refund_krw"
+      ],
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "payee_label": {
+          "type": "string"
+        },
+        "refund_krw": {
+          "type": "integer"
+        }
+      }
+    },
+    "frontier_measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eligible_face_krw",
+        "advance_rate_bps",
+        "base_krw",
+        "outstanding_krw",
+        "headroom_krw",
+        "breach"
+      ],
+      "properties": {
+        "eligible_face_krw": {
+          "type": "integer"
+        },
+        "advance_rate_bps": {
+          "type": "integer"
+        },
+        "base_krw": {
+          "type": "integer"
+        },
+        "outstanding_krw": {
+          "type": "integer"
+        },
+        "headroom_krw": {
+          "type": "integer"
+        },
+        "breach": {
+          "type": "boolean"
+        }
+      }
+    },
+    "frontier_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "advance_id",
+        "status",
+        "reason",
+        "evaluation"
+      ],
+      "properties": {
+        "advance_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "BREACH_FRONTIER_KRW",
+            "ALREADY_BREACHED_ZERO_SHOCK",
+            "FRONTIER_UNDEFINED_NO_OUTSTANDING",
+            "NOT_COMPUTED_TERMINAL",
+            "NOT_COMPUTED_MISSING_INPUTS",
+            "NOT_COMPUTED_UNSUPPORTED_EVALUATION",
+            "NOT_COMPUTED_AMBIGUOUS_LINE_OWNERSHIP",
+            "NOT_COMPUTED_SLICE_ENCUMBRANCE",
+            "NOT_COMPUTED_INCOMPLETE_SCOPE",
+            "NOT_COMPUTED_WORKSPACE_SCOPE"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evaluation": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/frontier_measurement"
+            }
+          ]
+        }
+      }
+    },
+    "frontier_witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frontier_krw",
+        "selected_advance_id",
+        "allocation",
+        "predecessor_allocation",
+        "advance_evaluations_at_frontier",
+        "advance_evaluations_at_predecessor",
+        "evaluation_complete",
+        "affected_advance_ids"
+      ],
+      "properties": {
+        "frontier_krw": {
+          "type": "integer"
+        },
+        "selected_advance_id": {
+          "type": "string"
+        },
+        "allocation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/frontier_allocation"
+          }
+        },
+        "predecessor_allocation": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/frontier_allocation"
+              }
+            }
+          ]
+        },
+        "advance_evaluations_at_frontier": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/frontier_evaluation"
+          }
+        },
+        "advance_evaluations_at_predecessor": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/frontier_evaluation"
+              }
+            }
+          ]
+        },
+        "evaluation_complete": {
+          "type": "boolean"
+        },
+        "affected_advance_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "frontier_margin_terms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payees",
+        "advance_rate_bps"
+      ],
+      "properties": {
+        "payees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "advance_rate_bps": {
+          "type": "integer"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "tier_id": {
+          "type": "string"
+        },
+        "cure_window_days": {
+          "type": "integer"
+        },
+        "cure_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "grace_days": {
+          "type": "integer"
+        },
+        "maturity_day": {
+          "type": "integer"
+        },
+        "terms_version": {
+          "type": "string"
+        }
+      }
+    },
+    "frontier_case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "advance_id",
+        "claim_id",
+        "beneficiary_role",
+        "phase",
+        "writeoff",
+        "outstanding_krw",
+        "gate",
+        "draw_day",
+        "margin_terms",
+        "input_binding",
+        "lines",
+        "domain_max_krw",
+        "witness",
+        "status",
+        "outcome",
+        "reason",
+        "frontier_krw"
+      ],
+      "properties": {
+        "advance_id": {
+          "type": "string"
+        },
+        "claim_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "beneficiary_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "writeoff": {
+          "type": "boolean"
+        },
+        "outstanding_krw": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draw_day": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "margin_terms": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/frontier_margin_terms"
+            }
+          ]
+        },
+        "input_binding": {
+          "enum": [
+            "BOUND",
+            "NOT_BOUND"
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/frontier_line"
+          }
+        },
+        "domain_max_krw": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "witness": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/frontier_witness"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "BREACH_FRONTIER_KRW",
+            "ALREADY_BREACHED_ZERO_SHOCK",
+            "FRONTIER_UNDEFINED_NO_OUTSTANDING",
+            "NOT_COMPUTED_TERMINAL",
+            "NOT_COMPUTED_MISSING_INPUTS",
+            "NOT_COMPUTED_UNSUPPORTED_EVALUATION",
+            "NOT_COMPUTED_AMBIGUOUS_LINE_OWNERSHIP",
+            "NOT_COMPUTED_SLICE_ENCUMBRANCE",
+            "NOT_COMPUTED_INCOMPLETE_SCOPE",
+            "NOT_COMPUTED_WORKSPACE_SCOPE"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "FIRST_BREACH",
+            "ALREADY_BREACHED",
+            "NO_BREACH_IN_DOMAIN",
+            "EXCLUDED",
+            "UNAVAILABLE",
+            "UNSUPPORTED"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "frontier_krw": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "frontier_beneficiary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "beneficiary_role",
+        "advance_ids",
+        "status",
+        "outcome",
+        "frontier_krw",
+        "evaluation_complete",
+        "witness"
+      ],
+      "properties": {
+        "beneficiary_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advance_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "enum": [
+            "BREACH_FRONTIER_KRW",
+            "ALREADY_BREACHED_ZERO_SHOCK",
+            "FRONTIER_UNDEFINED_NO_OUTSTANDING",
+            "NOT_COMPUTED_TERMINAL",
+            "NOT_COMPUTED_MISSING_INPUTS",
+            "NOT_COMPUTED_UNSUPPORTED_EVALUATION",
+            "NOT_COMPUTED_AMBIGUOUS_LINE_OWNERSHIP",
+            "NOT_COMPUTED_SLICE_ENCUMBRANCE",
+            "NOT_COMPUTED_INCOMPLETE_SCOPE",
+            "NOT_COMPUTED_WORKSPACE_SCOPE"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "FIRST_BREACH",
+            "ALREADY_BREACHED",
+            "NO_BREACH_IN_DOMAIN",
+            "EXCLUDED",
+            "UNAVAILABLE",
+            "UNSUPPORTED"
+          ]
+        },
+        "frontier_krw": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "evaluation_complete": {
+          "type": "boolean"
+        },
+        "witness": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/frontier_witness"
+            }
+          ]
+        }
+      }
+    },
+    "frontier_registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "overlay_journal_digest",
+        "overlay_journal_count",
+        "fold_success",
+        "capture_complete",
+        "section_present",
+        "queried_claim_ids",
+        "lookups"
+      ],
+      "properties": {
+        "overlay_journal_digest": {
+          "type": "string"
+        },
+        "overlay_journal_count": {
+          "type": "integer"
+        },
+        "fold_success": {
+          "type": "boolean"
+        },
+        "capture_complete": {
+          "type": "boolean"
+        },
+        "section_present": {
+          "type": "boolean"
+        },
+        "queried_claim_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lookups": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "canonical_row_json",
+                "row_digest"
+              ],
+              "properties": {
+                "canonical_row_json": {
+                  "type": "string"
+                },
+                "row_digest": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "frontier_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace",
+        "scope",
+        "financial_inputs_digest",
+        "capture_digest",
+        "registry",
+        "policy"
+      ],
+      "properties": {
+        "workspace": {
+          "enum": [
+            "SIMULATED_DISPOSABLE_BOOK",
+            "READ_ONLY_FIXTURE"
+          ]
+        },
+        "scope": {
+          "const": "SERVICE_MANAGED_MUTATIONS_ONLY"
+        },
+        "financial_inputs_digest": {
+          "type": "string"
+        },
+        "capture_digest": {
+          "type": "string"
+        },
+        "registry": {
+          "$ref": "#/definitions/frontier_registry"
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "reason",
+            "notes_source",
+            "note_sha256"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "BOUND",
+                "NOT_BOUND",
+                "UNSUPPORTED"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "notes_source": {
+              "type": "string"
+            },
+            "note_sha256": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "refund_frontier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "hypothetical",
+        "applied",
+        "margin_call_recorded",
+        "default_eligibility_changed",
+        "journal_written",
+        "funds_executed",
+        "policy_adopted",
+        "status",
+        "provisional",
+        "cases",
+        "beneficiaries",
+        "portfolio",
+        "coverage",
+        "source",
+        "inputs_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "label": {
+          "const": "SIMULATED"
+        },
+        "hypothetical": {
+          "const": true
+        },
+        "applied": {
+          "const": false
+        },
+        "margin_call_recorded": {
+          "const": false
+        },
+        "default_eligibility_changed": {
+          "const": false
+        },
+        "journal_written": {
+          "const": false
+        },
+        "funds_executed": {
+          "const": false
+        },
+        "policy_adopted": {
+          "const": false
+        },
+        "status": {
+          "const": "PROVISIONAL_PRODUCT_DECISION"
+        },
+        "provisional": {
+          "const": true
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/frontier_case"
+          }
+        },
+        "beneficiaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/frontier_beneficiary"
+          }
+        },
+        "portfolio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "frontier_krw",
+            "evaluation_complete",
+            "witness"
+          ],
+          "properties": {
+            "scope": {
+              "const": "ASSESSED_CASES_ONLY"
+            },
+            "frontier_krw": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "evaluation_complete": {
+              "type": "boolean"
+            },
+            "witness": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/definitions/frontier_witness"
+                }
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "assessed_ids",
+            "excluded_ids",
+            "unavailable_ids",
+            "unsupported_ids",
+            "affected_ids"
+          ],
+          "properties": {
+            "assessed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "excluded_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unavailable_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unsupported_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "affected_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "source": {
+          "$ref": "#/definitions/frontier_source"
+        },
+        "inputs_digest": {
+          "type": "string"
+        },
+        "result_digest": {
+          "type": "string"
+        }
+      }
     }
   }
 }

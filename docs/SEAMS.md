@@ -15,6 +15,29 @@ Registry of Capital facade ports. A later node adds its port as a new row here a
 
 `tests/test_producer_port.py` runs positive and negative command vectors through any `ProducerPort` factory (`run_producer_vectors(factory)`). The pinned factory is `PinnedFsmProducer`. A future adapter must pass the same vectors. Passing them is a local gateway check. It is not a SEMANTIC_CONFORMANCE profile, and it does not qualify Commerce or Protocol.
 
+The same module exports `run_value_isolation_vectors(factory)` for additional
+local ownership checks. A no-argument factory must return a fresh producer.
+Both `PinnedFsmProducer` and owned `GateHttpProducer()` instances on ephemeral
+`127.0.0.1` ports run the harness. It mutates actual nested first and duplicate
+command results, views with a partial repayment, exported journal entries and
+offer faces, and disposable draw previews. It also changes caller-owned offer
+and repayment argument dictionaries and restoration journals after acceptance.
+Subsequent full views, journal values, canonical state, SHA256 state digest and
+original command-time idempotent results must remain equal to detached baselines.
+Restored books retain the same baselines and can advance independently. The
+harness registers optional `close()` cleanup for every source and restored port
+as soon as it is created, including when an assertion fails.
+
+Run with `python3 -m unittest discover -s tests -p 'test_*producer*.py' -v`.
+Deliberately aliasing test doubles must fail with a named scenario, mutated path
+and invariant. These checks support existing first-result claim `inv.3`
+(`tests/contract_invariants.json`), non-mutation check `read.readonly.state`
+(`tests/read_model_claims.json`), and FSM checks `f04.restore_digest` /
+`f04.restore_duplicate` (`tests/fsm_contract_claims.json`). The scope is
+caller-owned values observed through public port methods after each call. The
+checks use SIMULATED / READ_ONLY_FIXTURE data and LOCAL_FAKE_GATE. CAP-16 remains
+NOT_BOUND.
+
 `tests/test_protocol_delivery.py` replays the pinned Protocol fixtures for the
 refund obligation, frozen claim snapshot and bound draw through `PinnedFsmProducer`.
 It exercises the variance and shared-exposure vectors through `capital.protocol`.
@@ -31,9 +54,11 @@ sits outside the settlement and credit seam. [Open contract shapes](KIX_CHANGE_R
 
 `FakeIdpAuthorizer` is an opt-in stand-in (`--authorizer fake-idp`) for a future identity provider. `POST /api/session` then requires `Authorization: Bearer <token>` from `scripts/fake_idp.py` (HS256, strict `iss`, `aud`, `sub` placeholder, `role`, `exp`, `nbf`, `kid`, committed test-vector key that is not a credential). The bound role is the verified `role` claim; a different body role is `403 ROLE_MISMATCH`; a bad token is `401 IDP_TOKEN_REQUIRED` or `IDP_TOKEN_INVALID` and writes nothing. Later requests keep the role-scoped loopback `X-Capital-Token`, and the bootstrap organizer token is still handed out by `GET /api/state`, so this is not a security upgrade. The label is `LOCAL_FAKE_IDP`. `LocalRoleAuthorizer` and `FakeIdpAuthorizer` both pass `run_authorizer_vectors(factory)` from `capital/ports.py`. No subject, name or email reaches the workspace, event log or metrics. AuthorizerPort stays `NOT_BOUND`; identity and authentication stay `NOT_BOUND`.
 
+`ObservationHttpAdapter` is an opt-in stand-in for a future observation adapter. It POSTs one `{"facts": [...], "bindings": [...]}` batch per `fold` call to `scripts/fake_observation.py` on `127.0.0.1`, a loopback-only stdlib server that delegates to `LocalFakeObservation`. The label is `LOCAL_FAKE_OBSERVATION`; the reply envelope must keep `mode=SIMULATED`, `binding=NOT_BOUND`, `semantic_conformance=false` and `funds_executed=false`. One fold is at most one transport attempt; a dropped, timed-out, redirected, oversized, malformed or stamp-altered reply raises an explicit error and is never retried or reported as an empty fold. Passing `run_observation_vectors(factory)` through it is still not a SEMANTIC_CONFORMANCE profile. ObservationPort stays `NOT_BOUND`.
+
 | Port | Local implementation | Upstream contract | Readiness | Status | Upstream receipt |
 | --- | --- | --- | --- | --- | --- |
-| ObservationPort | `LocalFakeObservation` in `capital/observation.py`; pure synthetic fold, no recording | `docs/contracts/ADAPTER_EVENT_IDENTITY.md` draft 0.1; local diagnostic profile only, not production identity or wire encoding | CAP-14 | NOT_BOUND | NONE |
+| ObservationPort | `LocalFakeObservation` in `capital/observation.py`; pure synthetic fold, no recording. Opt-in `ObservationHttpAdapter` in `capital/observation_http.py` is labeled `LOCAL_FAKE_OBSERVATION` and POSTs one synthetic batch per fold to `scripts/fake_observation.py` on 127.0.0.1; that label is not an adoption. | `docs/contracts/ADAPTER_EVENT_IDENTITY.md` draft 0.1; local diagnostic profile only, not production identity or wire encoding | CAP-14 | NOT_BOUND | NONE |
 | StoragePort | `InMemoryStorage` and opt-in `FileWorkspace` in `capital/store.py` | `k-stage5-durable-tx` adopted backend. The local JSON file is not that contract. | CAP-11 | NOT_BOUND | NONE |
 | ProjectionPort | `SimulationProjection` in `capital/projection.py`; additive `CoaCandidateProjection` in `capital/coa.py` (`SIMULATION_FIXED_V2`, `mode=coa-candidate` only, `SYNTHETIC_UNADOPTED`) | `fin-ledger-contract` and an adopted finance chart. `SIMULATION_FIXED_V1` is `SYNTHETIC_UNADOPTED`. | CAP-13 | NOT_BOUND | NONE |
 | AuthorizerPort | `LocalRoleAuthorizer` in `capital/auth.py`. Opt-in `FakeIdpAuthorizer` in `capital/idp_fake.py` is labeled `LOCAL_FAKE_IDP` and binds the session role from a fake HS256 token (`scripts/fake_idp.py`, committed test-vector key). | Identity provider plus AgentGrant/ActionPermit. Synthetic loopback roles are not authentication. | CAP-19 | NOT_BOUND | NONE |
@@ -43,6 +68,6 @@ sits outside the settlement and credit seam. [Open contract shapes](KIX_CHANGE_R
 | SettlementPolicyPort | `DecisionNoteSettlementPolicy` in `capital/policy.py` reads a provisional local input. The pinned settlement FSM uses B5 `REQUESTER` for partial refunds, preserving payee faces and caller-ordered distribution. The local reason-class split is `SHADOW_NOT_APPLIED`. | F01–F03 §§3–5, 7.6, 9.2 on delivery `8ba7f6c` supply mock behavior. Requester setoff, legal refund-debtor binding and refund-versus-note priority are open. [Settlement policy note](decisions/CAPITAL_SETTLEMENT_POLICY.md) | CAP-02, CAP-05, CAP-06 | NOT_BOUND | NONE |
 | UnderwritingPort | `DecisionNoteUnderwriting` in `capital/underwriting.py` | `cr-04-underwriting-consent` plus `ai-delegation-contract-mock`. The local note's `underwriting_depth` is a provisional input; the record is a proposal, not a consent artifact. | CAP-01 | NOT_BOUND | NONE |
 | SetoffQuotePort | `DecisionNoteSetoff` in `capital/setoff.py` | `cr-05` payout observation plus `cr-07-delinquency-recovery` and `settlement-policy-deepening`. The local notes' `collateral_execution.primary` and class table are provisional inputs; the quote is a proposal, never an execution. The SIMULATED overlay recovery ledger in `capital/recovery.py` reuses its arithmetic under `CAPITAL_DEFAULT_RECOVERY.md`; operator postings remain local memos, and loss-reserve and real collection bindings remain NOT_BOUND. | CAP-04 | NOT_BOUND | NONE |
-| ShadowPolicyPort | `DecisionNoteShadow` in `capital/shadow.py` | `fin-multi-payee-refund-proof` and `ps-03-resale-contract` plus `settlement-policy-deepening`. The local notes' reason-class table and resale triggers are provisional inputs; single-claim participation posting, claim-slice size and price and the UC1-UC4 partition read their ratio, cap, advance and tier rates from the settlement and terms notes at runtime and an optional read-only `registry_check` consumes the provisional overlay claim-slice registry (shared caps/base and holder-first impairment/recourse under `CAPITAL_CLAIM_SLICE_REGISTRY.md`); the multi-claim participation base, window, timers and batch stay `SHADOW_DEFERRED`; every result is `SHADOW_NOT_APPLIED` with constant false flags, never an applied distribution or a funds movement. | CAP-02, CAP-03, CAP-05, CAP-06 | NOT_BOUND | NONE |
+| ShadowPolicyPort | `DecisionNoteShadow` in `capital/shadow.py` | `fin-multi-payee-refund-proof` and `ps-03-resale-contract` plus `settlement-policy-deepening`. The local notes' reason-class table and resale triggers are provisional inputs; single-claim participation posting, claim-slice size and price and the UC1-UC4 partition read their ratio, cap, advance and tier rates from the settlement and terms notes at runtime and an optional read-only `registry_check` consumes the provisional overlay claim-slice registry (shared caps/base and holder-first impairment/recourse under `CAPITAL_CLAIM_SLICE_REGISTRY.md`). The additive `participation_replay` composes the disposable multi-claim/window calculator in `capital/participation.py` (read by `python3 -m capital.participation`): it loads the eight `CAPITAL_PARTICIPATION_WINDOW.md` entries and the settlement `revenue_participation` terms at runtime and returns one bounded `capital-participation-book-v1` replay with an event trace, statement revisions and window/term status — a separate disposable result, not an HTTP route and not a predecessor response change. The predecessor single-claim vectors keep their `SHADOW_DEFERRED` rows; the remaining deferrals (third-party slice semantics beyond the read-only registry check, the 180-day late-cash timer, the D+1 payout batch and provider return) stay `SHADOW_DEFERRED`. Every result is `SHADOW_NOT_APPLIED` with constant false flags, never an applied distribution or a funds movement. | CAP-02, CAP-03, CAP-05, CAP-06 | NOT_BOUND | NONE |
 
 어댑터 정체성의 로컬 CLAIM_CONFORMANCE: `tests/adapter_identity_claims.json`과 `python3 scripts/adapter_identity_claims_check.py --execute` (SIMULATED, facade analogue, method divergence 명시). 운영 절차는 [adapter-identity-claims](OPERATOR_HANDBOOK_KO.md#adapter-identity-claims)를 참조한다. 체크아웃 없는 drift는 SKIPPED다.

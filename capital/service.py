@@ -10,7 +10,10 @@ import uuid
 
 from capital import __version__
 from capital.assets import declared as declared_assets, matches as asset_matches
-from capital import assets, coa, covenants, dossier, forecast, margin, overlay, portfolio_snapshot, recovery, risk, risk_whatif, shared_caps
+from capital import (
+    assets, coa, covenants, dossier, forecast, interest_trace, margin, overlay, portfolio_snapshot,
+    recovery, refund_frontier, risk, risk_whatif, shared_caps,
+)
 from capital.agent_lane import AgentLane, AgentLaneError, ident as agent_ident
 from capital.auth import (
     AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_WITHDRAW,
@@ -48,7 +51,6 @@ _REASON_MAX = 120  # a reason is a short note; the entry byte bound still applie
 _OVERLAY_TERMS = ('interest_rate', 'term', 'default_loss_treatment')
 _OVERLAY_ID = re.compile(r'[a-zA-Z0-9-]{1,80}\Z')
 _ADVANCE_REF = re.compile(r'sim-[a-zA-Z0-9-]{1,60}\Z')
-_F04_DOMAIN = 'KIX_CAPITAL_REPAY_F04_V1|'
 MAX_OPERATIONS = 500  # bounded local demo, not a financial limit
 OPS = {
     'offer': {'fixture_id', 'amount'}, 'approve': set(),
@@ -60,6 +62,11 @@ OPS = {
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
+
+
+def f04_repayment_operation_id(operation_id):
+    """Derive the F04 principal repay ID for an overlay command per the repayment decision."""
+    return 'rp-' + hashlib.sha256(f'KIX_CAPITAL_REPAY_F04_V1|{operation_id}'.encode()).hexdigest()[:32]
 
 
 def _release_producer(producer):
@@ -169,8 +176,16 @@ class CapitalService:
         self.slice_policy = slices.load_policy(self.terms)
         self.repayment_bounds = repayment_bounds if repayment_bounds is not None else overlay.load_repayment_bounds(note_path(overlay.REPAYMENT_NOTE))
         self.source = vendor_manifest()
-        self.scenario_results = replay_scenarios()
+        self._scenario_results = None
         self._load_workspace()
+
+    @property
+    def scenario_results(self):
+        """Replay disposable scenarios only when read, once per service instance."""
+        with self.lock:
+            if self._scenario_results is None:
+                self._scenario_results = replay_scenarios()
+            return self._scenario_results
 
     @property
     def machine(self):
@@ -1480,23 +1495,23 @@ class CapitalService:
     def _overlay_not_bound(self, reason=TERMS_NOT_BOUND):
         return ApiError('NOT_BOUND', 400, {'reason': reason})
 
-    def _overlay_subjects(self, entries):
+    def _overlay_subjects(self, entries, *, advance_id=None):
         """One subject per drawn advance. Tier comes from the accepted draw receipt's gate."""
         draws = {}
         for index, row in enumerate(self.machine.export_journal()):
-            if row['op'] == 'draw':
+            if row['op'] == 'draw' and (advance_id is None or row['advance_id'] == advance_id):
                 draws[row['advance_id']] = (index, row['idempotency_key'])
         subjects = []
-        for advance_id in sorted(draws):
-            index, key = draws[advance_id]
-            case = self.machine.view(advance_id)
+        for ref in sorted(draws):
+            index, key = draws[ref]
+            case = self.machine.view(ref)
             try:
                 gate = self.receipts[key]['receipt']['result']['credit']['settlement_gate']
             except (KeyError, TypeError):
                 raise self._overlay_not_bound('draw receipt gate not found')
-            claim = self.fixtures.view(self.case_fixtures[advance_id])['claim']
+            claim = self.fixtures.view(self.case_fixtures[ref])['claim']
             draw_day = overlay.draw_day_for(entries, index)
-            subjects.append({'advance_id': advance_id, 'case': case, 'claim': claim, 'gate': gate,
+            subjects.append({'advance_id': ref, 'case': case, 'claim': claim, 'gate': gate,
                              'draw_day': draw_day, 'principal': case['outstanding_exposure']})
         return subjects
 
@@ -2173,7 +2188,7 @@ class CapitalService:
                 raise ApiError('REPAYMENT_PRODUCER_UNSUPPORTED', 409)
             if len(self.receipts) >= MAX_OPERATIONS:
                 raise ApiError('SIMULATION_CAPACITY', 409)
-            f04_id = 'rp-' + hashlib.sha256((_F04_DOMAIN + operation_id).encode()).hexdigest()[:32]
+            f04_id = f04_repayment_operation_id(operation_id)
             sequence = subject['case'].get('next_repayment_sequence')
             if type(sequence) is not int:
                 # A terminal F04 phase (DEFAULTED, CLOSED) exposes no sequence and takes no repay.
@@ -2237,6 +2252,15 @@ class CapitalService:
                 'actor': overlay.ACTOR, 'role': principal.role, 'role_provenance': ROLE_PROVENANCE,
                 'funds_executed': False, 'f04_journal_written': False, 'economic_finality_claimed': False}
 
+    @staticmethod
+    def _overlay_interest_due(state, advance_id):
+        gate = overlay.advance_gate(state, advance_id)
+        recovered = recovery.recovered(state, advance_id)
+        if recovered['writeoff_sim_day'] is not None:
+            return {'interest_due_krw': 0, 'default_interest_due_krw': 0}
+        return {'interest_due_krw': gate['interest_due_krw'] - recovered['paid_interest_krw'],
+                'default_interest_due_krw': gate['default_interest_due_krw'] - recovered['paid_default_krw']}
+
     def _overlay_row(self, subject, state, status):
         case, advance_id = subject['case'], subject['advance_id']
         recorded = state['advances'].get(advance_id)
@@ -2245,19 +2269,14 @@ class CapitalService:
         paid = state.get('repayment', {}).get('advances', {}).get(advance_id)
         paid_interest = paid['paid_interest_krw'] if paid else 0
         paid_default = paid['paid_default_krw'] if paid else 0
-        interest = (recorded['posted_contract_krw'] if recorded else 0) - paid_interest
-        default = (recorded['posted_default_krw'] if recorded else 0) - paid_default
-        outstanding = subject['principal']
+        due = self._overlay_interest_due(state, advance_id)
+        interest, default = due['interest_due_krw'], due['default_interest_due_krw']
         recovered = recovery.recovered(state, advance_id)
-        interest -= recovered['paid_interest_krw']
-        default -= recovered['paid_default_krw']
-        outstanding -= recovered['principal_recovered_krw'] + recovered['written_off_krw']
-        if recovered['writeoff_sim_day'] is not None:
-            interest = default = 0
+        outstanding = subject['principal'] - recovered['principal_recovered_krw'] - recovered['written_off_krw']
         row = {'advance_id': advance_id, 'phase': case['phase'], 'draw_day': subject['draw_day'],
                'tier': 'NOT_APPLICABLE' if terms is None else terms['tier'],
                'principal_outstanding_krw': outstanding,
-               'interest_due_krw': interest, 'default_interest_due_krw': default,
+               **due,
                'interest_paid_krw': paid_interest, 'default_interest_paid_krw': paid_default,
                'unapplied_cash_krw': paid['unapplied_cash_krw'] if paid else 0,
                'accrued_through_sim_day': recorded['last_accrued_day'] if recorded else subject['draw_day']}
@@ -2428,6 +2447,21 @@ class CapitalService:
                 if not self._same_frozen(frozen) or len(self.machine.export_journal()) != journal_length:
                     raise ApiError('READ_ONLY_INVARIANT', 500)
 
+    def interest_trace(self, advance_id, instance_id):
+        """Explain recorded postings under the dossier's read-only boundary."""
+        with self.lock:
+            if not instance_id or instance_id != self.instance_id:
+                raise ApiError('SESSION_CHANGED', 409)
+            if advance_id not in self.case_fixtures:
+                raise ApiError('CASE_NOT_FOUND', 404)
+            frozen = self._frozen()
+            journal_length = len(self.machine.export_journal())
+            try:
+                return interest_trace.build(self, instance_id, advance_id)
+            finally:
+                if not self._same_frozen(frozen) or len(self.machine.export_journal()) != journal_length:
+                    raise ApiError('READ_ONLY_INVARIANT', 500)
+
     def _watch_inputs(self):
         """Caller holds the lock. One snapshot of the integer inputs the risk and
         covenant folds share, so every read folds the same book at the same sim_day."""
@@ -2503,6 +2537,116 @@ class CapitalService:
             finally:
                 if before != (self._frozen(), self.case_fixtures, self.terms.__dict__, self.overlay_bounds):
                     raise ApiError('READ_ONLY_INVARIANT', 500)
+
+    def _refund_frontier_inputs(self):
+        """Caller holds lock. Exact local producers only; no adapter fallback calls.
+
+        This cut includes every journal draw, even when its mapping or receipt is
+        missing. It never uses the legacy subject filters, which drop diagnostics.
+        """
+        from capital.producer import FixtureViews
+        from capital.protocol import CreditMachine
+        if (type(self.producer) is not PinnedFsmProducer
+                or type(self.producer.machine) is not CreditMachine
+                or type(self.fixtures) not in (FixtureViews, margin.ScenarioReplaySource)
+                or type(self.terms) is not DecisionNoteTermsPolicy
+                or type(self.projection_port) is not SimulationProjection):
+            raise self._overlay_not_bound('COHERENT_SNAPSHOT_UNSUPPORTED')
+        state = json.loads(self.producer.canonical_state())
+        entries = copy.deepcopy(self.overlay_entries)
+        try:
+            folded = overlay.fold(entries)
+        except (ValueError, KeyError, TypeError, overlay.OverlayError):
+            folded = None
+        cases = {r['advance_id']: r for r in state['cases']}
+        mutable = type(self.fixtures) is margin.ScenarioReplaySource
+        subjects = []
+        draw_receipts_complete = True
+        for index, draw in enumerate(state['journal']):
+            if draw['op'] != 'draw':
+                continue
+            key = draw['advance_id']
+            case = cases.get(key, {})
+            fixture_id = self.case_fixtures.get(key)
+            view = self.fixtures.rows.get(fixture_id) if type(fixture_id) is str else None
+            claim = copy.deepcopy(view.get('claim')) if type(view) is dict else None
+            record = self.receipts.get(draw['idempotency_key'])
+            stored = record.get('receipt') if type(record) is dict else None
+            stored = stored if type(stored) is dict else {}
+            try:
+                gate = stored['result']['credit']['settlement_gate']
+            except (KeyError, TypeError):
+                draw_receipts_complete = False
+                gate = None
+            gate = gate if stored.get('outcome') == 'ACCEPTED' and type(gate) is str and gate.strip() else None
+            day = overlay.draw_day_for(entries, index) if folded is not None else None
+            terms = self.terms.margin_terms(case, claim, gate=gate, draw_day=day,
+                                            refund_after_draw=mutable) if gate and day is not None else None
+            subjects.append({'advance_id': key, 'case': case, 'claim': claim, 'gate': gate,
+                             'draw_day': day, 'principal': case.get('outstanding_exposure'),
+                             'margin': terms, 'mapping_valid': fixture_id == case.get('claim_id'),
+                             'writeoff': any(e.get('kind') == 'WRITEOFF' and
+                                             e.get('payload', {}).get('advance_id') == key for e in entries)})
+        subjects.sort(key=lambda row: row['advance_id'].encode('utf-8'))
+        claim_ids = {s['case'].get('claim_id') for s in subjects if s['case'].get('claim_id')}
+        registry = refund_frontier.registry_evidence(entries, folded, claim_ids)
+        policy = refund_frontier.load_policy()
+        data = {'subjects': subjects, 'registry': registry, 'policy': policy,
+                'workspace': margin.SOURCE_DISPOSABLE if mutable else margin.SOURCE_FIXTURE,
+                'capture': {'canonical_state': state, 'mappings': copy.deepcopy(self.case_fixtures),
+                            'draw_receipts_complete': draw_receipts_complete,
+                            'overlay_entries': entries, 'terms_items': self.terms.items,
+                            'terms_items_json': json.dumps(self.terms.items, separators=(',', ':')),
+                            'terms_provenance': self.terms.note,
+                            'fixtures': copy.deepcopy(self.fixtures.rows),
+                            'projection_ids': sorted(self.fixtures.projection_ids),
+                            'terms_version': self.terms.version, 'terms_top': self.terms.top,
+                            'terms_reason': self.terms.reason, 'overlay_bounds': self.overlay_bounds,
+                            'sim_day': folded['sim_day'] if folded is not None else None}}
+        # raw_bytes are provenance at load time, not JSON input. The digest is retained.
+        data['capture']['terms_provenance'] = {k: v for k, v in self.terms.note.items()
+                                              if k != 'raw_bytes'}
+        return refund_frontier.FrozenInputs.capture(data)
+
+    def risk_refund_frontier(self, instance_id):
+        """Opt-in read; identity and all financial inputs captured under one lock."""
+        with self.lock:
+            if not instance_id or instance_id != self.instance_id:
+                raise ApiError('SESSION_CHANGED', 409)
+            if self.workspace_status != 'ACTIVE':
+                raise ApiError(self.workspace_status, 503)
+            frozen = self._refund_frontier_inputs()
+            data = frozen.detached()
+            capture = data['capture']
+            # Rebuild the loaded policy with original iteration order; no live reads
+            # occur during numerical evaluation or legacy risk composition.
+            terms = DecisionNoteTermsPolicy.__new__(DecisionNoteTermsPolicy)
+            terms.items = json.loads(capture['terms_items_json'])
+            terms.version, terms.top, terms.reason = (capture['terms_version'], capture['terms_top'], capture['terms_reason'])
+            subjects = data['subjects']
+            sim_day = capture['sim_day']
+            body = risk.not_bound(terms.version, sim_day)
+            terms_ready = (capture['overlay_bounds'] is not None and terms.top in ('BOUND', 'PARTIAL')
+                           and type(terms.version) is str and terms._ready(*_OVERLAY_TERMS) and risk.usable(terms))
+            if terms_ready and sim_day is not None:
+                body = risk.not_bound(terms.version, sim_day, reason='FRONTIER_LEGACY_INPUTS_INCOMPLETE')
+                if capture['draw_receipts_complete'] and all(
+                        type(s['claim']) is dict and refund_frontier.nonnegative(s['principal']) for s in subjects):
+                    try:
+                        projected = SimulationProjection().project(
+                            capture['canonical_state']['journal'],
+                            [capture['fixtures'][k] for k in capture['projection_ids']])
+                    except ProjectionError:
+                        # A damaged projection does not erase per-case frontier diagnostics.
+                        pass
+                    else:
+                        outstanding = sum(r['outstanding'] for r in projected['read_model']['advances'])
+                        # Match _margin_subjects: risk counts open draws without margin inputs as unassessed.
+                        margin_subjects = [s for s in subjects if s['margin'] is not None]
+                        body = risk.build(subjects, margin_subjects, terms=terms, sim_day=sim_day,
+                                          projection_outstanding_krw=outstanding)
+            body['refund_frontier'] = refund_frontier.build(frozen)
+            return self._terms_envelope(body)
 
     def shared_caps(self):
         """One lock-held read of existing shared-cap policy; never persist."""
