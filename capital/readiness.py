@@ -9,6 +9,9 @@ UPSTREAM_BINDING_NOTE = 'docs/decisions/CAPITAL_UPSTREAM_BINDING.md'
 # service replaces it with the note's live status line, so it never reaches a response.
 NOTE_STATUS_PREFIX = '@note-status:'
 
+_PARTICIPATION = '일회용 다중 청구 수익 참여 재생 (단일 계약·단일 수익자, 90일 보정 창은 anchor_day + 90 당일 포함, SHADOW_NOT_APPLIED)'
+_SLICES = '잠정 채권 슬라이스 등록부 (SIMULATED 오버레이, 보유자 우선·환불 손상·소구·공유 한도, 실제 양도·집행 없음)'
+
 GROUPS = [
     {'id': 'local-simulation', 'title': '정산·노출·환불의 로컬 검증', 'status': 'AVAILABLE_LOCAL',
      'requirements': ['CAP-01', 'CAP-04', 'CAP-05', 'CAP-06', 'CAP-08', 'CAP-09', 'CAP-10', 'CAP-14', 'CAP-20'],
@@ -17,17 +20,20 @@ GROUPS = [
                    '로컬 대사 예외 보고 (은행·PG·제공자 관측 아님)', '다섯 구분 명세서 (최초판매·리셀 합산 없음, 실지급 NOT_BOUND)',
                    '잠정 금융 조건 오버레이 (SIMULATED · 청약 아님)',
                    '잠정 배정 순서 시뮬레이션 (simulated policy application · 실행된 배분·은행 이동 아님)',
-                   '그림자 환불 부담·리셀 해제·단일 청구 수익 참여·채권 슬라이스 크기/가격·UC1~UC4 잔여 분할 산술 (SHADOW_NOT_APPLIED · 적용·자금 집행 아님)'],
+                   'GET /api/policy/shadow 선행 고정 벡터의 환불 부담·리셀 해제·단일 청구 수익 참여·채권 슬라이스 크기/가격·UC1~UC4 잔여 분할 산술 (SHADOW_NOT_APPLIED · 적용·자금 집행 아님)',
+                   _PARTICIPATION, _SLICES],
      'blockers': [], 'owner': 'Capital implementation', 'claim': '로컬 합성 프로파일만 사용 가능; 전체 금융 완료 아님'},
     {'id': 'financial-contracts', 'title': '수익참여·채권 매입·담보 상품', 'status': 'DECISION_REQUIRED',
      'requirements': ['CAP-02', 'CAP-03', 'CAP-04'],
-     'behavior': '수익 회수 순서·채권 양수와 약정 조건을 실행하려면 승인된 계약이 필요합니다. CAP-01·CAP-04의 잠정 값은 읽기 전용 오버레이로만 보입니다. 배정 순서만 일회용 장부에서 잠정 적용하고, 고정 FSM이 표현하지 못하는 항목은 계산하지 않는다.',
-     'available': ['원 청구/수취인별 의무 조회', '공유 노출 한도 시뮬레이션', '잠정 조건 오버레이 조회 (청약 아님)'],
+     'behavior': '수익 회수 순서·채권 양수와 약정 조건을 실행하려면 승인된 계약이 필요합니다. CAP-01·CAP-04의 잠정 값은 읽기 전용 오버레이로만 보입니다. 고정 FSM에서는 배정 순서만 일회용 장부에 잠정 적용합니다. 수익 참여 재생과 슬라이스 등록부는 FSM 밖에서 별도로 모의 계산합니다.',
+     'available': ['원 청구/수취인별 의무 조회', '공유 노출 한도 시뮬레이션', '잠정 조건 오버레이 조회 (청약 아님)',
+                   _PARTICIPATION, _SLICES],
      'blockers': ['수익·원가 정의와 배분 순서/상한', '채권 양도량·보유자·대가·우선순위',
                   NOTE_STATUS_PREFIX + TERMS_NOTE,
-                  'UNSUPPORTED_BY_PINNED_FSM · requires upstream FSM change · 환불 부담·리셀 취소 부담·단일 청구 수익 참여·채권 슬라이스 크기/가격·UC1~UC4 잔여 분할은 그림자 산술(SHADOW_NOT_APPLIED · 적용·집행 아님)로만 계산, 다중 청구 기준·90일 창·슬라이스 등록부·180일 타이머·D+1 배치는 SHADOW_DEFERRED'],
+                  'UNSUPPORTED_BY_PINNED_FSM · requires upstream FSM change · 환불 부담·리셀 취소 부담·수익 참여·채권 매입·UC1~UC4 잔여 분할의 FSM 적용',
+                  '180일 미결 현금 타이머·D+1 영업일 지급 배치·제공자 반환 명령은 SHADOW_DEFERRED'],
      'owner': '사용자 및 지정 금융·법무 담당 / f04-mock-deepening, settlement-policy-deepening',
-     'claim': 'CAP-02·CAP-03은 미적용이다. 이자·수수료·기간·담보 오버레이는 PROVISIONAL이며 청약이 아니다'},
+     'claim': 'CAP-02·CAP-03은 로컬 모의 계산만 가능하며 실제 계약 적용·청약·채권 양도·집행은 없다. 이자·수수료·기간·담보 오버레이는 PROVISIONAL이며 청약이 아니다'},
     {'id': 'producer-binding', 'title': '실제 주문·리셀·Protocol 연결', 'status': 'UPSTREAM_REQUIRED',
      'requirements': ['CAP-07', 'CAP-16'],
      'behavior': '실제 producer의 주문/claim/권리 identity를 읽고 동일 계약의 명령·결과를 연결합니다. 로컬 계약 capital-local-facade/1은 그 tuple이 아닙니다.',
