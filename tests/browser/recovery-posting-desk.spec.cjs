@@ -359,7 +359,9 @@ test('auditor reads recovery data; observer initial, switch and pending reload s
     await expect(page.locator('#role')).toBeEnabled();
     await expect(page.locator('#recover')).toBeDisabled();
     expect(await pending(page)).toBe(saved);
-    const protectedGets = seen.gets.filter(url => url.startsWith('/api/') && !url.startsWith('/api/state') && !url.startsWith('/api/readiness') && !url.startsWith('/api/scenarios'));
+    // Observer holds state:read and health:read: the diagnostics panel may read
+    // /api/health, but no metrics, projection, overlay or export routes.
+    const protectedGets = seen.gets.filter(url => url.startsWith('/api/') && !url.startsWith('/api/state') && !url.startsWith('/api/health') && !url.startsWith('/api/readiness') && !url.startsWith('/api/scenarios'));
     expect(protectedGets).toEqual([]);
     expect(seen.posts).toEqual([]);
     expect(seen.errors).toEqual([]);
