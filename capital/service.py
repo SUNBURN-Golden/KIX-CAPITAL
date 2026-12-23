@@ -2189,6 +2189,9 @@ class CapitalService:
             if len(self.receipts) >= MAX_OPERATIONS:
                 raise ApiError('SIMULATION_CAPACITY', 409)
             f04_id = f04_repayment_operation_id(operation_id)
+            # Rejected first results occupy IDs even though they are absent from the F04 journal.
+            if f04_id in self.receipts:
+                raise ApiError('REPAYMENT_ADVANCE_STATE', 409, {'reason': 'IDEMPOTENCY_CONFLICT'})
             sequence = subject['case'].get('next_repayment_sequence')
             if type(sequence) is not int:
                 # A terminal F04 phase (DEFAULTED, CLOSED) exposes no sequence and takes no repay.
