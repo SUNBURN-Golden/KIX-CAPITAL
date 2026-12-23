@@ -764,6 +764,29 @@ integrity, not authentication or remote attestation. Reads preserve receipts,
 journals, digests, operation count, workspace bytes, dossier and export formats.
 There is no UI, command, COA posting, repricing, waiver or maturity-extension change.
 
+### Interest trace desk (browser read-only panel)
+
+- `/#desk` includes `#desk-interest-trace` (`SIMULATED`, read-only) for
+  `organizer` and `auditor` (`projection:read`), issuing only
+  `GET /api/cases/{advance_id}/interest-trace?instance_id=` against the active
+  desk session. `observer` and unauthorized states issue zero trace requests.
+- Fail-closed client validation verifies the envelope (`KIX_CAPITAL_INTEREST_TRACE_V1`,
+  `SIMULATED`, `READ_ONLY_INTEREST_TRACE`, `SIM_LOGICAL_CLOCK`, all non-execution
+  flags false), `cut` digests against active state/overlay/snapshot/manifest cuts,
+  strict `NOT_BOUND`/`NOT_APPLICABLE` status blocks (zero numeric fields), and
+  nested segment/payment/event/diagnostic/total shapes before rendering.
+- Exact fractions, rates, days, digests and identifiers render as literal text
+  without client arithmetic; KRW integers format via `Number.isSafeInteger` only.
+- Overlay (`overlay_id`, `overlay_index`) and linked F04 receipt/journal
+  (`f04_operation_id`, `journal_index`) references highlight and focus matching
+  rows in visible `#desk-audit-chain` (auditor) or `#desk-timeline-rows`
+  (organizer, or auditor fallback when `#desk-audit-content` is hidden/empty),
+  always populating `#desk-trace-drilldown` verbatim and falling back to it when
+  manifest evidence is unavailable or `f04_receipt` is `null`.
+- No server route, permission, contract schema, export, dossier, overlay fold,
+  COA, repayment form, waiver, or approval workflow is changed. Tests:
+  `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+
 ### Advance case dossier
 
 - `GET /api/cases/{advance_id}/dossier?instance_id=`: `projection:read` for
@@ -932,6 +955,82 @@ This candidate is `SIMULATED`, `source_cut: NOT_BOUND`, `authentication: NOT_BOU
 and not `k-stage7-authenticated-export`. Hashes do not authenticate a source or
 prevent replacement of a whole consistent book. No import or resume path exists.
 
+### Offline statement provenance (local diagnostic)
+
+`python3 scripts/statement_trace.py --workspace DIR` captures `workspace.json`
+exactly once, calls `audit.audit_workspace_bytes` on that capture, strict-parses
+and restores it through `evidence.offline_service`, and captures
+`CapitalService.statement()` and detached evidence under the service lock.
+It does not compose an evidence pack (which rereads the path), open a file
+workspace, acquire a workspace lock, read event logs/keysets, or save anything.
+Restoration must be ACTIVE; producer/storage resources are closed in `finally`.
+Existing statement/export bytes and category definitions are unchanged.
+
+The stdout envelope is `KIX_CAPITAL_STATEMENT_TRACE_V1` with `label: SIMULATED`,
+`ok`, `reason`, `failed_check`, the existing `audit`, `statement`, and `provenance`.
+Failures have null statement/provenance and a non-success diagnostic. Historical
+receipt contradictions use `RECEIPT_RESULT_MISMATCH` with operation ID, zero-based
+journal index and persisted receipt pointer. The journal index is null for an
+unlinked receipt's simulation flag failure. The strict JSON audit rejects
+non-finite values, including exponent overflow inside receipt extensions. Exit
+codes are 0 success, 1 capture, audit or consistency failure, 2 argument misuse.
+Serialization is sorted canonical ASCII JSON plus newline. The offline identity
+and audit workspace label are fixed. Identical workspace bytes and built-in
+fixtures produce identical output without generated timestamps or absolute paths.
+
+The separate provenance format is `KIX_CAPITAL_STATEMENT_PROVENANCE_V1`:
+
+- `hashes` binds raw workspace bytes, canonical payload, F04 state, full fixture
+  inputs and the unchanged statement. `fixture_inputs` includes all rows,
+  profiles, synthetic beneficiaries and the projection ID subset.
+- `roots` contains detached `cases` and `fixtures` (raw `view` inside a provenance
+  wrapper), `case_fixtures`, zero-indexed original `journal`, original persisted
+  `receipts`, independently generated `historical_replay` and `configuration`.
+  Replayed values are explicitly replay expectations, never persisted evidence.
+- `fields` maps each numeric statement JSON Pointer to sources, witness IDs,
+  relevant journal and original receipt references, and present validated receipt
+  fields. References are `{root, pointer}`; pointers escape `~` as `~0` and `/`
+  as `~1`. Booleans are excluded from numeric enumeration. Capacity references
+  `capital.service.MAX_OPERATIONS`, a local capacity rather than a financial limit.
+- `witnesses` gives a target, counting rule, ordered source terms with sign +1/-1,
+  computed value, statement value and match status. Empty sums describe no local
+  contributions. Approved terms include phase eligibility. Exposure uses accepted
+  draws minus repayments. Reservations group siblings by claim and require equal
+  final views; draws reserve, closes release the offer amount, repayments do not
+  release, and defaults retain. Totals count each claim once. Case confirmed-face
+  cash is traced separately and never added to fixture settlement totals.
+- Settlement and refund witnesses use every `FixtureViews.rows` entry once,
+  rather than the projection's original three IDs. Fixture generation is local
+  `READ_ONLY_FIXTURE` evidence, not a workspace settlement receipt or external
+  observation. F04 case wrappers identify `F04_CASE_EVIDENCE`. Their views and
+  journal-backed witnesses use `source_classification: SIMULATED`. Fixture
+  views and witnesses use `source_classification: READ_ONLY_FIXTURE`, including
+  the fixture cash referenced by a case's confirmed-face cash witness.
+  Demo-derived wrappers and contribution terms carry `SYNTHETIC_FIXTURE_PROFILE`,
+  profile version `CAPITAL-DEMO-BOOK-V1`, `policy_adopted: false`,
+  `funds_executed: false`, synthetic KRW integer units and synthetic
+  beneficiary/payee roles. Raw evidence is intact.
+- `receipt_checks` replays the full F04 journal into a fresh machine using the
+  restored immutable fixture inputs, retains each immediate result, and verifies
+  the replayed journal and final digest. Each persisted journal-linked receipt
+  must have valid linkage/outcome. Every present known pinned result field is
+  compared type-strictly against its historical result, recursively, including
+  phase, identity, flags, amounts, reservations, confirmed-face cash, repayment
+  order, draw ID, note status, settlement gate and operation effects. The outer
+  `receipt.funds_executed` flag, when present, must match the replayed boolean
+  `false`. Missing optional pointers are `NOT_BOUND`. Unknown extensions and
+  other facade metadata are listed as unvalidated and cannot support a witness.
+  The existing audit still requires the offer amount and repayment list.
+  Rejected and reconcile-only receipts must also have boolean `false` when their
+  outer flag is present. They contribute no amounts and have no inferred case.
+
+`not_bound` preserves separate primary sales, resale sales and actual-paid gaps
+without zero substitutes; it also names historical fixture authentication,
+workspace authenticity, external receipts, provider observations, source cut,
+completeness and Capital revenue. `funds_executed` and `workspace_mutated` are
+false. A wholly replaced internally consistent workspace cannot be detected by
+hash/replay checks. This diagnostic adds no SQL cross-check, provider reconciliation,
+policy capsule, financial terms, signing, HTTP route or UI.
 ### Repayment desk UI · SIMULATED / UNVERIFIED_ASSERTED
 
 The `#desk` panel reuses `GET /api/terms/{advance_id}/allocation` with recorded

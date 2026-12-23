@@ -131,7 +131,34 @@ python3 scripts/acceptance.py
 
 합격·불합격 문장은 [수용 점검표](ACCEPTANCE_KO.md)에 있다. 그 점검표를 사람이 채우기 전에는 수용이 아니다.
 
-`unit` 단계는 `python3 -m unittest discover -s tests -v` 다음에 `python3 scripts/decision_bindings.py --check`, `python3 scripts/finance_properties.py --seeds 200 --check`를 추가 명령으로 순서대로 실행한다. `storage-conformance` 단계도 벡터 discovery 다음에 `python3 -m unittest tests.test_crash_replay -v`를 둘째 명령으로 실행한다. `upstream-claims` 단계는 `python3 scripts/upstream_claims_check.py --execute`, `python3 scripts/agent_claims_check.py --execute`, `python3 scripts/read_model_claims_check.py` (`--protocol-dir` 없이는 행 SKIPPED), `python3 scripts/ce1_claims_check.py --execute`, `python3 scripts/adapter_identity_claims_check.py --execute`, `python3 scripts/lifecycle_claims_check.py --execute`, `python3 scripts/readiness_claims_check.py --execute` 일곱 명령을 순서대로 실행한다. FSM 계약 클레임 표(`tests/fsm_contract_claims.json`)는 unit discovery가 `tests/test_fsm_contract_claims.py`로도 실행하고, 단독 명령 `python3 scripts/fsm_contract_claims_check.py --execute`로도 돌린다. 그 표는 `upstream-claims` 단계의 명령이 아니다 — 네 번째 명령은 `python3 scripts/ce1_claims_check.py --execute`고 일곱 번째 명령은 `python3 scripts/readiness_claims_check.py --execute`다.
+`unit` 단계는 `python3 -m unittest discover -s tests -v` 다음에 `python3 scripts/decision_bindings.py --check`, `python3 scripts/finance_properties.py --seeds 200 --check`를 추가 명령으로 순서대로 실행한다. `storage-conformance` 단계도 벡터 discovery 다음에 `python3 -m unittest tests.test_crash_replay -v`를 둘째 명령으로 실행한다.
+
+### 현재 `upstream-claims` 단계
+
+`scripts/acceptance.py`의 `build_plan()`은 다음 일곱 명령을 순서대로 실행하도록 지정한다. 아래 노드별 기록의 명령 수와 합계(324행 등)는 각 노드 작성 당시의 값이다.
+
+| 순서 | 기본 명령 | 표의 행 수 |
+|---:|---|---:|
+| 1 | `python3 scripts/upstream_claims_check.py --execute` | 87 |
+| 2 | `python3 scripts/agent_claims_check.py --execute` | 94 |
+| 3 | `python3 scripts/read_model_claims_check.py` | 113 |
+| 4 | `python3 scripts/ce1_claims_check.py --execute` | 49 |
+| 5 | `python3 scripts/adapter_identity_claims_check.py --execute` | 30 |
+| 6 | `python3 scripts/lifecycle_claims_check.py --execute` | 12 |
+| 7 | `python3 scripts/readiness_claims_check.py --execute` | 13 |
+
+세 번째 명령에는 `--execute`를 붙이지 않는다. Protocol 체크아웃을 지정하지 않으면 이 명령은 `SKIPPED`를 출력하고 0행을 실행한다. `stages[*].skipped`에 해당 스크립트가 기록되며 나머지 여섯 명령은 로컬에서 실행된다. `python3 scripts/acceptance.py --protocol-dir PATH`로 실행하면 세 번째 명령에만 이 인자를 전달한다. 이때 읽기 모델 113행을 실행하고 체크아웃의 작업 트리에서 인용 절·문구·키 목록의 변경 여부를 읽기 전용으로 확인한다. 검사기 단독 실행 시 `--execute`는 인용 대조 없이 로컬 행만 실행한다.
+
+성공 시 예상하는 `CLAIM_CONFORMANCE` 집계는 다음과 같다. `SIMULATED` 검사이며 의미론적 적합성을 보증하지 않는다.
+
+| Protocol 체크아웃 | passed | total | failed | documented_divergences | skipped |
+|---|---:|---:|---:|---:|---|
+| 미지정 | 283 | 285 | 0 | 2 | `scripts/read_model_claims_check.py` |
+| 유효한 `--protocol-dir PATH` | 394 | 398 | 0 | 4 | 없음 |
+
+readiness의 2행과 읽기 모델 실행 시 추가되는 2행은 `DOCUMENTED_DIVERGENCE`로 따로 집계하므로 `total`에만 포함하고 `passed`에서는 제외한다.
+
+FSM 계약 클레임 표(`tests/fsm_contract_claims.json`)는 unit discovery가 `tests/test_fsm_contract_claims.py`로도 실행하고, 단독 명령 `python3 scripts/fsm_contract_claims_check.py --execute`로도 돌린다. 그 표는 `upstream-claims` 단계의 명령이 아니다 — 네 번째 명령은 `python3 scripts/ce1_claims_check.py --execute`고 일곱 번째 명령은 `python3 scripts/readiness_claims_check.py --execute`다.
 
 결정 노트 색인:
 
@@ -192,7 +219,7 @@ CAP-02와 CAP-03의 잠정 값은 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`�
 
 ### policy-simulator
 
-`GET /api/policy`와 `GET /api/policy/simulation`은 읽기 전용 시뮬레이티드 정책 적용이다. 라벨은 `simulated policy application — not executed distribution, not bank movement`다. 결정 노트 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`의 `allocation_order`가 ADOPTED이면 도출된 순서를 기존 fixture 두 순서와 나란히 보여 준다. UNDETERMINED이면 `POLICY_UNDECIDED`이고 fixture 비교만 남는다. 환불 부담, 리셀 취소, 수익 참여, 채권 매입, 잔여·늦은 현금은 `UNSUPPORTED_BY_PINNED_FSM`이며 금액을 계산하지 않는다. 그림자 산술은 별도 읽기 전용 경로 `GET /api/policy/shadow`에 있다. 환불 부담 RC1–RC4(RC5는 리셀 해제로 라우팅)와 리셀 해제 RU1–RU3를 `SHADOW_NOT_APPLIED` 모드로만 계산하고, 핀드 FSM에는 적용하지 않는다. 노트가 없으면 `SHADOW_NOT_BOUND`다. 권한은 `projection:read`(관찰자 403), `applied_to_fsm`·`funds_executed`·`policy_adopted`는 항상 거짓이며 `state_digest`는 변하지 않는다. 단일 청구 수익 참여 게시·채권 슬라이스 크기/가격·UC1–UC4 분할도 같은 그림자 경로로만 계산한다. 다중 청구 기준·90일 창·슬라이스 등록부·180일 타이머·D+1 배치는 `SHADOW_DEFERRED`다. `policy_adopted`는 false다. 노트가 없으면 `policy not bound`다. `.pyz`도 빌드 시점 번들 노트의 같은 판정 규칙을 쓴다. 이것은 실행된 배분이 아니고 은행 이동이 아니다. 병합은 JunTae가 한다. 이 노드는 배정 우선순위를 인코딩하므로 스스로 병합하지 않는다.
+`GET /api/policy`와 `GET /api/policy/simulation`은 읽기 전용 시뮬레이티드 정책 적용이다. 라벨은 `simulated policy application — not executed distribution, not bank movement`다. 결정 노트 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`의 `allocation_order`가 ADOPTED이면 도출된 순서를 기존 fixture 두 순서와 나란히 보여 준다. UNDETERMINED이면 `POLICY_UNDECIDED`이고 fixture 비교만 남는다. 이 고정 FSM에서 환불 부담, 리셀 취소, 수익 참여, 채권 매입, 잔여·늦은 현금은 `UNSUPPORTED_BY_PINNED_FSM`이며 금액을 계산하지 않는다. 그림자 산술은 별도 읽기 전용 경로 `GET /api/policy/shadow`에 있다. 환불 부담 RC1–RC4(RC5는 리셀 해제로 라우팅)와 리셀 해제 RU1–RU3를 `SHADOW_NOT_APPLIED` 모드로만 계산하고, 핀드 FSM에는 적용하지 않는다. 노트가 없으면 `SHADOW_NOT_BOUND`다. 권한은 `projection:read`(관찰자 403), `applied_to_fsm`·`funds_executed`·`policy_adopted`는 항상 거짓이며 `state_digest`는 변하지 않는다. 단일 청구 수익 참여 게시·채권 슬라이스 크기/가격·UC1–UC4 분할도 같은 그림자 경로로만 계산한다. 선행 HTTP 벡터의 `SHADOW_DEFERRED` 행은 재현용이다. 다중 청구 참여는 별도 일회용 장부에서 재생하고 잠정 슬라이스 등록부는 오버레이에서 조회한다(아래 `shadow-refund-resale` 절). `policy_adopted`는 false다. 노트가 없으면 `policy not bound`다. `.pyz`도 빌드 시점 번들 노트의 같은 판정 규칙을 쓴다. 이것은 실행된 배분이 아니고 은행 이동이 아니다. 병합은 JunTae가 한다. 이 노드는 배정 우선순위를 인코딩하므로 스스로 병합하지 않는다.
 
 <!-- /handbook-section -->
 
@@ -475,7 +502,14 @@ Capital이 선언하는 자산은 하나다. `capital/assets.py`의 AssetSpec `{
 
 `GET /api/policy/shadow`는 환불 부담자(RC1–RC4. RC5는 재판매로 간다)와 재판매 되감기(RU1–RU3), 단일 청구 수익 참여 게시, 채권 슬라이스 크기·가격, 잔여 현금 UC1–UC4 분할을 `CAPITAL-SHADOW-V1` 노트로 산수만 해 보여 주는 읽기 경로다. 권한은 `projection:read`이고 observer는 `403 ROLE_FORBIDDEN`을 받는다. 모드는 `SHADOW_NOT_APPLIED`이고 라벨은 "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"다. 항목마다 고정 FSM의 `UNSUPPORTED_BY_PINNED_FSM` 판정과 그림자 판정이 나란히 나온다.
 
-그림자 판정은 `SHADOW_COMPUTED`, `SHADOW_DEFERRED`, `SHADOW_NOT_BOUND`, `SHADOW_INPUT_UNKNOWN`, `SHADOW_INCONSISTENT` 중 하나다. 수익 참여, 채권 슬라이스, 잔여·늦은 현금 항목은 노트가 정한 단일 청구 산술만 `vectors`로 계산한다. 비율·상한·선지급률·금리는 노트에서 읽는다. 다중 청구 기준, 90일 창, 슬라이스 등록부, 180일 타이머, D+1 배치는 `deferred` 행의 해제 seam과 함께 `SHADOW_DEFERRED`로 남고, 입력이 빠지면 `SHADOW_INPUT_UNKNOWN`이다. `applied_to_fsm`, `funds_executed`, `policy_adopted`를 포함한 상수 false 플래그가 붙는다. 고정 FSM은 호출하지 않고 `state_digest`도 바뀌지 않는다. 노트가 없거나 깨지면 `SHADOW_NOT_BOUND`다. `.pyz`도 같은 번들 정산 노트로 그림자 산술을 평가한다. 이것은 `SIMULATED` 산수이지 집행된 분배가 아니다.
+그림자 판정은 `SHADOW_COMPUTED`, `SHADOW_DEFERRED`, `SHADOW_NOT_BOUND`, `SHADOW_INPUT_UNKNOWN`, `SHADOW_INCONSISTENT` 중 하나다. 수익 참여, 채권 슬라이스, 잔여·늦은 현금 항목은 노트가 정한 단일 청구 산술만 `vectors`로 계산한다. 비율·상한·선지급률·금리는 노트에서 읽는다. 선행 HTTP 벡터는 다중 청구 기준·90일 창·슬라이스 등록부의 `SHADOW_DEFERRED` 행과 해제 조건(`unblock`), 기존 digest를 그대로 반환한다. 입력이 빠지면 `SHADOW_INPUT_UNKNOWN`이다. `applied_to_fsm`, `funds_executed`, `policy_adopted`를 포함한 상수 false 플래그가 붙는다. 고정 FSM은 호출하지 않고 `state_digest`도 바뀌지 않는다. 노트가 없거나 깨지면 `SHADOW_NOT_BOUND`다. `.pyz`도 같은 번들 정산 노트로 그림자 산술을 평가한다. 이것은 `SIMULATED` 산수이지 집행된 분배가 아니다.
+
+다음 두 기능은 이 HTTP 응답과 별도로 구현한 `SIMULATED` / `SHADOW_NOT_APPLIED` 계산이다. CAP-02와 CAP-03은 모두 `DECISION_REQUIRED`다.
+
+- [수익 참여](decisions/CAPITAL_PARTICIPATION_WINDOW.md)는 `python3 -m capital.participation --input BOOK.json` 또는 `ShadowPolicyPort.participation_replay(book)`으로 확인한다. `capital-participation-book-v1` 일회용 장부에서 단일 계약·단일 수익자의 다중 청구를 재생한다. 90일 보정 창은 `anchor_day + 90` 당일을 포함한다. 이후 사실은 진단과 입력 digest에만 남는다. HTTP 경로·저장·전기는 없다.
+- [잠정 슬라이스 등록부](decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md)는 `GET /api/overlay/slices` 또는 읽기 전용 데스크에서 조회한다. 사람 운영자(organizer)만 `POST /api/overlay/commands`로 슬라이스 명령 6종을 모의 실행한다. 보유자 우선·환불 손상·소구·공유 한도를 계산하며 실제 청약·양도·집행은 없다(`SIMULATION_ONLY_NOT_OFFERED_V1`).
+
+UC3 일회용 평가로 운영 타이머가 시작되지는 않는다. 180일 미결 현금 타이머·D+1 영업일 지급 배치·제공자 반환 명령은 여전히 `SHADOW_DEFERRED`다.
 
 <!-- /handbook-section -->
 
@@ -1282,3 +1316,38 @@ python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule 
 이자 발생은 각 구간의 F04 미상환 원금으로 검증하며, 기록된 상환은 당시 잔액과 공용 충당 순서에 따라 다시 확인한다. 선택하지 않은 선지급이 종결된 경우에도 이자 발생과 상환 근거가 확인되고 잔액이 모두 소거되어야 그 정산 재원을 사용할 수 있다. 이자 기록이 누락되거나 기장된 충당 내역이 어긋나면 해당 재원 또는 의무가 `NOT_BOUND`가 된다.
 
 `EVALUATED_HYPOTHETICAL`은 종료 코드 0이다. 입력 오류 `INVALID_INPUT`과 미평가 `UNEVALUATED`는 1이며, 행별 `NOT_BOUND` 사유와 작업공간 감사의 `failed_check`를 확인할 수 있다. 잘못된 CLI 인자에는 2를 반환한다. `SIMULATED`, `READ_ONLY_FIXTURE`, `HYPOTHETICAL_FUNDING_GAP`는 합성 재원과 상환 의무의 비교를 뜻한다. 가정은 잠정이며, 실행 권한은 `NOT_AUTHORIZED`이다.
+
+<!-- handbook-section:interest-trace-desk -->
+
+### interest-trace-desk
+
+`/#desk`의 **이자 발생 설명 (interest-trace) · 읽기 전용**(`#desk-interest-trace`)은
+organizer와 auditor(`projection:read`) 전용 패널이다. `GET /api/cases/{advance_id}/interest-trace?instance_id=`만
+조회하며, 명령 POST·상환 입력·면제·승인·자동 새로고침·브라우저 산술을 수행하지 않는다.
+observer나 권한 거절 세션에서는 trace GET 요청을 보내지 않는다.
+
+- **표시 내용**: 절단면·다이제스트 결합(`trace_digest`, `cut.state_digest`, `cut.overlay_state_digest`, `terms_binding`),
+  구분된 서버 합계(`posted_krw`, `cumulative_exact`, `due_reader`, `repayment`, `recovery_paid`,
+  `writeoff_adjustments`, `residual_recovery_krw`, `recovery_fold`), 서버 진단(`diagnostics`),
+  발생 구간별 계약·연체 정확 분수(`exact_increment`, `cumulative_before/after`, `remainder_before/after`,
+  `0 KRW` 반올림 이월 포함), `UNVERIFIED_ASSERTED` 상환·회수 증거, 맥락 이벤트(`default_anchor`, `WRITEOFF`, 마진·가속)와 원본 JSON.
+- **근거 이동**: 구간·지급·이벤트의 오버레이 참조(`overlay_index`, `overlay_id`)와
+  연결 F04 영수증·저널 참조(`f04_operation_id`, `journal_index`) 버튼은 auditor의
+  `#desk-audit-chain`이 열려 있으면 그 일치 행으로, organizer이거나 auditor 체인이
+  숨겨진 경우 `#desk-timeline-rows`의 일치 행으로 강조 표시와 키보드 초점을 옮긴다.
+  항상 패널 내 `#desk-trace-drilldown`에 서버 기록 원본 JSON을 함께 표시하며, 매니페스트를
+  사용할 수 없거나 이자 전용 상환·회수처럼 `f04_receipt`가 `null`인 경우 안내 문구와 함께
+  패널 상세로 초점을 옮긴다.
+- **접근성 상태와 무효화**: `idle`, `loading`(`aria-busy="true"`), `ready`, `empty`
+  (`NO_POSTINGS_YET` 또는 `NOT_APPLICABLE / NOT_DRAWN`), `unavailable`(`NOT_BOUND`, 계산 숫자 없음),
+  `error`(조회·중단·응답 검증 실패 시 본문 비움 및 재시도), `forbidden` 상태를 구분한다.
+  사례를 바꾸거나 새로고침·역할 전환·데스크 이탈 시 진행 중이거나 이전 사례의 응답을
+  즉시 무효화하므로 이전 사례의 숫자가 새 사례에 표시되지 않는다.
+- **키보드·좁은 화면**: `#desk-trace-open`에서 Enter/Space로 열고, `role="region" tabindex="0"`
+  표 영역에서 가로 스크롤하며, 근거 버튼 Enter로 대상 행에 이동하고 `#desk-trace-close`로 닫으면
+  초점이 열기 버튼으로 돌아온다. 375px 폭에서 페이지 가로 넘침이 없다.
+
+모두 `SIMULATED`이며 지급·회수는 `UNVERIFIED_ASSERTED`(실제 입금·은행 관측 아님)다.
+검증: `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+
+<!-- /handbook-section -->
