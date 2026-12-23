@@ -511,6 +511,8 @@ Capital이 선언하는 자산은 하나다. `capital/assets.py`의 AssetSpec `{
 
 UC3 일회용 평가로 운영 타이머가 시작되지는 않는다. 180일 미결 현금 타이머·D+1 영업일 지급 배치·제공자 반환 명령은 여전히 `SHADOW_DEFERRED`다.
 
+`ShadowPolicyPort` 교체 후보는 `tests/shadow_conformance.py`의 `run_shadow_vectors(factory)`에 연결한다. `factory(profile)`은 각 케이스마다 새 포트를 만들고, `bound`와 정산·금융조건·그림자 노트 각각의 누락·손상 조건을 재현한다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터를 실행한다. 여덟 메서드의 값과 자료형, 다이제스트, 입력 보존과 반복 호출 간 결과 분리를 검사한다. `participation_replay`는 빈 장부 거부와 정산 정책 미연결만 확인하며 참여 기간 계산은 제외한다. 두 번째 호출 뒤에도 첫 결과의 각 가변 컨테이너가 원래 경로에서 같은 객체로 유지되는지 확인한다. 통과는 로컬 포트 적합성만 뜻한다. 업스트림은 `NOT_BOUND`, receipt는 `NONE`, `semantic_conformance`는 false다. 프로필 이름과 팩토리 계약은 [SEAMS](SEAMS.md#shadowpolicyport-replacement-gate)에 있다.
+
 <!-- /handbook-section -->
 
 <!-- handbook-section:caps-binding-fixtures -->
