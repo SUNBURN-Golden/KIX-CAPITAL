@@ -1,4 +1,5 @@
 """CAP coverage map against the requirements doc and readiness groups."""
+import json
 import re
 import unittest
 from collections import Counter
@@ -6,6 +7,7 @@ from pathlib import Path
 
 from capital.readiness import GROUPS
 from capital.service import CapitalService
+from scripts import acceptance
 
 ROOT = Path(__file__).resolve().parents[1]
 HANDBOOK = ROOT / 'docs' / 'OPERATOR_HANDBOOK_KO.md'
@@ -46,14 +48,44 @@ def requirements_header(text):
     return text.split('\n## ', 1)[0]
 
 
+def claim_table(name):
+    return json.loads((ROOT / 'tests' / f'{name}.json').read_text(encoding='utf-8'))
+
+
 def requirements_header_errors(header, registry_note):
-    """The header must scope the two executable/reference pins and mark each
+    """The header must scope executable/reference pins and mark each
     decision note's recorded research baseline as provenance, not a binding."""
     errors = []
     for needle in ('8ba7f6c36373ac0ec49246f51f7471c164ac3a28',
                    'e2a029d8ac3af7575888dac22fc4bf173ebec232'):
         if needle not in header:
             errors.append('requirements header lacks executable pin ' + needle[:7])
+    manifest = json.loads((ROOT / 'capital/vendor/manifest.json').read_text(encoding='utf-8'))
+    entries = re.findall(r'^- \(\d+\) \*\*`([a-f0-9]{40})`\*\* (.*)$', header, re.M)
+    scopes = [
+        (manifest['commit'], ['capital/vendor/manifest.json', f"파일 {len(manifest['files'])}개",
+                              'SHA256', 'OpenAPI', 'SDK', '로컬 게이트'],
+         ['upstream_claims', 'fsm_contract_claims', 'ce1_claims', 'readiness_claims',
+          'contract_invariants']),
+        (claim_table('read_model_claims')['pinned_sha'],
+         ['READ_MODEL_QUERIES.md', 'CAPITAL_READ_MODEL_QUERY_PIN.md'], ['read_model_claims']),
+        (claim_table('agent_claims')['pinned_sha'],
+         ['AI_DELEGATION_AUTHORITY.md', 'ADAPTER_EVENT_IDENTITY.md', 'reference/ai_delegation/'],
+         ['agent_claims', 'adapter_identity_claims']),
+        (claim_table('lifecycle_claims')['pinned_sha'],
+         ['STATE_LIFECYCLE.md', 'LC-TERM', 'LC-FACT', 'LC-CUT'], ['lifecycle_claims']),
+    ]
+    if len(entries) != len(scopes):
+        errors.append('unexpected Protocol inventory size')
+    for pin, tokens, tables in scopes:
+        entry = dict(entries).get(pin, '')
+        for token in tokens:
+            if token not in entry:
+                errors.append(f'{pin[:7]} lacks {token}')
+        for table in tables:
+            consumers = [sha for sha, body in entries if f'tests/{table}.json' in body]
+            if consumers != [pin] or claim_table(table)['pinned_sha'] != pin:
+                errors.append(f'wrong citation for {table}')
     if '모든 Protocol 출처는 위 두 SHA 중' in header:
         errors.append('requirements header still binds every Protocol citation to two SHAs')
     for needle in ('실행·참조', 'bases', 'CAPITAL_CLAIM_SLICE_REGISTRY.md', '9eb6b9f',
@@ -63,6 +95,46 @@ def requirements_header_errors(header, registry_note):
     if '9eb6b9f' not in registry_note:
         errors.append('CAPITAL_CLAIM_SLICE_REGISTRY.md no longer records the 9eb6b9f baseline')
     return errors
+
+
+def acceptance_summary_errors(text):
+    section = text.partition('## 증거와 `acceptance.py`')[2].split('\n## ', 1)[0]
+    inventory = re.findall(r'^\| (\d+) \| `python3 ([^`]+)` \| (\d+) \|$', section, re.M)
+    errors = []
+    for checkout in (None, 'PATH'):
+        plan = acceptance.build_plan(ROOT, protocol_dir=checkout)
+        commands = next(stage['commands'] for stage in plan if stage['id'] == 'upstream-claims')
+        expected = []
+        total = divergences = 0
+        skipped = []
+        for number, (_, script, *args) in enumerate(commands, 1):
+            name = Path(script).stem.removesuffix('_check')
+            rows = claim_table(name)['claims']
+            if name == 'read_model_claims':
+                if args != (['--protocol-dir', checkout] if checkout else []):
+                    errors.append('unexpected read-model arguments')
+                args = []
+            expected.append((str(number), ' '.join([script, *args]), str(len(rows))))
+            if not checkout and name == 'read_model_claims':
+                skipped.append(f'`{script}`')
+                continue
+            total += len(rows)
+            # Only these checkers report divergences separately from passes.
+            if name in ('read_model_claims', 'readiness_claims'):
+                divergences += sum(row.get('disposition') == 'DOCUMENTED_DIVERGENCE'
+                                   for row in rows)
+        if inventory != expected:
+            errors.append('incorrect command order, flags or row counts')
+        label = '유효한 `--protocol-dir PATH`' if checkout else '미지정'
+        summary = (f'| {label} | {total - divergences} | {total} | 0 | {divergences} | '
+                   f'{" ".join(skipped) or "없음"} |')
+        if summary not in section.splitlines():
+            errors.append('expected ' + summary)
+    for token in ('SKIPPED', '0행', 'stages[*].skipped', '세 번째 명령에만'):
+        if token not in section:
+            errors.append('missing skip or checkout detail ' + token)
+    return errors
+
 
 CAP_IDS = [f'CAP-{index:02d}' for index in range(1, 21)]
 STATUS_TOKENS = (
@@ -236,6 +308,25 @@ class CoverageTests(unittest.TestCase):
             self.assertTrue(requirements_header_errors(mutated, note), needle)
         self.assertTrue(
             requirements_header_errors(header, note.replace('9eb6b9f', '0000000')))
+
+    def test_read_model_citation_is_independent_of_delivery(self):
+        text = REQUIREMENTS.read_text(encoding='utf-8')
+        pin = claim_table('read_model_claims')['pinned_sha']
+        delivery = claim_table('upstream_claims')['pinned_sha']
+        header = requirements_header(text)
+        note = REGISTRY_NOTE.read_text(encoding='utf-8')
+        self.assertTrue(requirements_header_errors(header.replace(pin, delivery), note))
+        cap01, = [line for cells, line in table_rows(text) if cells[0] == 'CAP-01']
+        self.assertIn(f'`docs/contracts/READ_MODEL_QUERIES.md`(`{pin[:7]}`)', cap01)
+
+    def test_current_acceptance_summary_tracks_both_plans(self):
+        text = HANDBOOK.read_text(encoding='utf-8')
+        self.assertEqual(acceptance_summary_errors(text), [])
+        for current, stale in (('read_model_claims_check.py` | 113 |',
+                                'read_model_claims_check.py` | 39 |'),
+                               ('| 394 | 398 |', '| 322 | 324 |'),
+                               ('| 283 | 285 | 0 | 2 |', '| 283 | 285 | 0 | 0 |')):
+            self.assertTrue(acceptance_summary_errors(text.replace(current, stale, 1)), stale)
 
     def test_handbook_risk_section_rebase_wording_and_fence(self):
         text = HANDBOOK.read_text(encoding='utf-8')
