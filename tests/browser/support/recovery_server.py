@@ -15,12 +15,18 @@ from seed_overlay_recovery import command, distribute, tick
 
 def build_server(port, scenario):
     source = ScenarioReplaySource()
-    server = make_server(port, producer=PinnedFsmProducer(fixtures=source))
+    server = (make_server(port) if scenario == 'immutable-pre-draw'
+              else make_server(port, producer=PinnedFsmProducer(fixtures=source)))
     service = server.service
     high = scenario == 'high'
     fixture = 'demo-alpha-arena' if high else 'sim-committed'
     for op, args in [('offer', {'fixture_id': fixture, 'amount': 150000000 if high else 90000}),
                      ('approve', {}), ('bind_settlement', {}), ('draw', {})]:
+        if op == 'draw' and scenario in ('immutable-pre-draw', 'mutable-pre-draw'):
+            if scenario == 'mutable-pre-draw':
+                # Keep the bound claim drawable. Only the secondary source has cash.
+                distribute(source, 'sim-pending')
+            return server
         assert command(service, op, 'seed-' + op.replace('_', '-'), **args)['outcome'] == 'ACCEPTED'
     if scenario != 'unanchored':
         tick(service, 'seed-day10', 0, 10)
@@ -54,7 +60,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--scenario', choices=['normal', 'eligible', 'high', 'unavailable', 'policy-race',
-                                             'unanchored', 'no-sources'], default='normal')
+                                             'unanchored', 'no-sources', 'immutable-pre-draw', 'mutable-pre-draw'], default='normal')
     args = parser.parse_args()
     server = build_server(args.port, args.scenario)
     try:
