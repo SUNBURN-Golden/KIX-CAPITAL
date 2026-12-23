@@ -9,6 +9,7 @@ import json
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest import mock
@@ -18,7 +19,7 @@ from capital.audit import audit_workspace
 from capital.auth import ROLES
 from capital.producer import PinnedFsmProducer
 from capital.server import make_server
-from capital.service import ApiError, CapitalService
+from capital.service import ApiError, CapitalService, f04_repayment_operation_id
 from capital.store import FileWorkspace, InMemoryStorage, WorkspaceError, canonical_bytes, section_checksum
 from capital.terms import DecisionNoteTermsPolicy, read_decision_block
 from tests import facade_schema
@@ -157,6 +158,10 @@ def formula_due(person_days, bps):
 class F04CouplingTests(unittest.TestCase):
     def test_an_interest_only_posting_never_calls_f04(self):
         service = drawn()
+        taken = f04_repayment_operation_id('p-1')
+        rejected = run(service, 'repay', 'sim-a', taken, amount=1, sequence=2)
+        self.assertEqual(rejected['error'], 'REPAYMENT_ORDER')
+        stored = canonical_bytes(service.receipts[taken])
         before = f04_view(service)
         calls = []
         real = PinnedFsmProducer.apply
@@ -164,6 +169,7 @@ class F04CouplingTests(unittest.TestCase):
             receipt = pay(service, 'p-1', row(service)['interest_due_krw'])
         self.assertEqual(calls, [])
         self.assertEqual(f04_view(service), before)
+        self.assertEqual(canonical_bytes(service.receipts[taken]), stored)
         self.assertIsNone(receipt['f04'])
         self.assertIs(receipt['f04_journal_written'], False)
         self.assertEqual(receipt['allocation']['principal_krw'], 0)
@@ -206,9 +212,55 @@ class F04CouplingTests(unittest.TestCase):
         error = refused(self, lambda: pay(service, 'p-1', 9000))
         self.assertEqual((error.code, error.status), ('REPAYMENT_ADVANCE_STATE', 409))
         self.assertEqual(whole(service), before)
+        self.assertEqual(error.detail, {'reason': 'IDEMPOTENCY_CONFLICT'})
         # The rejection kept the id free: the same operation_id works once the F04 side is clear.
         fresh = drawn()
         self.assertEqual(pay(fresh, 'p-1', 9000)['outcome'], 'APPLIED')
+
+    def test_rejected_receipt_blocks_principal_across_restart(self):
+        taken = f04_repayment_operation_id('p-1')
+
+        def check_unchanged():
+            self.assertEqual(whole(service), before)
+            self.assertEqual(len(service.receipts), count)
+            self.assertEqual(canonical_bytes(service.receipts[taken]), stored)
+            self.assertEqual(canonical_bytes(service.operation(taken, service.instance_id)), lookup)
+            self.assertEqual(service.overlay_state('p-1')['operation']['outcome'], 'UNKNOWN')
+            self.assertEqual(path.read_bytes(), saved)
+
+        def check_collision():
+            with mock.patch.object(PinnedFsmProducer, 'apply', autospec=True, side_effect=PinnedFsmProducer.apply) as apply, \
+                    mock.patch.object(port, 'save', wraps=port.save) as save:
+                error = refused(self, lambda: pay(service, 'p-1', cash))
+                apply.assert_not_called()
+                save.assert_not_called()
+            self.assertEqual((error.code, error.status), ('REPAYMENT_ADVANCE_STATE', 409))
+            self.assertEqual(error.detail, {'reason': 'IDEMPOTENCY_CONFLICT'})
+            check_unchanged()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'workspace.json'
+            with closing(FileWorkspace.open(tmp)) as port:
+                service = CapitalService(port)
+                draw_book(service)
+                tick(service, 'c-1', 0, 60)
+                rejected = run(service, 'repay', 'sim-a', taken, amount=1, sequence=2)
+                self.assertEqual((rejected['outcome'], rejected['error']), ('REJECTED', 'REPAYMENT_ORDER'))
+                dues = row(service)
+                cash = dues['default_interest_due_krw'] + dues['interest_due_krw'] + 1
+                self.assertEqual(quote(service, 60, cash)['to_principal'], 1)
+                before, count = whole(service), len(service.receipts)
+                stored = canonical_bytes(service.receipts[taken])
+                lookup = canonical_bytes(service.operation(taken, service.instance_id))
+                saved = path.read_bytes()
+                check_collision()
+            with closing(FileWorkspace.open(tmp)) as port:
+                service = CapitalService(port)
+                check_unchanged()
+                check_collision()
+                replay = run(service, 'repay', 'sim-a', taken, amount=1, sequence=2)
+                self.assertEqual(replay, {**rejected, 'transport_duplicate': True})
+                check_unchanged()
 
     def test_a_historical_unanchored_default_takes_interest_only_because_f04_is_terminal(self):
         # A default recorded before the overlay exists has no dated recovery anchor.
