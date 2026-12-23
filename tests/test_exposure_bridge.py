@@ -278,6 +278,37 @@ class ExposureBridgeTests(unittest.TestCase):
         self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': 0,
                                   'closed_unpaid_default_interest_krw': 0})
 
+    def test_repayment_buckets_follow_the_adopted_order_not_the_stamped_split(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day70', 0, 70)
+        self.assertEqual(pay(service, 'interest-receipt', 100)['outcome'], 'APPLIED')
+        self.assertEqual(run(service, 'repay', 'sim-a', 'principal',
+                             amount=90000, sequence=1)['outcome'], 'ACCEPTED')
+        self.assertEqual(run(service, 'close', 'sim-a', 'close')['outcome'], 'ACCEPTED')
+        # DEFAULT_INTEREST is the adopted first step, so 100 KRW leaves 146 of 246 due.
+        self.assert_amounts(self.row(service), {'closed_unpaid_interest_krw': 1035,
+                                                'closed_unpaid_default_interest_krw': 146})
+
+        # The fold only bounds each stamped bucket; a resealed split can move the
+        # receipt to contractual interest while remaining internally consistent.
+        receipt = next(e for e in service.overlay_entries if e['overlay_id'] == 'interest-receipt')
+        receipt['payload']['allocation'].update(default_interest_krw=0, interest_krw=100)
+        raw = self.capture(service)
+        result = self.cli('--workspace', str(self.directory))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertTrue(report['source']['audit']['ok'])
+        self.assertEqual(report['status'], 'INCOMPLETE')
+        row, = report['rows']
+        self.assert_amounts(row, {'f04_exposure_krw': 0})
+        for field in ('closed_unpaid_interest_krw', 'closed_unpaid_default_interest_krw'):
+            check = self.checks(row)[field]
+            self.assertEqual((check['status'], check['reason']),
+                             ('NOT_CHECKED', 'REPAYMENT_ALLOCATION_DIFFERS'))
+            self.assertIn('interest-receipt', {ref['entry_id'] for ref in check['references']})
+        self.assertEqual(self.path.read_bytes(), raw)
+
     def test_same_day_close_after_clock_binding_has_evidenced_zero_interest(self):
         service = self.service()
         tick(service, 'before-draw', 0, 5)
@@ -463,6 +494,38 @@ class ExposureBridgeTests(unittest.TestCase):
         self.assert_amounts(row, {'closed_unpaid_interest_krw': 172, 'closed_unpaid_default_interest_krw': 246})
         ids = {ref['entry_id'] for ref in self.checks(row)['closed_unpaid_default_interest_krw']['references']}
         self.assertTrue({'accelerate', 'day10:interest:sim-a', 'day20:interest:sim-a'} <= ids)
+
+    def test_acceleration_must_reference_a_drawn_f04_position(self):
+        service = self.service()
+        tick(service, 'before-draw', 0, 5)
+        draw_book(service)
+        service.overlay_command(cmd(service, 'record_acceleration', 'accelerate',
+                                    event='BENEFICIARY_INSOLVENCY_NOTICE'))
+        tick(service, 'day20', 5, 20)
+        run(service, 'repay', 'sim-a', 'principal', amount=90000, sequence=1)
+        run(service, 'close', 'sim-a', 'close')
+        # The advance is drawn at sim_day 5 and accelerated the same day, so the
+        # 5-20 segment is default interest.
+        self.assert_amounts(self.row(service), {'closed_unpaid_interest_krw': 0,
+                                                'closed_unpaid_default_interest_krw': 369})
+
+        # The pre-draw clock references F04 length 0; the draw itself is index 3.
+        acceleration = next(e for e in service.overlay_entries if e['overlay_id'] == 'accelerate')
+        self.assertEqual(acceleration['after_journal_index'], 4)
+        acceleration['after_journal_index'] = 0
+        raw = self.capture(service)
+        result = self.cli('--workspace', str(self.directory))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertTrue(report['source']['audit']['ok'])
+        self.assertEqual(report['status'], 'INCOMPLETE')
+        row, = report['rows']
+        self.assert_amounts(row, {'f04_exposure_krw': 0})
+        for field in ('closed_unpaid_interest_krw', 'closed_unpaid_default_interest_krw'):
+            check = self.checks(row)[field]
+            self.assertEqual((check['status'], check['reason']),
+                             ('NOT_CHECKED', 'ACCRUAL_ARITHMETIC_DIFFERS'))
+        self.assertEqual(self.path.read_bytes(), raw)
 
     def test_margin_acceleration_applies_to_the_triggering_tick(self):
         source = margin.ScenarioReplaySource()

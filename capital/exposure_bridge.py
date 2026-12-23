@@ -75,20 +75,46 @@ def _f04_checks(row, entries, exposure):
 
 
 def _interest(entries):
+    """Remaining contractual and default interest recomputed in the adopted order.
+
+    Every repayment and post-default recovery is charged to DEFAULT_INTEREST first
+    and then to contractual INTEREST, whatever split the entry stamps. A stamped
+    split that disagrees with that derivation fails the pair of buckets closed.
+    """
     contract, default = 0, 0
-    refs = []
+    cumulative = {'contract': Fraction(0), 'default': Fraction(0)}
+    applied = {'contract': 0, 'default': 0}
+    refs, error = [], None
     for ref, payload in entries:
-        if ref['kind'] == overlay.KIND_INTEREST:
+        kind = ref['kind']
+        if kind == overlay.KIND_INTEREST:
             contract += payload['posted_contract_krw']
             default += payload['posted_default_krw']
-        elif ref['kind'] == overlay.KIND_REPAYMENT or (
-                ref['kind'] == 'RECOVERY' and payload['phase'] == 'POST_DEFAULT'):
-            contract -= payload['allocation']['interest_krw']
-            default -= payload['allocation']['default_interest_krw']
+            cumulative['contract'] = overlay.parse_exact(payload['cumulative_contract_exact'])
+            cumulative['default'] = overlay.parse_exact(payload['cumulative_default_exact'])
+        elif kind == overlay.KIND_REPAYMENT or (
+                kind == 'RECOVERY' and payload['phase'] == 'POST_DEFAULT'):
+            held = payload['unapplied_before_krw'] if kind == overlay.KIND_REPAYMENT else 0
+            cash = payload['amount_krw'] + held
+            expected = {}
+            for bucket, field in (('default', 'default_interest_krw'), ('contract', 'interest_krw')):
+                due = overlay.floor(cumulative[bucket]) - applied[bucket]
+                if due < 0:
+                    return contract, default, refs, 'REPAYMENT_ALLOCATION_DIFFERS'
+                expected[bucket] = min(cash, due)
+                cash -= expected[bucket]
+            stamped = payload['allocation']
+            if (expected['default'], expected['contract']) != (
+                    stamped['default_interest_krw'], stamped['interest_krw']):
+                error = 'REPAYMENT_ALLOCATION_DIFFERS'
+            contract -= expected['contract']
+            default -= expected['default']
+            applied['contract'] += expected['contract']
+            applied['default'] += expected['default']
         else:
             continue
         refs.append(ref)
-    return contract, default, refs
+    return contract, default, refs, error
 
 
 def _ledger_basis(service, binding, case, draw, draw_day):
@@ -112,7 +138,39 @@ def _ledger_basis(service, binding, case, draw, draw_day):
             'writeoff_delay': loss['writeoff_days_after_default']}
 
 
-def _interest_arithmetic(postings, clocks, basis, events, anchor):
+def _f04_phase(entries, position):
+    """Phase of one advance over the F04 journal entries below `position` (a journal length)."""
+    offered, outstanding, drawn, terminal = 0, 0, False, None
+    for ref, body in entries:
+        if ref['index'] >= position:
+            break
+        if ref['kind'] == 'offer':
+            offered = body['amount']
+        elif ref['kind'] == 'draw':
+            drawn, outstanding = True, offered
+        elif ref['kind'] == 'repay':
+            outstanding -= body['amount']
+        elif ref['kind'] in ('default', 'close'):
+            terminal = ref['kind'].upper()
+    if not drawn:
+        return None
+    if terminal is not None:
+        return terminal
+    return 'DRAWN' if outstanding > 0 else 'CLOSED'
+
+
+def _acceleration_phase_ok(ref, f04_entries):
+    """A manual acceleration must reference an F04 position where the advance is still drawn.
+
+    Margin accelerations are auto-journaled after their tick's postings and may share an
+    F04 position with a default, so their phase is fixed by the fold instead.
+    """
+    if ref['kind'] != 'acceleration_event':
+        return True
+    return _f04_phase(f04_entries, ref['after_journal_index']) == 'DRAWN'
+
+
+def _interest_arithmetic(postings, clocks, basis, events, anchor, f04_entries):
     standard_maturity = accelerated_maturity = basis['maturity_day']
     denominator = basis['denominator']
     call_day = None
@@ -135,6 +193,8 @@ def _interest_arithmetic(postings, clocks, basis, events, anchor):
             if ref['index'] >= clock['index'] and not same_margin_tick:
                 break
             events.popleft()
+            if not _acceleration_phase_ok(ref, f04_entries):
+                return 'ACCRUAL_ARITHMETIC_DIFFERS'
             if ref['kind'] == overlay.KIND_MARGIN_CALL:
                 call_day = ref['sim_day']
                 continue
@@ -178,10 +238,13 @@ def _interest_arithmetic(postings, clocks, basis, events, anchor):
                     or payload[f'posted_{bucket}_krw'] != delta):
                 return 'ACCRUAL_ARITHMETIC_DIFFERS'
             cumulative[bucket] = exact
+    # Events after the last observed clock are still journaled against an F04 position.
+    if any(not _acceleration_phase_ok(ref, f04_entries) for ref, _ in events):
+        return 'ACCRUAL_ARITHMETIC_DIFFERS'
     return None
 
 
-def _interest_evidence(row, entries, balances, clocks, terms, ledger_basis, *, stop, anchor=None):
+def _interest_evidence(row, entries, balances, clocks, terms, ledger_basis, f04_entries, *, stop, anchor=None):
     draw = next(ref for ref, _ in balances if ref['kind'] == 'draw')
     anchor_ref, anchor_payload = anchor if anchor is not None else (None, None)
     f04_steps = deque(balances)
@@ -238,14 +301,18 @@ def _interest_evidence(row, entries, balances, clocks, terms, ledger_basis, *, s
     basis = ledger_basis(draw, draw_day)
     if basis is None:
         return 'TERMS_BINDING_NOT_BOUND', refs
-    return _interest_arithmetic(postings, posting_clocks, basis, events, anchor), refs
+    return _interest_arithmetic(postings, posting_clocks, basis, events, anchor, f04_entries), refs
 
 
-def _closed_checks(row, gate, entries, terms, balances, clocks, ledger_basis):
-    contract, default, refs = _interest(entries)
+def _closed_checks(row, gate, entries, terms, balances, clocks, ledger_basis, f04_entries):
     # An accepted close requires zero F04 principal. The final repay stopped accrual.
     stop, _ = balances[-1]
-    missing, coverage_refs = _interest_evidence(row, entries, balances, clocks, terms, ledger_basis, stop=stop)
+    missing, coverage_refs = _interest_evidence(row, entries, balances, clocks, terms, ledger_basis,
+                                                f04_entries, stop=stop)
+    # Both buckets are recomputed from the adopted allocation order, never read back.
+    contract, default, refs, allocation_gap = _interest(entries)
+    if missing is None and allocation_gap is not None:
+        missing = allocation_gap
     refs = coverage_refs + refs
     _check(row, 'closed_unpaid_interest_krw', None if missing else contract,
            gate['interest_due_krw'], refs, missing=missing)
@@ -275,7 +342,7 @@ def _writeoff_checks(row, writeoff, late_entries, opening, missing, opening_refs
     _check(row, 'recovery_claim_krw', running, pos['claim_krw'], refs, missing=missing)
 
 
-def _recovery_checks(row, entries, balances, defaults, terms, clocks, ledger_basis):
+def _recovery_checks(row, entries, balances, defaults, terms, clocks, ledger_basis, f04_entries):
     values = row['fold_values']
     anchor = values['anchor']
     stamped_anchor = next((item for item in entries if item[0]['kind'] == 'default_anchor'), None)
@@ -331,8 +398,10 @@ def _recovery_checks(row, entries, balances, defaults, terms, clocks, ledger_bas
     if stop is None and remaining_principal == 0:
         stop = early[-1][0]  # The final allocated recovery cleared principal.
     missing, coverage_refs = _interest_evidence(row, before, balances, clocks, terms, ledger_basis,
-                                                stop=stop, anchor=stamped_anchor)
-    contract, default, interest_refs = _interest(before)
+                                                f04_entries, stop=stop, anchor=stamped_anchor)
+    contract, default, interest_refs, allocation_gap = _interest(before)
+    if missing is None and allocation_gap is not None:
+        missing = allocation_gap
     interest_refs = coverage_refs + [ref for ref in interest_refs if ref != stop]
     _check(row, 'recovery_interest_krw', None if missing else contract, pos['interest_krw'],
            interest_refs, missing=missing)
@@ -391,9 +460,10 @@ def _compose(service, state, journal, entries):
             return _ledger_basis(service, binding, case, draw, draw_day)
 
         if phase == 'DEFAULTED':
-            _recovery_checks(row, advance_entries, balances, defaults, terms, clocks, ledger_basis)
+            _recovery_checks(row, advance_entries, balances, defaults, terms, clocks, ledger_basis,
+                             f04[advance])
         elif phase == 'CLOSED':
-            _closed_checks(row, gate, advance_entries, terms, balances, clocks, ledger_basis)
+            _closed_checks(row, gate, advance_entries, terms, balances, clocks, ledger_basis, f04[advance])
         row['references'].sort(key=lambda ref: (ref['journal'], ref['index']))
         row['status'] = 'INCOMPLETE' if row['reasons'] else 'COMPLETE'
         rows.append(row)
