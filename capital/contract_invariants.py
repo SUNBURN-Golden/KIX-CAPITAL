@@ -22,7 +22,7 @@ from unittest.mock import patch
 from capital import overlay, upstream_claims
 from capital.resources import ROOT as CAPITAL_ROOT
 from capital.server import make_server
-from capital.service import ApiError, CapitalService
+from capital.service import ApiError, CapitalService, f04_repayment_operation_id
 from capital.store import FileWorkspace, canonical_bytes
 
 PINNED_SHA = upstream_claims.PINNED_SHA
@@ -35,6 +35,7 @@ BASE_SEED = 74810500
 SEEDS = tuple(range(BASE_SEED, BASE_SEED + 12))
 RECEIPT_BOUND = 12
 OVERLAY_BOUND = 3
+OVERLAY_OPS = ('advance_day', 'post_repayment')
 _CACHE = {}
 ClaimTableError = upstream_claims.ClaimTableError
 
@@ -270,10 +271,10 @@ class Observer:
     def invoke(self, body):
         full = {**body, 'instance_id': self.service.instance_id}
         if self.http:
-            path = '/api/overlay/commands' if body['op'] == 'advance_day' else '/api/commands'
+            path = '/api/overlay/commands' if body['op'] in OVERLAY_OPS else '/api/commands'
             return self.session.client.request('POST', path, full, self.session.token)
         try:
-            fn = self.service.overlay_command if body['op'] == 'advance_day' else self.service.execute
+            fn = self.service.overlay_command if body['op'] in OVERLAY_OPS else self.service.execute
             return 200, fn(full)
         except ApiError as exc:
             return exc.status, {'error': exc.code}
@@ -292,7 +293,7 @@ class Observer:
             'receipt_bound': self.receipt_bound, 'overlay_bound': self.bounds['OVERLAY_MAX_ENTRIES']})
         frozen = copy.deepcopy((journal, entries, service.receipts))
         for key, body in self.bodies.items():
-            if body['op'] == 'advance_day':
+            if body['op'] in OVERLAY_OPS:
                 status, receipt = self.invoke(body)
                 assert status == 200 and receipt['transport_duplicate'], receipt
             elif self.http:
@@ -369,6 +370,20 @@ def _shared_face(fixture):
             cells.append({'commands': [command(op, op + suffix, advance, **args)]})
     cells.append({'kind': 'concurrent', 'commands': [command('draw', 'draw' + s, 'sim-shared-' + s) for s in ('a', 'b')]})
     cells.append({'kind': 'restart', 'commands': []})
+    return _run(cells)
+
+
+def _repayment_id_collision():
+    key = 'post-collision'
+    direct = command('repay', f04_repayment_operation_id(key), amount=1, sequence=2)
+    posting = {'op': 'post_repayment', 'operation_id': key, 'advance_ref': 'sim-inv-a',
+               'at_sim_day': 1, 'amount_krw': 1000}
+    cells = [{'commands': [body]} for body in (
+        command('offer', 'offer', fixture_id='sim-committed', amount=5000),
+        command('approve', 'approve'), command('bind_settlement', 'bind'),
+        command('draw', 'draw'), tick('tick', 0, 1), direct, posting)]
+    cells.extend([{'kind': 'restart', 'commands': []}, {'commands': [posting]},
+                  {'commands': [direct], 'replay': True}])
     return _run(cells)
 
 
@@ -452,6 +467,7 @@ def run_corpus(seeds=SEEDS, *, fresh=False):
     traces.update({fixture: _shared_face(fixture) for fixture in
                    ('sim-committed', 'demo-beta-festival', 'demo-gamma-tour')})
     traces['capacity'] = _capacity()
+    traces['repayment-id-collision'] = _repayment_id_collision()
     if available:
         traces['loopback'] = _run(generate_sequence(seeds[0]), http=True)
         traces['sigkill'] = _sigkill()
@@ -462,14 +478,21 @@ def run_corpus(seeds=SEEDS, *, fresh=False):
 
 def trace_digest(trace):
     """Pin sequential replies and concurrent multisets, excluding volatile context."""
+    def command_summary(body):
+        op = body['op']
+        if op == 'advance_day':
+            return op, body['from_sim_day'], body['to_sim_day']
+        if op == 'post_repayment':
+            return op, body['advance_ref'], body['at_sim_day'], body['amount_krw']
+        return op, body['args']
+
     summary = []
     for cell in trace['steps']:
         outcomes = [(r['status'], r.get('outcome') or '', r.get('error') or '',
                      r['transport_duplicate']) for r in cell['results']]
         if cell.get('kind') == 'concurrent':
             outcomes.sort()
-        summary.append((cell['n'], [(b['op'], b['args']) if 'args' in b else
-                                  (b['op'], b['from_sim_day'], b['to_sim_day']) for b in cell['commands']], outcomes))
+        summary.append((cell['n'], [command_summary(b) for b in cell['commands']], outcomes))
     return hashlib.sha256(canonical_bytes(summary)).hexdigest()
 
 
