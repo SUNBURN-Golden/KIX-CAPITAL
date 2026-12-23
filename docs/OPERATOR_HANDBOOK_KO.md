@@ -1,5 +1,35 @@
 # KIX Capital 운영 핸드북
 
+## 인출 순서 리허설 (`SIMULATED`)
+
+```sh
+python3 -m capital.draw_order --workspace SNAPSHOT_DIR --advance sim-a --advance sim-b
+```
+
+명시한 캡처 디렉터리에서 `workspace.json`을 한 번 읽어 감사한다. 이미 APPROVED인
+advance ID 2–4개를 `--advance`로 반복 지정하면 정렬된 모든 순열 2/6/24개를 각각
+새 메모리 서비스로 복원하여 기존 underwriting → draw 경로로 실행한다. 중복·미등록·
+부적격 ID는 모든 리플레이 전에 실패한다. 이전 거절 영수증만 있는 APPROVED 항목은
+가능하지만 성공 draw 이력이 있으면 불가하다. 기록되지 않은 과거 UNKNOWN은 알 수 없다.
+
+출력 JSON의 `steps[].underwriting`은 해당 시도 직전 U1–U6 기록이고 `command`는
+실제 수락/거절 영수증 또는 `{code,status,detail}` API 오류다. 권고 심사 FAIL과
+강제 명령 거절을 구분한다. `movements`는 전/후/증감이며 `reserved_open`은 청구별로
+한 번 센다. 일부 원금 상환 후에도 기존 F04 예약 액면은 유지될 수 있다. slice 노출은
+advance 노출과 별도로 표시한다. `final.risk`는 선택하지 않은 기존 포트폴리오도
+포함하며 기존 정수 내림 준비금 요구량을 사용한다. 준비금을 적립하거나 충당하지 않는다.
+`comparison`은 결과 변형과 달라진 재무 측정값을 보여주며 순위를 추천하지 않는다.
+
+`inputs`의 workspace/fixture/policy 해시는 감사한 바이트와 비교 시점 잠정 정책을
+식별한다. 원천 파일·mode·잠금 파일을 변경하지 않고 키·네트워크를 사용하지 않는다.
+캡처한 sim_day를 고정하며 시계·상환·회수·준비금 기장 명령을 추가하지 않는다.
+정상 거절도 완료(exit 0)이고 입력/정책 부족 또는 UNKNOWN/예상 밖 오류는
+INCOMPLETE(exit 1), 인수 문법 오류는 exit 2다. UNKNOWN은 재전송하지 않고 해당
+순열을 중단한다. 인증·역사적 정책 출처·준비금 재원은 `NOT_BOUND`다.
+`CAPITAL_PARTICIPATION_WINDOW.md`의 bounded multi-claim participation과
+`CAPITAL_EVENT_STRESS.md`의 순서 독립 scenario와 다른 탐색 보고서다.
+자세한 형식·정책 출처는 [INTEGRATION.md](INTEGRATION.md)를 참조한다.
+
 이 문서는 로컬 시뮬레이션을 켜고, 화면과 증거 파일을 읽고, 막힌 항목을 오해하지 않기 위한 절차다. 제품 동작을 바꾸지 않는다. 실대출·신용심사·은행 잔액·운영 출시가 아니다.
 
 사람 수용은 아직 없다. 자동 검사가 통과해도 사람이 수용한 것이 아니다.
@@ -620,9 +650,19 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 
 ### overlay-repayment-posting
 
+**모의 미이행 기록과 원 요청 조회**
+
+organizer만 `POST /api/commands`로 `default`를 기록한다. `args`는 빈 객체이고 이 명령에만 최상위 `approvals`를 선택적으로 넣을 수 있다. 중복 제거 전 최대 16건이며 각 항목에는 `[A-Za-z0-9][A-Za-z0-9._:-]{0,63}`에 맞는 합성 문자열 `approver_label`만 넣는다. 미상환 원금이 정책 기준을 초과하면 서로 다른 라벨 2개가 필요하다(`409 TWO_PERSON_REQUIRED`). 사례 화면은 승인 라벨을 자동으로 만들지 않는다.
+
+서버는 라벨을 중복 제거하고 정렬한다. 멱등성 지문에는 `operation_id`, `op`, `advance_id`, `args`와 비어 있지 않은 정규화된 `approvals`가 들어간다. 생략과 빈 배열은 같고, 같은 요청 ID로 라벨 집합을 바꾸면 `409 IDEMPOTENCY_CONFLICT`가 발생한다.
+
+미이행일이 기록되거나 승인 라벨이 있으면 수락 영수증에 `approvals`와 `recovery_authority`(원금, 2인 승인 기준, 정책 다이제스트)가 함께 표시된다. 거절 영수증에는 둘 다 없다. 응답이 유실되거나 증빙이 맞지 않으면 `UNKNOWN` 상태에서 재전송하지 말고 원 요청 결과를 조회한다. 회수 가능 여부는 영수증만으로 판단하지 않고 `GET /api/overlay`의 미이행일과 회수 견적으로 확인한다.
+
+미이행일이 기록된 뒤에는 회수 원장으로만 현금을 기장한다. 이자만 내거나 회수 재원이 없거나 소진된 경우, 상각 후에도 새 `post_repayment`는 `409 REPAYMENT_ADVANCE_STATE`(사유 `RECOVERY_LEDGER_ONLY`)로 거절된다. 오버레이 도입 전에 미이행일 없이 기록한 건은 `DEFAULT_DAY_UNKNOWN`이며 회수 견적이 없다. 이런 과거 건과 `CLOSED` 건은 일반 검사를 통과하면 이자만 기장할 수 있다.
+
 상환 기장은 `POST /api/overlay/commands`의 `op: post_repayment` 하나다. 권한은 `overlay:command`이고 organizer만 쓴다. auditor, observer, agent는 `403 ROLE_FORBIDDEN`이다. 본문은 `operation_id`, `advance_ref`, `at_sim_day`, `amount_krw`와 선택 `evidence_ref`(영문·숫자와 `._:-`만, 64자까지, 계좌·성명 금지)·`proposal_id`다. 분할, 시각, 납부자는 보내지 않는다. 모르는 키는 `400 INVALID_COMMAND`다. `at_sim_day`는 현재 `sim_day`와 같아야 하며 다르면 `409 SIM_CLOCK_STALE`이니 `GET /api/overlay`를 다시 읽는다. 첫 `advance_day`로 terms가 바인딩되기 전에는 `409 REPAYMENT_TERMS_NOT_BOUND`다.
 
-금액은 operator가 주장한 값(`UNVERIFIED_ASSERTED`)이지 은행 관측이 아니다. 서버가 `GET /api/terms/{advance_id}/allocation`과 같은 함수로 연체이자, 이자, 원금 순서로 나누고, 이자는 정확한 분자(분모 3,650,000)로 쌓아 1원 미만 이월을 잃지 않는다. 원금 몫이 있을 때만 같은 저장 안에서 핀 F04 `repay`를 발행하고 F04 id는 `rp-`로 시작한다. 이자만 있는 납부는 F04를 부르지 않는다. F04가 거절하면(`DEFAULTED`·`CLOSED` 포함) `409 REPAYMENT_ADVANCE_STATE`이고 쓰기는 없다. 이때 이자 몫만 낸다. 원금 몫이 있는데 producer가 in-process 핀이 아니면 `409 REPAYMENT_PRODUCER_UNSUPPORTED`다. 금액이 0이면 보류분이 있을 때만 허용하고 아니면 `400 REPAYMENT_AMOUNT`다.
+금액은 operator가 주장한 값(`UNVERIFIED_ASSERTED`)이지 은행 관측이 아니다. 서버가 `GET /api/terms/{advance_id}/allocation`과 같은 함수로 연체이자, 이자, 원금 순서로 나누고, 이자는 정확한 분자(분모 3,650,000)로 쌓아 1원 미만 이월을 잃지 않는다. 원금 몫이 있을 때만 같은 저장 안에서 핀 F04 `repay`를 발행하고 F04 id는 `rp-`로 시작한다. 이자만 있는 납부는 F04를 부르지 않는다. F04가 거절하면(`DEFAULTED`·`CLOSED` 포함) `409 REPAYMENT_ADVANCE_STATE`이고 쓰기는 없다. 종결 상태인 `DEFAULTED`·`CLOSED`에서는 원금 상환이 불가능하다. 원금 몫이 있는데 producer가 in-process 핀이 아니면 `409 REPAYMENT_PRODUCER_UNSUPPORTED`다. 금액이 0이면 보류분이 있을 때만 허용하고 아니면 `400 REPAYMENT_AMOUNT`다.
 
 초과분은 광고별 `SIM_UNAPPLIED_MEMO`로 한도까지 보류하고(`409 REPAYMENT_UNAPPLIED_CAP`) 다음 기장 때 먼저 적용한다. 환급·지급 명령은 없다. 한도(`SIMULATION_CAPACITY`)는 결정 노트에서 읽는다. 같은 `operation_id`와 같은 본문은 저장된 receipt를 `transport_duplicate: true`로 돌려주고, 시계가 전진한 뒤에도 같다. 다른 본문은 `409 IDEMPOTENCY_CONFLICT`다. 응답을 잃으면 `GET /api/overlay?operation_id=…`로 조회하고 `UNKNOWN`은 재시도 허락이 아니다.
 
