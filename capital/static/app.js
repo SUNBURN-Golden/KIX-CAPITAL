@@ -783,17 +783,34 @@ function render(){
  fence();
 }
 function showReceipt(receipt){if(receipt.outcome==='REJECTED')notice(`${errors[receipt.error]||'명령이 거절됐습니다.'} (${receipt.error})`,true);else if(receipt.result?.applied==='reconcile'){notice('저널 재생이 현재 상태와 일치합니다. 은행 대사·내구 복구 검증은 아닙니다.');$('reconcile-result').textContent=`재생 일치 · 항목 ${receipt.result.entry_count} · UNKNOWN을 해소하지 않습니다.`;}else notice('모의 기록을 반영했습니다. 실제 자금·티켓 소유권은 바뀌지 않습니다.');}
+function validateDefaultEvidence(receipt,body,credit){
+ const {approvals=[]}=body;
+ if(credit.phase!=='DEFAULTED'||!Array.isArray(approvals)||approvals.length>16||
+    !approvals.every(a=>a&&Object.keys(a).length===1&&typeof a.approver_label==='string'&&RECOVERY_LABEL.test(a.approver_label)))throw Error('INVALID_RECEIPT');
+ // Pre-overlay defaults can lack evidence. Only the recovery view establishes a day anchor.
+ if(!Object.hasOwn(receipt,'approvals')&&!approvals.length)return;
+ const canonical=[...new Set(approvals.map(a=>a.approver_label))].sort().map(approver_label=>({approver_label}));
+ const authority=receipt.recovery_authority;
+ if(!sameRecoveryValue(receipt.approvals,canonical)||!authority||
+    !sameRecoveryValue(Object.keys(authority).sort(),['policy_digest','principal_krw','two_person_threshold_krw']))throw Error('INVALID_RECEIPT');
+ const {principal_krw:principal,two_person_threshold_krw:threshold,policy_digest:digest}=authority;
+ if(!Number.isSafeInteger(principal)||principal<0||principal!==credit.outstanding_exposure||
+    !Number.isSafeInteger(threshold)||threshold<=0||(principal>threshold&&canonical.length<2)||
+    typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))throw Error('INVALID_RECEIPT');
+}
 function validateReceipt(receipt,body){
  const accepted=receipt?.outcome==='ACCEPTED';
  const fields=['operation_id','instance_id','provenance','funds_executed','economic_finality_claimed','transport_duplicate','role','role_provenance','outcome',accepted?'result':'error'];
+ if(accepted&&body.op==='default'&&Object.hasOwn(receipt,'approvals'))fields.push('approvals','recovery_authority');
  const labeled=syntheticRoles.includes(receipt?.role)&&receipt?.role_provenance==='SYNTHETIC_LOCAL_ROLE';
  const historical=receipt?.role==='UNLABELED'&&receipt?.role_provenance==='UNLABELED';
- if(!receipt||Object.keys(receipt).sort().join()!==fields.sort().join()||receipt.operation_id!==body.operation_id||receipt.instance_id!==body.instance_id||receipt.provenance!=='MOCK_CREDIT_F04_ONLY'||receipt.funds_executed!==false||receipt.economic_finality_claimed!==false||typeof receipt.transport_duplicate!=='boolean'||!['ACCEPTED','REJECTED'].includes(receipt.outcome)||!(labeled||historical))throw Error('INVALID_RECEIPT');
+ if(!receipt||!sameRecoveryValue(Object.keys(receipt).sort(),fields.sort())||receipt.operation_id!==body.operation_id||receipt.instance_id!==body.instance_id||receipt.provenance!=='MOCK_CREDIT_F04_ONLY'||receipt.funds_executed!==false||receipt.economic_finality_claimed!==false||typeof receipt.transport_duplicate!=='boolean'||!['ACCEPTED','REJECTED'].includes(receipt.outcome)||!(labeled||historical))throw Error('INVALID_RECEIPT');
  if(!accepted){if(typeof receipt.error!=='string'||!receipt.error)throw Error('INVALID_RECEIPT');return;}
  const r=receipt.result,c=r?.credit;
  if(!r||r.provenance!=='MOCK_CREDIT_F04_ONLY'||r.applied!==body.op||r.lifecycle_authority!=='IN_MEMORY_FSM'||!c||c.advance_id!==body.advance_id||c.provenance!=='MOCK_CREDIT_F04_ONLY'||!Object.hasOwn(phaseNames,c.phase))throw Error('INVALID_RECEIPT');
  for(const flag of ['funds_executed','economic_finality_claimed','bank_debit_observed','repayment_observed','interest_defined','underwriting_executed','kyc_executed'])if(r[flag]!==false||c[flag]!==false)throw Error('INVALID_RECEIPT');
  if(c.ownership_mutated!==false||c.ticket_ownership_authoritative!==false||c.durable!==false)throw Error('INVALID_RECEIPT');
+ if(body.op==='default')validateDefaultEvidence(receipt,body,c);
  if(body.op==='reconcile'&&(r.matched!==true||typeof r.state_digest!=='string'||!Number.isSafeInteger(r.entry_count)))throw Error('INVALID_RECEIPT');
 }
 
