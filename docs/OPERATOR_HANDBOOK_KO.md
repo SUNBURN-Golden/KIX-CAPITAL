@@ -1,5 +1,35 @@
 # KIX Capital 운영 핸드북
 
+## 인출 순서 리허설 (`SIMULATED`)
+
+```sh
+python3 -m capital.draw_order --workspace SNAPSHOT_DIR --advance sim-a --advance sim-b
+```
+
+명시한 캡처 디렉터리에서 `workspace.json`을 한 번 읽어 감사한다. 이미 APPROVED인
+advance ID 2–4개를 `--advance`로 반복 지정하면 정렬된 모든 순열 2/6/24개를 각각
+새 메모리 서비스로 복원하여 기존 underwriting → draw 경로로 실행한다. 중복·미등록·
+부적격 ID는 모든 리플레이 전에 실패한다. 이전 거절 영수증만 있는 APPROVED 항목은
+가능하지만 성공 draw 이력이 있으면 불가하다. 기록되지 않은 과거 UNKNOWN은 알 수 없다.
+
+출력 JSON의 `steps[].underwriting`은 해당 시도 직전 U1–U6 기록이고 `command`는
+실제 수락/거절 영수증 또는 `{code,status,detail}` API 오류다. 권고 심사 FAIL과
+강제 명령 거절을 구분한다. `movements`는 전/후/증감이며 `reserved_open`은 청구별로
+한 번 센다. 일부 원금 상환 후에도 기존 F04 예약 액면은 유지될 수 있다. slice 노출은
+advance 노출과 별도로 표시한다. `final.risk`는 선택하지 않은 기존 포트폴리오도
+포함하며 기존 정수 내림 준비금 요구량을 사용한다. 준비금을 적립하거나 충당하지 않는다.
+`comparison`은 결과 변형과 달라진 재무 측정값을 보여주며 순위를 추천하지 않는다.
+
+`inputs`의 workspace/fixture/policy 해시는 감사한 바이트와 비교 시점 잠정 정책을
+식별한다. 원천 파일·mode·잠금 파일을 변경하지 않고 키·네트워크를 사용하지 않는다.
+캡처한 sim_day를 고정하며 시계·상환·회수·준비금 기장 명령을 추가하지 않는다.
+정상 거절도 완료(exit 0)이고 입력/정책 부족 또는 UNKNOWN/예상 밖 오류는
+INCOMPLETE(exit 1), 인수 문법 오류는 exit 2다. UNKNOWN은 재전송하지 않고 해당
+순열을 중단한다. 인증·역사적 정책 출처·준비금 재원은 `NOT_BOUND`다.
+`CAPITAL_PARTICIPATION_WINDOW.md`의 bounded multi-claim participation과
+`CAPITAL_EVENT_STRESS.md`의 순서 독립 scenario와 다른 탐색 보고서다.
+자세한 형식·정책 출처는 [INTEGRATION.md](INTEGRATION.md)를 참조한다.
+
 이 문서는 로컬 시뮬레이션을 켜고, 화면과 증거 파일을 읽고, 막힌 항목을 오해하지 않기 위한 절차다. 제품 동작을 바꾸지 않는다. 실대출·신용심사·은행 잔액·운영 출시가 아니다.
 
 사람 수용은 아직 없다. 자동 검사가 통과해도 사람이 수용한 것이 아니다.
@@ -220,6 +250,7 @@ CAP-02와 CAP-03의 잠정 값은 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`�
 | 이름 | 이 프로세스에서 의미하는 것 | 증명하지 않는 것 |
 |---|---|---|
 | `counters.commands.{op}.ACCEPTED` / `REJECTED` | 반환된 receipt의 op와 outcome. op는 고정 명령 목록이거나 `other`. | 저널의 서로 다른 명령 수, 내구성, 정확성, 실자금. transport duplicate도 반환될 때마다 다시 센다. 저장 후 파일 쓰기가 503이면 명령 outcome으로 세지 않는다. |
+| `counters.overlay_commands.{op}.{outcome}` | 오버레이 서비스가 받은 시도당 한 건. 신규 저장 `NEW_SUCCESS`, 기존 receipt 반환 `REPLAY`, idempotency 충돌 `CONFLICT`, 시뮬레이션 용량 초과 `CAPACITY`, 저장 예외 `PERSISTENCE_FAILURE`, 그 외 실패 `REFUSAL`. | 서비스에 도달하지 못한 JSON 파싱·권한 오류는 HTTP 카운터에서 확인한다. |
 | `counters.rejections.{code}` | receipt에 담긴 도메인 거절 코드와 HTTP `ApiError` 코드. 코드 모양이 아니면 `other`. | 거절이 옳다는 것, 감사 로그, 금융 증거. |
 | `counters.operation_lookups.KNOWN` / `UNKNOWN` | `GET /api/operations/…`가 영수증을 찾았는지. | 재시도 허가. UNKNOWN은 retry를 허가하지 않는다. |
 | `counters.http_requests.{route}.{2xx\|4xx\|5xx}` | 응답을 보낸 뒤의 HTTP 상태 계급. 경로 라벨은 등록된 dispatch이거나 `other`. | 원인 분석, SLO, 추적. 등록되지 않은 경로의 원문은 라벨이 되지 않는다. |
@@ -227,6 +258,10 @@ CAP-02와 CAP-03의 잠정 값은 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`�
 | `latency_ms.{route}` | 고정 밀리초 버킷 `le_5`, `le_25`, `le_100`, `le_500`, `le_2500`, `gt_2500`와 `count`, `max_ms`. 한 요청은 한 버킷만 증가하고 `count`는 그 합이다. | 백분위 SLO, 용량 계획, 분산 추적. |
 | `uptime_seconds` | 이 프로세스의 observability 객체가 살아 있는 초. | 호스트 가동 시간, 무중단. |
 | `workspace.status`와 health의 `workspace_status` | 로컬 작업공간 상태. `ACTIVE`가 아니면 health는 `degraded`다. path는 넣지 않는다. | 파일 무결성 그 자체. 그 판단은 기존 workspace 코드가 한다. |
+
+`advance_day`에 상각 지시를 넣어도 시계 명령 한 건으로 센다. 원금이 포함된 `post_repayment`도 오버레이 명령 한 건이며, 여기서 파생된 F04 receipt는 `counters.commands`를 증가시키지 않는다. 생성할 오버레이 항목 ID가 이미 있으면 `409 IDEMPOTENCY_CONFLICT`로 응답하고 `CONFLICT`를 센다. 저장 중 임시 파일 삭제까지 실패하면 첫 저장 실패를 기준으로 `PERSISTENCE_FAILURE`를 센다. 이미 degraded 상태에 들어간 작업공간에 다시 보내면 `REFUSAL`이다. 사례 ID, 금액, 토큰, 승인 라벨, 본문은 오버레이 카운터에 담지 않는다.
+
+예를 들어 시계를 한 번 전진시키고 같은 요청을 재전송하면 `advance_day.NEW_SUCCESS`와 `advance_day.REPLAY`가 각각 1이다. 같은 파일 작업공간을 열어 서버를 재시작하면 모두 0이다. 새 instance ID와 로컬 토큰으로 같은 명령을 보내면 `REPLAY`만 1이 된다.
 
 `--event-log FILE`은 옵트인 JSONL이다. 한 줄의 키는 정확히 `time`, `route`, `status`, `code`, `operation_id`다. 본문, 인자, 토큰은 쓰지 않는다. `time`은 UTC ISO-8601이다. HTTP 200인 거절 receipt의 `code`는 null이다. 도메인 코드는 `counters.rejections`에만 있다. 다음 줄이 `max_bytes`를 넘으면 그 줄을 쓰지 않고 `dropped`를 올린다. 경로를 열거나 쓸 수 없어도 명령은 실패하지 않고 `errors`가 증가한다. 부모 디렉터리를 만들지 않는다. 이 파일은 감사 증거도 금융 증거도 아니다.
 
@@ -480,6 +515,8 @@ Capital이 선언하는 자산은 하나다. `capital/assets.py`의 AssetSpec `{
 - [잠정 슬라이스 등록부](decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md)는 `GET /api/overlay/slices` 또는 읽기 전용 데스크에서 조회한다. 사람 운영자(organizer)만 `POST /api/overlay/commands`로 슬라이스 명령 6종을 모의 실행한다. 보유자 우선·환불 손상·소구·공유 한도를 계산하며 실제 청약·양도·집행은 없다(`SIMULATION_ONLY_NOT_OFFERED_V1`).
 
 UC3 일회용 평가로 운영 타이머가 시작되지는 않는다. 180일 미결 현금 타이머·D+1 영업일 지급 배치·제공자 반환 명령은 여전히 `SHADOW_DEFERRED`다.
+
+`ShadowPolicyPort` 교체 후보는 `tests/shadow_conformance.py`의 `run_shadow_vectors(factory)`에 연결한다. `factory(profile)`은 각 케이스마다 새 포트를 만들고, `bound`와 정산·금융조건·그림자 노트 각각의 누락·손상 조건을 재현한다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터를 실행한다. 여덟 메서드의 값과 자료형, 다이제스트, 입력 보존과 반복 호출 간 결과 분리를 검사한다. `participation_replay`는 빈 장부 거부와 정산 정책 미연결만 확인하며 참여 기간 계산은 제외한다. 두 번째 호출 뒤에도 첫 결과의 각 가변 컨테이너가 원래 경로에서 같은 객체로 유지되는지 확인한다. 통과는 로컬 포트 적합성만 뜻한다. 업스트림은 `NOT_BOUND`, receipt는 `NONE`, `semantic_conformance`는 false다. 프로필 이름과 팩토리 계약은 [SEAMS](SEAMS.md#shadowpolicyport-replacement-gate)에 있다.
 
 <!-- /handbook-section -->
 
