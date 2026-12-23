@@ -74,6 +74,22 @@ class OperatorDeskStaticTests(unittest.TestCase):
         self.assertIn('report.scope.overlay_state_digest===overlay?.overlay_state_digest', audit)
         self.assertIn("currentRole()!=='auditor'", audit)
 
+    def test_repayment_panel_reuses_server_allocation_and_shared_fence(self):
+        block = desk_block()
+        for needle in ("op:'post_repayment'", 'paymentQuoteValid', 'validatePaymentReceipt',
+                       'validatePaymentLookup', 'paymentIdentity()', 'overlay_state_digest',
+                       'REPAYMENT_TERMS_NOT_BOUND', 'UNVERIFIED_ASSERTED', 'SIM_UNAPPLIED_MEMO',
+                       'paymentCoreValid', 'paymentDrafts', 'payload.advance_ref',
+                       'body.allocation.remaining', 'body.fsm_repay'):
+            self.assertIn(needle, block)
+        self.assertIn("original.op==='post_repayment'", APP_JS)
+        self.assertIn("writeFenced('/api/overlay/commands'", block)
+        self.assertLess(INDEX.index('id="desk-timeline-region"'), INDEX.index('id="desk-payment-amount"'))
+        self.assertIn('id="desk-payment-controls" hidden', INDEX)
+        self.assertIn('id="desk-payment-status" role="status" aria-live="polite"', INDEX)
+        self.assertIn('실제 기록 배정을 보장하지 않습니다', INDEX)
+        self.assertIn('close_gate는 자문', INDEX)
+
     def test_markup_pins_focus_order_and_roles(self):
         order = ['desk-refresh', 'desk-case', 'desk-days', 'desk-advance', 'desk-overlay-region', 'desk-timeline-region']
         positions = [INDEX.index(f'id="{name}"') for name in order]
@@ -88,32 +104,36 @@ class OperatorDeskStaticTests(unittest.TestCase):
 
     def test_recovery_panel_uses_existing_commands_and_explicit_simulation_labels(self):
         block = desk_block()
+        recovery_panel = block[block.index('const RECOVERY_LABEL='):block.index('function paintDeskTiles(')]
         for needle in ("deskPostRecovery('post_recovery')", "deskPostRecovery('post_writeoff')",
                        'source_ref:{...quote.source_ref}', 'quote_ref:quote.quote_ref',
                        'at_sim_day:deskData.recoveryOverlay.sim_day', 'approvals', 'setoff_declined_reason',
-                       'RECOVERY_DRAFT_CHANGED', 'validateRecoveryReceipt(op,original,false)',
+                       'RECOVERY_DRAFT_CHANGED',
                        'sameRecoveryValue(entry.command,command)', 'reserve_step_version',
                        "e.entry_kind==='WRITEOFF'", 'overlay.overlay_state_digest'):
-            self.assertIn(needle, block)
+            self.assertIn(needle, recovery_panel)
+        self.assertIn('validateRecoveryReceipt(op,original,false)', block)
         for needle in ('SIMULATED controls', 'identity/authentication NOT_BOUND',
                        'not authenticated second-person approval', 'sim-approver-a', 'sim-approver-b'):
             self.assertIn(needle, INDEX)
         self.assertNotRegex(INDEX, r'id="desk-recovery-approval-[ab]"[^>]*\bchecked')
         self.assertNotIn("op:'record_acceleration'", block)
-        self.assertNotIn("op:'post_repayment'", block)
+        self.assertNotIn("op:'post_repayment'", recovery_panel)
 
     def test_receipt_lookups_use_endpoint_permissions_and_preserve_pending_identity(self):
         routing = APP_JS[APP_JS.index('function receiptLookup('):APP_JS.index('function fence(')]
-        self.assertIn("const overlay=['advance_day','post_recovery','post_writeoff'].includes(op);", routing)
+        self.assertIn("const overlay=['advance_day','post_recovery','post_writeoff','post_repayment'].includes(op);", routing)
         self.assertIn("return {overlay,permission:overlay?'projection:read':'receipt:read'};", routing)
         self.assertIn("storageBlocked||!can(receiptLookup(pending.op).permission)", APP_JS)
         lookup = APP_JS[APP_JS.index("$('recover').onclick="):APP_JS.index("$('new-session').onclick=")]
         self.assertIn('const {overlay,permission}=receiptLookup(original.op);', lookup)
         self.assertLess(lookup.index('if(!can(permission))'), lookup.index('await request('))
         self.assertNotIn("method:'POST'", lookup)
-        overlay, legacy = lookup.split('}else{', maxsplit=1)
+        overlay, legacy = lookup.rsplit('}else{', maxsplit=1)
         self.assertIn('if(overlay){', overlay)
         self.assertIn('`/api/overlay?operation_id=${encodeURIComponent(original.operation_id)}`', overlay)
+        self.assertIn('validatePaymentLookup(view,original,current);clearMatching(original);', overlay)
+        self.assertIn('validateOverlayLookup(view,original);clearMatching(original);', overlay)
         self.assertIn('`/api/operations/${encodeURIComponent(original.operation_id)}'
                       '?instance_id=${encodeURIComponent(original.instance_id)}`', legacy)
         for branch in (overlay, legacy):
