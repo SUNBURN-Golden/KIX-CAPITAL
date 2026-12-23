@@ -608,9 +608,19 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 
 ### overlay-repayment-posting
 
+**모의 미이행 기록과 원 요청 조회**
+
+organizer만 `POST /api/commands`로 `default`를 기록한다. `args`는 빈 객체이고 이 명령에만 최상위 `approvals`를 선택적으로 넣을 수 있다. 중복 제거 전 최대 16건이며 각 항목에는 `[A-Za-z0-9][A-Za-z0-9._:-]{0,63}`에 맞는 합성 문자열 `approver_label`만 넣는다. 미상환 원금이 정책 기준을 초과하면 서로 다른 라벨 2개가 필요하다(`409 TWO_PERSON_REQUIRED`). 사례 화면은 승인 라벨을 자동으로 만들지 않는다.
+
+서버는 라벨을 중복 제거하고 정렬한다. 멱등성 지문에는 `operation_id`, `op`, `advance_id`, `args`와 비어 있지 않은 정규화된 `approvals`가 들어간다. 생략과 빈 배열은 같고, 같은 요청 ID로 라벨 집합을 바꾸면 `409 IDEMPOTENCY_CONFLICT`가 발생한다.
+
+미이행일이 기록되거나 승인 라벨이 있으면 수락 영수증에 `approvals`와 `recovery_authority`(원금, 2인 승인 기준, 정책 다이제스트)가 함께 표시된다. 거절 영수증에는 둘 다 없다. 응답이 유실되거나 증빙이 맞지 않으면 `UNKNOWN` 상태에서 재전송하지 말고 원 요청 결과를 조회한다. 회수 가능 여부는 영수증만으로 판단하지 않고 `GET /api/overlay`의 미이행일과 회수 견적으로 확인한다.
+
+미이행일이 기록된 뒤에는 회수 원장으로만 현금을 기장한다. 이자만 내거나 회수 재원이 없거나 소진된 경우, 상각 후에도 새 `post_repayment`는 `409 REPAYMENT_ADVANCE_STATE`(사유 `RECOVERY_LEDGER_ONLY`)로 거절된다. 오버레이 도입 전에 미이행일 없이 기록한 건은 `DEFAULT_DAY_UNKNOWN`이며 회수 견적이 없다. 이런 과거 건과 `CLOSED` 건은 일반 검사를 통과하면 이자만 기장할 수 있다.
+
 상환 기장은 `POST /api/overlay/commands`의 `op: post_repayment` 하나다. 권한은 `overlay:command`이고 organizer만 쓴다. auditor, observer, agent는 `403 ROLE_FORBIDDEN`이다. 본문은 `operation_id`, `advance_ref`, `at_sim_day`, `amount_krw`와 선택 `evidence_ref`(영문·숫자와 `._:-`만, 64자까지, 계좌·성명 금지)·`proposal_id`다. 분할, 시각, 납부자는 보내지 않는다. 모르는 키는 `400 INVALID_COMMAND`다. `at_sim_day`는 현재 `sim_day`와 같아야 하며 다르면 `409 SIM_CLOCK_STALE`이니 `GET /api/overlay`를 다시 읽는다. 첫 `advance_day`로 terms가 바인딩되기 전에는 `409 REPAYMENT_TERMS_NOT_BOUND`다.
 
-금액은 operator가 주장한 값(`UNVERIFIED_ASSERTED`)이지 은행 관측이 아니다. 서버가 `GET /api/terms/{advance_id}/allocation`과 같은 함수로 연체이자, 이자, 원금 순서로 나누고, 이자는 정확한 분자(분모 3,650,000)로 쌓아 1원 미만 이월을 잃지 않는다. 원금 몫이 있을 때만 같은 저장 안에서 핀 F04 `repay`를 발행하고 F04 id는 `rp-`로 시작한다. 이자만 있는 납부는 F04를 부르지 않는다. F04가 거절하면(`DEFAULTED`·`CLOSED` 포함) `409 REPAYMENT_ADVANCE_STATE`이고 쓰기는 없다. 이때 이자 몫만 낸다. 원금 몫이 있는데 producer가 in-process 핀이 아니면 `409 REPAYMENT_PRODUCER_UNSUPPORTED`다. 금액이 0이면 보류분이 있을 때만 허용하고 아니면 `400 REPAYMENT_AMOUNT`다.
+금액은 operator가 주장한 값(`UNVERIFIED_ASSERTED`)이지 은행 관측이 아니다. 서버가 `GET /api/terms/{advance_id}/allocation`과 같은 함수로 연체이자, 이자, 원금 순서로 나누고, 이자는 정확한 분자(분모 3,650,000)로 쌓아 1원 미만 이월을 잃지 않는다. 원금 몫이 있을 때만 같은 저장 안에서 핀 F04 `repay`를 발행하고 F04 id는 `rp-`로 시작한다. 이자만 있는 납부는 F04를 부르지 않는다. F04가 거절하면(`DEFAULTED`·`CLOSED` 포함) `409 REPAYMENT_ADVANCE_STATE`이고 쓰기는 없다. 종결 상태인 `DEFAULTED`·`CLOSED`에서는 원금 상환이 불가능하다. 원금 몫이 있는데 producer가 in-process 핀이 아니면 `409 REPAYMENT_PRODUCER_UNSUPPORTED`다. 금액이 0이면 보류분이 있을 때만 허용하고 아니면 `400 REPAYMENT_AMOUNT`다.
 
 초과분은 광고별 `SIM_UNAPPLIED_MEMO`로 한도까지 보류하고(`409 REPAYMENT_UNAPPLIED_CAP`) 다음 기장 때 먼저 적용한다. 환급·지급 명령은 없다. 한도(`SIMULATION_CAPACITY`)는 결정 노트에서 읽는다. 같은 `operation_id`와 같은 본문은 저장된 receipt를 `transport_duplicate: true`로 돌려주고, 시계가 전진한 뒤에도 같다. 다른 본문은 `409 IDEMPOTENCY_CONFLICT`다. 응답을 잃으면 `GET /api/overlay?operation_id=…`로 조회하고 `UNKNOWN`은 재시도 허락이 아니다.
 
@@ -1340,3 +1350,38 @@ python3 scripts/funding_gap.py --workspace tests/vectors/funding_gap --schedule 
 이자 발생은 각 구간의 F04 미상환 원금으로 검증하며, 기록된 상환은 당시 잔액과 공용 충당 순서에 따라 다시 확인한다. 선택하지 않은 선지급이 종결된 경우에도 이자 발생과 상환 근거가 확인되고 잔액이 모두 소거되어야 그 정산 재원을 사용할 수 있다. 이자 기록이 누락되거나 기장된 충당 내역이 어긋나면 해당 재원 또는 의무가 `NOT_BOUND`가 된다.
 
 `EVALUATED_HYPOTHETICAL`은 종료 코드 0이다. 입력 오류 `INVALID_INPUT`과 미평가 `UNEVALUATED`는 1이며, 행별 `NOT_BOUND` 사유와 작업공간 감사의 `failed_check`를 확인할 수 있다. 잘못된 CLI 인자에는 2를 반환한다. `SIMULATED`, `READ_ONLY_FIXTURE`, `HYPOTHETICAL_FUNDING_GAP`는 합성 재원과 상환 의무의 비교를 뜻한다. 가정은 잠정이며, 실행 권한은 `NOT_AUTHORIZED`이다.
+
+<!-- handbook-section:interest-trace-desk -->
+
+### interest-trace-desk
+
+`/#desk`의 **이자 발생 설명 (interest-trace) · 읽기 전용**(`#desk-interest-trace`)은
+organizer와 auditor(`projection:read`) 전용 패널이다. `GET /api/cases/{advance_id}/interest-trace?instance_id=`만
+조회하며, 명령 POST·상환 입력·면제·승인·자동 새로고침·브라우저 산술을 수행하지 않는다.
+observer나 권한 거절 세션에서는 trace GET 요청을 보내지 않는다.
+
+- **표시 내용**: 절단면·다이제스트 결합(`trace_digest`, `cut.state_digest`, `cut.overlay_state_digest`, `terms_binding`),
+  구분된 서버 합계(`posted_krw`, `cumulative_exact`, `due_reader`, `repayment`, `recovery_paid`,
+  `writeoff_adjustments`, `residual_recovery_krw`, `recovery_fold`), 서버 진단(`diagnostics`),
+  발생 구간별 계약·연체 정확 분수(`exact_increment`, `cumulative_before/after`, `remainder_before/after`,
+  `0 KRW` 반올림 이월 포함), `UNVERIFIED_ASSERTED` 상환·회수 증거, 맥락 이벤트(`default_anchor`, `WRITEOFF`, 마진·가속)와 원본 JSON.
+- **근거 이동**: 구간·지급·이벤트의 오버레이 참조(`overlay_index`, `overlay_id`)와
+  연결 F04 영수증·저널 참조(`f04_operation_id`, `journal_index`) 버튼은 auditor의
+  `#desk-audit-chain`이 열려 있으면 그 일치 행으로, organizer이거나 auditor 체인이
+  숨겨진 경우 `#desk-timeline-rows`의 일치 행으로 강조 표시와 키보드 초점을 옮긴다.
+  항상 패널 내 `#desk-trace-drilldown`에 서버 기록 원본 JSON을 함께 표시하며, 매니페스트를
+  사용할 수 없거나 이자 전용 상환·회수처럼 `f04_receipt`가 `null`인 경우 안내 문구와 함께
+  패널 상세로 초점을 옮긴다.
+- **접근성 상태와 무효화**: `idle`, `loading`(`aria-busy="true"`), `ready`, `empty`
+  (`NO_POSTINGS_YET` 또는 `NOT_APPLICABLE / NOT_DRAWN`), `unavailable`(`NOT_BOUND`, 계산 숫자 없음),
+  `error`(조회·중단·응답 검증 실패 시 본문 비움 및 재시도), `forbidden` 상태를 구분한다.
+  사례를 바꾸거나 새로고침·역할 전환·데스크 이탈 시 진행 중이거나 이전 사례의 응답을
+  즉시 무효화하므로 이전 사례의 숫자가 새 사례에 표시되지 않는다.
+- **키보드·좁은 화면**: `#desk-trace-open`에서 Enter/Space로 열고, `role="region" tabindex="0"`
+  표 영역에서 가로 스크롤하며, 근거 버튼 Enter로 대상 행에 이동하고 `#desk-trace-close`로 닫으면
+  초점이 열기 버튼으로 돌아온다. 375px 폭에서 페이지 가로 넘침이 없다.
+
+모두 `SIMULATED`이며 지급·회수는 `UNVERIFIED_ASSERTED`(실제 입금·은행 관측 아님)다.
+검증: `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+
+<!-- /handbook-section -->
