@@ -121,9 +121,11 @@ ROUTE_NEEDLES = {
 # exact relative path or a directory prefix ending in '/'), and each key's
 # needles must stay in README.md — the artifact path itself plus its verification command.
 VECTOR_NEEDLES = {
+    'statement_trace/': ('tests/vectors/statement_trace/', 'scripts/statement_trace_vectors.py --check'),
     'uc3_replay.json': ('tests/vectors/uc3_replay.json', 'scripts/uc3_replay.py --check'),
     'observation_triage/': ('tests/vectors/observation_triage/', 'scripts/observation_triage_vectors.py --check'),
     'event_stress.json': ('tests/vectors/event_stress.json', 'scripts/event_stress_vectors.py --check'),
+    'refund_frontier.json': ('tests/vectors/refund_frontier.json', 'scripts/refund_frontier_vectors.py --check'),
     'dossiers/': ('tests/vectors/dossiers/', 'scripts/dossier_vectors.py --check'),
     'provider_facts.json': ('tests/vectors/provider_facts.json', 'scripts/observation_vectors.py --check'),
     'facts/': ('tests/vectors/facts/', 'scripts/facts_vectors.py --check'),
@@ -141,6 +143,8 @@ VECTOR_NEEDLES = {
         'tests/vectors/compat/', 'scripts/compat_preflight.py --check'),
     'forecast_vectors.json': (
         'tests/vectors/forecast_vectors.json', 'scripts/forecast_vectors.py --check'),
+    'funding_gap/': (
+        'tests/vectors/funding_gap/', 'scripts/funding_gap_vectors.py --check'),
     'risk_scenarios.json': (
         'tests/vectors/risk_scenarios.json', 'scripts/risk_scenario_vectors.py --check'),
     'exposure_bridge.json': (
@@ -150,6 +154,8 @@ VECTOR_NEEDLES = {
         'tests/vectors/workspace_crash.json', 'tests/crash_matrix.py --check'),
     'fold_fuzz.json': (
         'tests/vectors/fold_fuzz.json', 'scripts/fold_fuzz.py --check'),
+    'participation_window.json': (
+        'tests/vectors/participation_window.json', 'scripts/participation_vectors.py --check'),
     'export-dev.key': ('tests/vectors/export-dev.key',),
     'dev-keyset-active.json': ('tests/vectors/dev-keyset-active.json', 'scripts/manifest_vectors.py --check'),
     'dev-keyset-retired.json': ('tests/vectors/dev-keyset-retired.json', 'scripts/manifest_vectors.py --check'),
