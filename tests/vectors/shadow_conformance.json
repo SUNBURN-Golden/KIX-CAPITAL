@@ -589,6 +589,26 @@
     }
   },
   "bodies": {
+    "replay-rejection": {
+      "mode": "SHADOW_NOT_APPLIED",
+      "production": "NOT_AUTHORIZED",
+      "labels": ["SIMULATED", "SYNTHETIC_FIXTURE_PROFILE", "SHADOW_NOT_APPLIED", "SIMULATION_ONLY_NOT_OFFERED_V1", "UNSUPPORTED_BY_PINNED_FSM"],
+      "provisional": true,
+      "legal_tax": "WORKING_ASSUMPTION_PENDING_PROFESSIONAL_REVIEW",
+      "fsm_expressible": false,
+      "vendor_fsm_reconciliation": false,
+      "persistent_commands": false,
+      "automatic_payouts": false,
+      "upstream_adoption_claimed": false
+    },
+    "replay-invalid": {
+      "status": "SHADOW_INCONSISTENT",
+      "reasons": [{"code": "INVALID_SCHEMA", "path": "$", "detail": "object must contain exactly: schema manifest claims advances events"}]
+    },
+    "replay-unbound": {
+      "status": "SHADOW_NOT_BOUND",
+      "reasons": [{"code": "DECISION_NOT_BOUND", "path": "binding", "detail": "missing or unusable decision"}]
+    },
     "status-bound": {
       "outcome": "BOUND",
       "reason": null,
@@ -1984,6 +2004,55 @@
       "method": "divide",
       "args": [2, [["c", 1], ["a", 1], ["b", 1]]],
       "expected": [["c", 0], ["a", 1], ["b", 1]]
+    },
+    {
+      "id": "bound-replay-empty-book",
+      "profile": "bound",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-invalid"
+    },
+    {
+      "id": "settlement_missing-replay-empty-book",
+      "profile": "settlement_missing",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-unbound"
+    },
+    {
+      "id": "settlement_malformed-replay-empty-book",
+      "profile": "settlement_malformed",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-unbound"
+    },
+    {
+      "id": "terms_missing-replay-empty-book",
+      "profile": "terms_missing",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-invalid"
+    },
+    {
+      "id": "terms_malformed-replay-empty-book",
+      "profile": "terms_malformed",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-invalid"
+    },
+    {
+      "id": "shadow_missing-replay-empty-book",
+      "profile": "shadow_missing",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-invalid"
+    },
+    {
+      "id": "shadow_malformed-replay-empty-book",
+      "profile": "shadow_malformed",
+      "method": "participation_replay",
+      "args": [{}],
+      "expected": "replay-invalid"
     }
   ]
 }

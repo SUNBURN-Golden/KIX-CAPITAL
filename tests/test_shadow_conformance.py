@@ -31,6 +31,9 @@ class ForwardingShadow:
     def resale(self, vector):
         return self._port.resale(vector)
 
+    def participation_replay(self, book):
+        return self._port.participation_replay(book)
+
     def participation(self, vector):
         return self._port.participation(vector)
 
@@ -352,6 +355,15 @@ class ShadowVectorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(AssertionError, r'^status-bound \(status\) repeated result\.reason:'):
             conformance.run_shadow_vectors(self.faulty('status', changes_after_first))
+
+    def test_rejects_automatic_payouts_on_replay_rejection(self):
+        def promote(result, _book):
+            result['automatic_payouts'] = True
+
+        with self.assertRaisesRegex(
+            AssertionError, r'^bound-replay-empty-book \(participation_replay\) result\.automatic_payouts:',
+        ):
+            conformance.run_shadow_vectors(self.corrupt_envelope('participation_replay', promote, resign=False))
 
     def test_rejects_executed_funds_flag(self):
         def promote(result, _vector):

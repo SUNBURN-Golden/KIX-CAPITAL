@@ -1,4 +1,4 @@
-"""Offline replacement gate for the seven ShadowPolicyPort methods.
+"""Offline replacement gate for the eight ShadowPolicyPort methods.
 
 The vectors are SIMULATED and READ_ONLY_FIXTURE. A pass is local port
 conformance. Upstream binding stays NOT_BOUND with receipt NONE.
@@ -143,7 +143,7 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
         total, weights = case['args']
         args = (total, [tuple(row) for row in weights])
     else:
-        args = tuple(case['args'])
+        args = tuple(copy.deepcopy(case['args']))
 
     operation = getattr(port, method, None)
     if not callable(operation):
@@ -155,7 +155,13 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
         return
 
     expected = case['expected']
-    if method == 'divide':
+    if method == 'participation_replay':
+        expected = {
+            **{key: value for key, value in _LABELS.items() if value is False},
+            **vectors['bodies']['replay-rejection'],
+            **vectors['bodies'][expected],
+        }
+    elif method == 'divide':
         expected = [tuple(row) for row in expected]
     else:
         settlement_bound = not profile.startswith('settlement_')
@@ -173,6 +179,11 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
     first = _call(operation, args, None)
     if method in COMPUTATIONS:
         _assert_envelope(expected, first)
+    elif method == 'participation_replay':
+        # Provenance includes the adapter's own note sources and raw byte hashes.
+        if type(first) is not dict or type(first.get('provenance')) is not dict:
+            raise AssertionError('result.provenance: expected a dictionary')
+        _assert_equal(expected, {k: v for k, v in first.items() if k != 'provenance'}, 'result')
     else:
         _assert_equal(expected, first, 'result')
     inputs = {id(container): (path, container) for path, container in _mutable_containers(args, 'args')}
