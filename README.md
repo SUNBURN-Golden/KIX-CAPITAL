@@ -850,6 +850,7 @@ and [the operator handbook](docs/OPERATOR_HANDBOOK_KO.md#residual-obligations-re
 Focused checks: `python3 -m unittest discover -s tests -p test_residuals.py -v`
 and `python3 scripts/docs_surface.py --check`.
 
+Optional `operator_reason` records free-form organizer context on F04 and overlay commands; both desks show it as text and offline audit/evidence-pack digests cover it. No personal data; not authentication or approval evidence.
 Refund frontier analytics (SIMULATED / provisional):
 `GET /api/risk?refund_frontier=1&instance_id=…` requires `projection:read`.
 It returns integer-KRW boundaries, predecessor witnesses, per-advance margin

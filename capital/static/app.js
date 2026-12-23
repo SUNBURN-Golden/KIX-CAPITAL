@@ -1184,37 +1184,44 @@ function paintDeskOverlay(){
   return tr;
  }));
 }
-function timelineRows(manifest,c){
+function timelineRows(manifest,c,cases){
  const rows=[];
  manifest.sections.journal.body.entries.forEach((entry,index)=>{
-  if(entry.advance_id===c.advance_id)rows.push({key:[index,1,index],cells:[`#${index}`,'F04 저널','—',entry.op,entry.idempotency_key],journalIndex:index,operationId:entry.idempotency_key});
+  if(!c||entry.advance_id!==c.advance_id)return;
+  const reason=manifest.sections.receipts?.body.receipts[entry.idempotency_key]?.receipt?.operator_reason;
+  rows.push({key:[index,1,index],cells:[`#${index}`,'F04 저널','—',entry.op,entry.idempotency_key,typeof reason==='string'?reason:'—'],journalIndex:index,operationId:entry.idempotency_key});
  });
  const overlay=manifest.sections.overlay?manifest.sections.overlay.body.journal:[];
  overlay.forEach((entry,n)=>{
   const payload=entry.payload||{};
-  const ref=Object.hasOwn(payload,'advance_id')?payload.advance_id:payload.advance_ref;
-  const own=ref===c.advance_id,global=entry.kind==='clock'||entry.kind==='terms_binding';
+  const reason=typeof payload.operator_reason==='string'?payload.operator_reason:null;
+  const advance=Object.hasOwn(payload,'advance_id')?payload.advance_id:payload.advance_ref;
+  const claimContext=advance===undefined&&reason!==null&&typeof payload.claim_id==='string';
+  const matchesClaim=item=>payload.claim_id===item.claim_id||payload.claim_id===item.settlement_id;
+  const own=c&&(advance===c.advance_id||(claimContext&&matchesClaim(c)));
+  const global=entry.kind==='clock'||entry.kind==='terms_binding'||(claimContext&&!cases.some(matchesClaim));
   if(!own&&!global)return;
-  const detail=`operation_id=${entry.overlay_id} · `+Object.entries(payload).filter(([key,value])=>key!=='advance_id'&&key!=='advance_ref'&&['string','number','boolean'].includes(typeof value)).map(([key,value])=>`${key}=${value}`).join(' · ')+(payload.allocation?` · recorded allocation=${JSON.stringify(payload.allocation)}`:'');
-  rows.push({key:[entry.after_journal_index,0,n],cells:[`@${entry.after_journal_index}`,own?'오버레이':'오버레이 · 전역',String(entry.sim_day),entry.kind,detail],overlayIndex:n,overlayId:entry.overlay_id});
+  const detail=`operation_id=${entry.overlay_id} · `+Object.entries(payload).filter(([key,value])=>key!=='advance_id'&&key!=='advance_ref'&&key!=='operator_reason'&&['string','number','boolean'].includes(typeof value)).map(([key,value])=>`${key}=${value}`).join(' · ')+(payload.allocation?` · recorded allocation=${JSON.stringify(payload.allocation)}`:'');
+  rows.push({key:[entry.after_journal_index,0,n],cells:[`@${entry.after_journal_index}`,own?'오버레이':'오버레이 · 전역',String(entry.sim_day),entry.kind,detail,reason??'—'],overlayIndex:n,overlayId:entry.overlay_id});
  });
  rows.sort((a,b)=>a.key[0]-b.key[0]||a.key[1]-b.key[1]||a.key[2]-b.key[2]);
  return rows;
 }
+function timelineRowElement(row){
+ const tr=document.createElement('tr');
+ tr.tabIndex=-1;
+ tr.dataset.source=row.cells[1];
+ if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
+ if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
+ for(const value of row.cells)tr.append(textElement('td',value));
+ return tr;
+}
 function paintDeskTimeline(c){
  const body=$('desk-timeline-rows'),note=$('desk-timeline-note');
- if(!c||!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
- const rows=timelineRows(deskData.manifest,c);
- note.textContent=`${c.advance_id} · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
- body.replaceChildren(...rows.map(row=>{
-  const tr=document.createElement('tr');
-  tr.tabIndex=-1;
-  tr.dataset.source=row.cells[1];
-  if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
-  if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
-  for(const value of row.cells)tr.append(textElement('td',value));
-  return tr;
- }));
+ if(!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
+ const rows=timelineRows(deskData.manifest,c,state.cases);
+ note.textContent=`${c?c.advance_id+' 및 ':''}작업공간 이벤트 · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
+ body.replaceChildren(...rows.map(timelineRowElement));
 }
 
 // Repayment desk: server values only. No quote is treated as a posting promise.
@@ -1370,17 +1377,14 @@ function paintDeskAudit(c){
  $('desk-audit-content').hidden=!compatible;
  if(!compatible)return;
  $('desk-audit-scope').textContent=`${manifest.label} · ${manifest.status} · cut=${report.cut} · overlay_state_digest=${overlay?.overlay_state_digest??'—'} · bank_reconciliation=${report.bank_reconciliation}`;
+ $('desk-audit-chain').replaceChildren(...timelineRows(manifest,c,state.cases).map(row=>{
+  const tr=timelineRowElement(row);
+  const entry=row.cells[1]==='F04 저널'?entries[row.key[0]]:null;
+  const receipt=entry?receipts[entry.idempotency_key]?.receipt:null;
+  tr.append(textElement('td',receipt?JSON.stringify(receipt):'—'));
+  return tr;
+ }));
  if(c){
-  $('desk-audit-chain').replaceChildren(...timelineRows(manifest,c).map(row=>{
-   const tr=document.createElement('tr');
-   tr.tabIndex=-1;
-   if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
-   if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
-   const entry=row.cells[1]==='F04 저널'?entries[row.key[0]]:null;
-   const receipt=entry?receipts[entry.idempotency_key]?.receipt:null;
-   for(const value of [...row.cells,receipt?JSON.stringify(receipt):'—'])tr.append(textElement('td',value));
-   return tr;
-  }));
   const fixture=audit.evidence.rows.filter(row=>typeof c.claim_id==='string'&&row.claim_id===c.claim_id||typeof c.settlement_id==='string'&&row.claim_id===c.settlement_id);
   $('desk-audit-fixture').textContent=fixture.length?JSON.stringify(fixture,null,2):'READ_ONLY_FIXTURE · 선택 사례의 서버 식별자와 연결된 근거 없음';
  }

@@ -321,6 +321,16 @@ class InterestTraceTests(unittest.TestCase):
             self.assertEqual(after[key], before[key])
         self.assertEqual(after['cut']['overlay_state_digest'], before['cut']['overlay_state_digest'])
 
+    def test_repayment_operator_reason_matches_closed_schema(self):
+        s = CapitalService()
+        draw_book(s)
+        tick(s, 't', 0, 3)
+        reason = 'desk repayment context note'
+        pay(s, 'p-reason', 1000, operator_reason=reason)
+        body = self.check_fold(s)
+        self.assertEqual(len(body['payments']), 1)
+        self.assertEqual(body['payments'][0]['recorded_payload']['operator_reason'], reason)
+
     def test_digest_detachment_restart_and_byte_preservation_without_accrual_generation(self):
         with tempfile.TemporaryDirectory() as tmp, FileWorkspace.open(tmp) as storage:
             s = CapitalService(storage); draw_book(s); tick(s, 't', 0, 3); pay(s, 'p', 1000)
