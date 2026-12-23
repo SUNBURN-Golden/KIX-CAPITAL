@@ -183,6 +183,31 @@ class VectorTests(unittest.TestCase):
                 self.assertTrue(row['input_source'])
                 self.assertTrue(row['input_digest'] and row['result_digest'])
 
+    def test_predecessor_vector_digests(self):
+        expected = {
+            'V-RP-single': (
+                '08d7b260cd5dd7e031eccc79e96d1b7db384af7deffa70ece0f29d3243e60efb',
+                'eb34646b509c18f7152b456e34e16a142659f3ba769fea0a7407786632398765'),
+            'V-CP-size': (
+                'fd111c209beebabc7b99888dac4ac53095313bb63d282fc04679ce6e397e3963',
+                'bbd7cc9f7bd8e18726a3042d9cfea62ce5993b3bf7110829d7ab02b43320f574'),
+            'V-UC-split-statement': (
+                '7bd2017a9a4d0ca2e54e9e8384f040936144f5686d2ad96d0b5ad6a849805b6a',
+                '00ba62a65eeb31ced3dd34e29e29fae251f58c2912f1301a18f03a899e7fb940'),
+            'V-UC-late-cash-open-refund': (
+                'e33fda4cdb5ee9a9260013c4bd226a607c57eb6de58b3c69cbc902697667945f',
+                'e1c373db2f6f1aedab5cd2deb8ef84971a3492dca9fb2786e4571d38d687434c'),
+            'V-UC-late-cash-accepted': (
+                '9ca2dc0b562b7a4bd9e7ca15352657e1a447f1ff5197eb2f73a2f80da8e2009b',
+                '29bdac89fb0d0ba9328fb7d4ff6ab331a48d7f5c579c7272c36778c3866f7040'),
+            'V-UC-overpay': (
+                'f1a40a3ae69a54986bd3657166a8aaeb319293a46613118ea0ce150b2b7d18c6',
+                'a30d6f6c5decf609e0246a3e306db6722d89337694bb792070ecd29fe25f0ef6'),
+        }
+        actual = {row['vector_id']: (row['input_digest'], row['result_digest'])
+                  for name in ITEMS for row in self.items[name]['vectors']}
+        self.assertEqual(actual, expected)
+
     def test_deferred_rows_match_note_and_name_the_seam(self):
         block = note_block(SHADOW_NOTE)['entries']['revshare_claim_purchase_deferral']['value']
         for name in ITEMS:
@@ -191,6 +216,11 @@ class VectorTests(unittest.TestCase):
             for row in rows:
                 self.assertEqual((row['status'], row['mode']), (DEFERRED, SHADOW_MODE))
                 self.assertEqual(row['unblock'], block[name]['unblock'])
+        participation = [row['deferred_item'] for row in self.items['revenue_participation']['deferred']]
+        self.assertIn('multi-claim base aggregation per event', participation)
+        self.assertIn('90-day adjustment window and clawback', participation)
+        self.assertIn('slice registry and uniqueness',
+                      [row['deferred_item'] for row in self.items['claim_purchase']['deferred']])
         wanted = ('multi-claim base', '90-day', 'slice registry', '180-day', 'D+1')
         text = json.dumps(self.body['items'])
         for needle in wanted:
