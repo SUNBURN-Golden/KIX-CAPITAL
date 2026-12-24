@@ -242,6 +242,32 @@ See [integration](docs/INTEGRATION.md#dev-only-keyset) for explicit local rotati
 Synthetic fixtures `tests/vectors/dev-keyset-active.json` and
 `tests/vectors/dev-keyset-retired.json` are pinned by `scripts/manifest_vectors.py --check`.
 
+Audit an explicit saved collection under one snapshot with the stdlib-only CLI:
+
+```sh
+python3 -m capital.signature_inventory --keyset-file SNAPSHOT.json A.json B.json
+```
+
+The keyset is loaded once, requires exact mode 0600 and is never created or repaired.
+Copy committed synthetic fixtures to temporary files and `chmod 0600` the copies
+before loading. Retirement reflects only the supplied snapshot, not historical
+validity or a production revocation policy. This is DEV_ONLY local integrity;
+`authentication: NOT_BOUND`, `stage7_authenticated_export: false`, and
+`funds_executed: false` apply to every report.
+Limits are 1–100 explicit paths, 8 MiB per manifest, 64 MiB aggregate manifest bytes,
+128 JSON container levels and the existing 65,536-byte keyset limit. Both the
+snapshot and manifests must be regular files reached without symlinks in any
+path component.
+One deterministic JSON line preserves input order and contains declared digest,
+kid, input errors and existing verifier outcomes. Report fields containing
+loaded key material are set to null while verification uses the original inputs.
+When the snapshot fails to load, `path`, `content_digest`, and `kid` are null
+and the input order identifies each row.
+The audit is read-only. Exit 0 means every content check passed with a loaded
+snapshot. Unsigned results still have signature `NOT_BOUND`. Exit 1 means a
+failed or incomplete audit. Exit 2 means argument misuse. See the
+[report contract](docs/INTEGRATION.md#signature-inventory) for summary semantics.
+
 ## 실행
 
 Python 3.10 이상, runtime 패키지 설치나 DB 없이 실행합니다.
@@ -878,6 +904,48 @@ and [the operator handbook](docs/OPERATOR_HANDBOOK_KO.md#residual-obligations-re
 Focused checks: `python3 -m unittest discover -s tests -p test_residuals.py -v`
 and `python3 scripts/docs_surface.py --check`.
 
+## repayment-schedule-comparison
+
+`python3 -m capital.repayment_compare --workspace DIR --schedule schedules.json`
+audits one captured `workspace.json` and compares two explicit payment schedules
+on separate disposable memory copies of one drawn, nonterminal advance. This is
+`SIMULATED`, with `applied: false`, `workspace_mutated: false` and
+`funds_executed: false`. It is a counterfactual comparison, not an optimizer or
+funding forecast. The workspace is never locked or saved.
+
+```json
+{"format":"KIX_CAPITAL_REPAYMENT_SCHEDULES_V1","advance_id":"sim-a","horizon_sim_day":10,"schedules":[{"id":"earlier","payments":[{"at_sim_day":3,"amount_krw":45000}]},{"id":"later","payments":[{"at_sim_day":6,"amount_krw":45000}]}]}
+```
+
+Supply exactly two uniquely named schedules, each with 0–32 payments, using
+integer sim-days in nondecreasing order from capture through the shared horizon.
+Equal-day payments keep their supplied order. The loaded policy bounds apply;
+amounts must be integers in `0..amount_max_krw` (currently `10^12`). Zero payments
+still require held cash under the existing handler. Unknown fields, duplicate
+JSON keys, floats, booleans, invalid dates, unsupported cases and unusable policy
+bindings are rejected. A capture-day payment requires an existing terms binding;
+a later positive day advance can establish it normally.
+
+The canonical `KIX_CAPITAL_REPAYMENT_COMPARISON_V1` report includes source hashes,
+full audit, local loaded policy provenance, per-step outcomes, exact accrual and
+fractional carry, principal/interest/cash, close advisory and selected-advance
+residual reconciliation. Failed steps stay visible and later steps on that
+branch are `NOT_ATTEMPTED`. Only a `COMPARABLE` report includes numeric B-minus-A
+deltas. No independent residual categories are totaled. With a folded terms
+binding, a draw-day horizon can show exact `0/1` accrual and zero held cash for
+an empty schedule. Missing monetary evidence remains null/`NOT_BOUND`.
+Authentication, actual payments and historical policy provenance remain
+`NOT_BOUND`.
+
+Exit codes: 0 comparable, 1 validation/audit/execution/report failure, 2 CLI
+misuse. Identical captured bytes, specification, workspace path and local
+policy/fixture/audit inputs produce identical report bytes. No live posting,
+new terms, maturity extension, waiver, policy capsule, external cash assumption,
+automatic close/default/recovery/write-off, HTTP or UI surface is added.
+Whole-workspace day advances retain the existing handler's effects on unrelated
+advances; those advances are never pruned. See the [report contract](docs/INTEGRATION.md#repayment-schedule-comparison).
+Focused checks: `python3 -m unittest discover -s tests -p test_repayment_compare.py -v`
+and `python3 scripts/docs_surface.py --check`.
 Refund frontier analytics (SIMULATED / provisional):
 `GET /api/risk?refund_frontier=1&instance_id=…` requires `projection:read`.
 It returns integer-KRW boundaries, predecessor witnesses, per-advance margin

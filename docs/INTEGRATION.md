@@ -415,6 +415,66 @@ Synthetic committed keyset fixtures may check out mode 0644: copy and chmod 0600
 before verification. Never use fixture keys outside tests.
 `authentication` and `external_key` remain NOT_BOUND; `stage7_authenticated_export` is false.
 
+## Signature inventory
+
+`capital.signature_inventory.inventory_manifests(paths, *, keyset_file)` accepts
+a list/tuple of 1–100 explicit paths and returns `KIX_CAPITAL_SIGNATURE_INVENTORY_V1`.
+The CLI is `python3 -m capital.signature_inventory --keyset-file SNAPSHOT.json A.json B.json`.
+It loads the strict DEV_ONLY keyset once with `create=False`, retaining either that
+private snapshot or its closed `SIGNATURE_KEYSET_*` error for the entire batch.
+Replacing, retiring or deleting the on-disk snapshot cannot change later rows;
+a subsequent invocation observes the new file. No signer is constructed.
+
+Snapshot and manifest reads walk every component using directory descriptors
+with no-follow flags, then require a regular file and read bounded bytes from
+that descriptor. A refused snapshot symlink returns `SIGNATURE_KEYSET_UNREADABLE`.
+Secure-open support is mandatory. Limits are 8 MiB per manifest, 64 MiB aggregate
+manifest bytes and 128 JSON container levels; strict JSON rejects duplicate keys,
+invalid UTF-8 and non-JSON constants. Size checks include a one-byte growth probe.
+Bytes read from invalid documents and failed reads also consume aggregate budget.
+An advertised size beyond a limit is rejected without reading its body. At an
+aggregate failure the current row fails and every remaining row is explicitly
+skipped. Other independent errors permit subsequent files to be checked.
+
+The report contains `label: DEV_ONLY`, `authentication: NOT_BOUND`,
+`stage7_authenticated_export: false`, `funds_executed: false`, `keyset_error`,
+`limits` (`max_inputs`, `max_manifest_bytes`, `max_total_bytes`, `max_json_depth`),
+ordered `files`, and `summary`. Each file row has a one-based `index`, supplied
+`path`, declared `content_digest` (64 lowercase hex or null), `kid` (1–128 ASCII
+letters/digits/`-._` or null), `input_error`, and `verification`. Declared metadata
+does not establish successful verification. `verification` embeds the existing
+`verify_manifest` report unchanged, preserving section → digest → signature
+precedence; it is null if reading, parsing or safe processing fails. Legacy HMAC
+manifests still report `SIGNATURE_KEY_REQUIRED`: this CLI supplies only a keyset.
+Unknown kids report `UNKNOWN_KID`; retired entries report `KEY_RETIRED` solely
+under this snapshot. No historical validity or collection completeness is inferred.
+
+Input errors are closed codes: `INVENTORY_INPUT_UNREADABLE` (including refused
+links), `INVENTORY_INPUT_NOT_REGULAR`, `INVENTORY_SECURE_OPEN_UNSUPPORTED`,
+`INVENTORY_DOCUMENT_INVALID`, `INVENTORY_MANIFEST_BYTES_LIMIT`,
+`INVENTORY_TOTAL_BYTES_LIMIT`, and `INVENTORY_SKIPPED_TOTAL_BYTES_LIMIT`.
+No exception text, key material, signature values or document bodies are emitted.
+`path`, `content_digest` and `kid` are null if the snapshot failed to load, or if
+the field contains a loaded snapshot key in hex (regardless of case) or as
+filesystem text. The `index` still identifies the original input, and verification
+uses the original document and the snapshot or its error.
+
+`summary.requested` includes duplicates, `verified` counts completed verifier
+calls including negative outcomes, `failed` counts all unsuccessful non-skipped
+rows, and `skipped` counts unprocessed rows after aggregate exhaustion.
+`complete` means every requested row reached the verifier. `all_valid` additionally
+requires a loaded snapshot and every verifier `ok` true; a partial batch cannot
+pass. `all_dev_signatures_verified` additionally requires every signature outcome
+to be `VERIFIED_DEV_ONLY_INTEGRITY`. Unsigned manifests can pass content checks
+while that last flag remains false. No flag describes authentication.
+
+The CLI assembles one compact, sorted-key JSON line before emission: identical
+inputs, paths and snapshot produce identical stdout. Exit codes are 0 for
+`all_valid`, 1 for input/verification/keyset failure or incomplete processing,
+and 2 for argument misuse. The API rejects invalid counts with `ValueError` before
+loading anything. There is no discovery, stdin, implicit key lookup, generation,
+rotation, repair, network access or input mutation.
+
 ## Local facade v1
 
 - `GET /api/permissions`: read-only `KIX_CAPITAL_PERMISSION_CATALOG_V1` catalog with ordered `routes` (`method`, `route`, `children`, `permission`) and `role_permissions` sets. Includes all GET, POST and static registrations; static permissions are null because assets precede authentication. Requires `reference:read`: organizer, auditor and observer allowed; agent receives `403 ROLE_FORBIDDEN`. No token defaults to organizer. Labels are `SIMULATED`, `SYNTHETIC_LOCAL_ROLE`, identity and authentication `NOT_BOUND`; no tokens or operational state are exposed or changed. `python3 scripts/auth_matrix.py --check` fetches this served catalog on an ephemeral memory-only loopback server and reconciles it with the pinned matrix and both generated documentation blocks; `--write` remains offline.
@@ -1729,6 +1789,94 @@ slice write-off, legal collectability or accounting recognition. It changes no
 workspace, persistence format, statement classification, HTTP/UI or upstream
 readiness claim.
 
+## repayment-schedule-comparison
+
+The stdlib entry point is
+`python3 -m capital.repayment_compare --workspace DIR --schedule FILE`;
+Python callers use `compare_workspace(directory, specification) -> dict`.
+The input tag is `KIX_CAPITAL_REPAYMENT_SCHEDULES_V1`; its closed object contains
+`format`, handler-compatible `advance_id` (`sim-[A-Za-z0-9-]{1,60}`),
+`horizon_sim_day` and exactly two `schedules`. Each schedule has only `id`
+(unique ASCII `[A-Za-z0-9-]{1,32}`) and `payments` (0–32 objects containing only
+`at_sim_day` and `amount_krw`). Dates are integer logical days, not calendar dates;
+capture ≤ payment ≤ horizon ≤ loaded `SIM_DAY_MAX`. Payments are ordered by
+nondecreasing day, retaining equal-day order. Amounts are integers within the
+loaded repayment maximum (currently 1,000,000,000,000 KRW). Zero remains subject
+to the existing held-cash rule. Duplicate JSON keys, nonfinite numbers, floats,
+booleans, unknown keys and invalid bounds fail explicitly.
+
+One read captures workspace bytes; the offline auditor and strict parser consume
+those same bytes. The restored target must be `DRAWN`, without a default anchor,
+with accepted draw evidence and usable tier/ledger terms. Every drawn advance's
+receipt gate must be readable, since the handlers and final reader traverse the
+whole book. Missing/incompatible loaded interest, term, default-loss, allocation
+or bounds inputs fail; unrelated policy entries are not readiness gates.
+Captured terms bindings must match the loaded version and have BOUND/PARTIAL
+status. Without a binding, a capture-day first payment fails with
+`REPAYMENT_TERMS_NOT_BOUND`; a later positive tick may bind normally.
+
+A module-local `StoragePort` adapter deep-copies the verified envelope, verifies
+and copies on load, constructs normal envelopes on save exclusively in RAM, and
+has an inert close. Each branch restores the original capture with detached
+policy, bounds and immutable fixture values. Service and storage writer IDs are
+fixed before commands. Positive `advance_day` chunks use the loaded
+`max_step_days`; `post_repayment` uses the existing allocation and F04 handler.
+Equal-day ticks are omitted. Only these two handlers are invoked, as organizer,
+without write-off directives. Deterministic command IDs use branch/command
+indices, independent of schedule names; preflight reserves command, terms,
+interest (for every drawn advance), and derived repayment IDs against restored
+overlay IDs, receipt keys, F04 journal keys and other planned IDs.
+
+The output tag is `KIX_CAPITAL_REPAYMENT_COMPARISON_V1`:
+
+- `label: SIMULATED`, `mode: SIMULATED_REPAYMENT_COMPARISON`, `applied: false`,
+  `workspace_mutated: false`, `funds_executed: false`.
+- `source`: captured workspace/payload/F04/overlay/fixture hashes, vendor pin,
+  captured sim-day/state digests and full offline audit. `specification` retains
+  the accepted schedules and `specification_sha256` covers their canonical form.
+- `policy`: local note provenance, validated loaded items, bounds and digest.
+  `target`: draw gate/day, tier, rates, denominator/minimum days, term source,
+  original/effective maturity, captured binding and allocation order. These
+  describe local comparison-time inputs, not authenticated historical policy.
+- `branches`: supplied order, deterministic commands, selected receipt outcome
+  fields, final day/phase/digests, posted principal/interest/unapplied cash,
+  exact cumulative fractions/remainders, close advisory, and selected residuals.
+  Rejected steps retain code/HTTP status/detail; following work is
+  `NOT_ATTEMPTED`. Unexpected transport duplicates also fail the branch.
+- `comparability.checks`: ordered `{id, side, status, reason, entries}` records,
+  with `MATCHED`, `MISMATCH` or `NOT_CHECKED`. `COMPARABLE` requires every command,
+  both horizons, final monetary evidence and selected residual reconciliation
+  to succeed. Otherwise `comparison` is null. `comparison.delta` contains the
+  six integer servicing metrics in `final.values`, computed B minus A with null
+  propagation. Exact fractions remain unchanged in branch evidence.
+
+Final values use the overlay reader and residual fold composition, with no new
+finance formula. Residual selection happens before reconciliation; it covers
+advance residual categories only and explicitly marks claim slices
+`OUTSIDE_SCOPE`. The default residual-register schema remains unchanged.
+Independent categories are never totaled or netted. Missing monetary evidence
+stays null/`NOT_BOUND`. At a draw-day horizon with a folded terms binding, the
+audited draw day establishes exact `0/1` accrual and carry when there are no
+interest postings. Held cash comes from the payment fold, including zero for an
+empty schedule without captured repayment entries. The selected residual row
+reconciles held cash against the repayment entries. A draw-day payoff confirmed
+by the F04 journal and covered by the payment fold carries zero accrual through
+later ticks. An absent close gate is
+`NOT_APPLICABLE/EMPTY_OVERLAY`.
+Close readiness and gates never establish actual closure. Reader failure makes
+the comparison `NON_COMPARABLE`, and the other branch is still attempted.
+
+Output is canonical JSON plus newline. Regenerated envelopes, timestamps,
+telemetry and volatile receipt fields are excluded. Determinism requires the
+same captured bytes, accepted specification, supplied workspace path and local
+policy/fixture/audit inputs. Exit codes are 0 for comparable, 1 for invalid JSON,
+validation/audit/policy/execution/report failure, 2 for CLI misuse.
+Authentication, actual payments and historical policy provenance stay
+`NOT_BOUND`. There is no optimizer, forecast, external cash assumption, live
+posting, new terms, maturity extension, waiver, policy capsule, automatic
+close/default/recovery/write-off, network, HTTP or UI addition. Existing ticks
+still traverse all draws and may accrue unrelated cases; no case is removed to
+make a schedule succeed. Source bytes, modes and directory entries are preserved.
 ## Disposable UC3 hold replay CLI
 
 `capital.uc3_replay` provides `load_policy(*, hold_path=None,
