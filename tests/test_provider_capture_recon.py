@@ -15,7 +15,7 @@ from capital.server import make_server
 from capital.service import ApiError, CapitalService
 from capital.store import FileWorkspace, canonical_bytes, section_checksum
 from capital.verify import verify_manifest
-from test_overlay import draw_book, tick
+from tests.test_overlay import draw_book, tick
 
 ROOT = Path(__file__).resolve().parents[1]
 EMPTY_GOLDEN = json.loads((ROOT / 'tests/golden/overlay_empty.json').read_text())
