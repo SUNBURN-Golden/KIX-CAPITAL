@@ -24,6 +24,14 @@ EVENT_LOG_KEYS = ('time', 'route', 'status', 'code', 'operation_id')
 EVENT_LOG_MAX_BYTES = 1 << 20
 OUTCOMES = ('ACCEPTED', 'REJECTED')
 LOOKUP_OUTCOMES = ('KNOWN', 'UNKNOWN')
+OVERLAY_OPERATIONS = (
+    'advance_day', 'post_repayment', 'post_recovery', 'post_writeoff',
+    'record_acceleration', 'register_slice', 'open_slice', 'impair_slice',
+    'post_slice_recourse', 'resolve_slice', 'void_slice', 'record_external_fact', 'other',
+)
+OVERLAY_OUTCOMES = (
+    'NEW_SUCCESS', 'REPLAY', 'CONFLICT', 'REFUSAL', 'CAPACITY', 'PERSISTENCE_FAILURE',
+)
 
 _CODE = re.compile(r'[A-Z][A-Z0-9_]{0,63}\Z')
 _OP_ID = re.compile(r'[A-Za-z0-9-]{1,80}\Z')
@@ -98,6 +106,7 @@ class Observability:
         self._route_set = set(self._route_order)
         self._ops = frozenset(OP_ORDER)
         self._commands = {op: {'ACCEPTED': 0, 'REJECTED': 0} for op in (*OP_ORDER, 'other')}
+        self._overlay_commands = {op: dict.fromkeys(OVERLAY_OUTCOMES, 0) for op in OVERLAY_OPERATIONS}
         self._rejections = {}
         self._lookups = {'KNOWN': 0, 'UNKNOWN': 0}
         self._http = {label: {klass: 0 for klass in HTTP_CLASSES} for label in self._route_order}
@@ -128,6 +137,11 @@ class Observability:
             return
         with self._lock:
             self._lookups[outcome] += 1
+
+    def record_overlay_command(self, operation, outcome):
+        """Count one service attempt using only labels from the fixed matrix."""
+        with self._lock:
+            self._overlay_commands[operation][outcome] += 1
 
     def record_http(self, route, status, code, operation_id, elapsed_ms):
         """Count one finished HTTP response and append one event-log line.
@@ -167,6 +181,7 @@ class Observability:
                         op: {'ACCEPTED': counts['ACCEPTED'], 'REJECTED': counts['REJECTED']}
                         for op, counts in self._commands.items()
                     },
+                    'overlay_commands': {op: dict(counts) for op, counts in self._overlay_commands.items()},
                     'rejections': dict(self._rejections),
                     'operation_lookups': dict(self._lookups),
                     'http_requests': {

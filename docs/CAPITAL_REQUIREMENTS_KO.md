@@ -22,6 +22,14 @@ DEV_ONLY `--dev-keyset`은 로컬 shared-HMAC 다중 kid·명시적 retirement �
 `KEY_RETIRED`는 제공된 keyset snapshot 기준이며 운영 폐기 정책이 아닙니다.
 CAP-15 stage7 인증 export, external key, authentication은 계속 NOT_BOUND입니다.
 
+`python3 -m capital.signature_inventory --keyset-file SNAPSHOT.json A.json B.json`은
+명시한 export 목록을 한 번 읽은 DEV_ONLY keyset snapshot으로 오프라인 점검합니다.
+파일별 선언 digest·kid와 기존 verifier 결과를 순서대로 보고하며 retirement는
+그 snapshot 기준만 뜻합니다. 1–100개, 파일당 8 MiB, 합계 64 MiB, JSON 깊이
+128의 자원 한도를 적용하고 symlink·비정규 파일·부분 처리의 전체 성공을 거절합니다.
+keyset은 정확히 mode 0600이어야 하며 합성 fixture는 임시 복사본만 chmod합니다.
+서명·원본 수정·재서명·자동 rotation·운영 폐기 정책은 없습니다. CAP-15 인증 및
+source cut은 계속 NOT_BOUND이며 `funds_executed: false`입니다.
 ## draw-order-rehearsal
 
 범위 권위는 이 노드의 사용자 작업 지시(2026-11-03, KIX Capital program node
@@ -306,6 +314,31 @@ Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계�
 - **CAP-11**. 한 번 읽고 오프라인 감사를 통과한 스냅샷을 시나리오별 독립 메모리에서 재생한다. 원본 receipt와 저널, 잠금 파일을 보존하고 재원별 보존식을 검증한다. 내구 거래는 `NOT_BOUND` 상태다.
 - **CAP-19**. 명령일과 선지급별 합산 승인 버킷, 합성 라벨, 정확한 재원과 후보액 바인딩을 검증한다. 이력이 불완전하면 `UNSUPPORTED`다. `executionAuthorized`는 `false`다.
 - **CAP-20**. CLI는 결정적 JSON으로 요청 순서별 회수·잔여액과 앞 순서에서 뒤 순서를 뺀 차이를 제시한다. `tests/test_recovery_compare.py`가 독립 계산 fixture 두 건을 대조한다.
+## repayment-schedule-comparison
+
+한 번 캡처하고 감사한 workspace의 동일한 DRAWN 비종결 advance에 대해,
+명시적 상환 일정 두 개를 독립적인 폐기용 메모리 서비스에서 실행한다.
+`python3 -m capital.repayment_compare --workspace DIR --schedule FILE`은
+`KIX_CAPITAL_REPAYMENT_SCHEDULES_V1` 입력과 공통 horizon을 사용한다.
+각 일정은 0–32개의 정수 sim-day/금액을 가지며 같은 날짜의 입력 순서를
+보존한다. 캡처 이전/기간 밖 날짜, 미지원 사례, 불용 정책 바인딩, 중복
+JSON 키와 알 수 없는 필드를 명시적으로 거부한다.
+
+기존 `advance_day`와 `post_repayment`만 배분·이자·원금·미배분 현금을
+결정한다. 보고서는 `SIMULATED_REPAYMENT_COMPARISON`이며 `SIMULATED`,
+`applied: false`, `workspace_mutated: false`, `funds_executed: false`이다.
+원본 해시, 감사, 로컬 정책 출처, 단계별 결과, 정확한 유리수 잔여,
+close advisory와 선택 advance의 residual 대사를 포함한다. 거부된 단계는
+숨기지 않고 이후 작업은 `NOT_ATTEMPTED`로 남긴다. 양쪽이 horizon에
+도달하고 금액 근거와 residual 대사가 완전할 때만 `COMPARABLE` 및
+B-minus-A 차이를 출력한다. 금액 근거 부재는 null/`NOT_BOUND`이다.
+
+이는 최적화·자금 예측이 아닌 명시적 반사실 비교다. 실제 결제·인증·과거
+정책 출처는 `NOT_BOUND`이다. live posting, 새 금융 조건, 만기 연장,
+면제 결정, policy capsule, 외부 현금 가정, 자동 close/default/recovery/
+write-off, HTTP/UI를 제외한다. claim slice는 선택 residual 범위 밖이며
+독립 residual 범주를 합산하지 않는다. 기존 portfolio-history-comparison의
+what-if 제외 범위는 그대로 유지한다. 원본 바이트·권한을 변경하지 않는다.
 ### interest-trace-desk
 
 `/#desk`의 `#desk-interest-trace` 읽기 전용 패널(`capital/static/index.html`,
