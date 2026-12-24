@@ -1,5 +1,25 @@
 # Validation scope
 
+## Audit 170 fix 3 — HTTP command framing and SIMULATED clock
+
+Raw socket tests half-close both command routes after a complete JSON object
+but before the declared byte count. Neither service command runs. Malformed
+or short requests from denied roles keep the route denial. Recognizable fact,
+slice and recovery requests retain their specialized codes.
+
+The file workspace test rejects escaped lone surrogates without changing
+the clock, overlay entries, F04 journal, receipts or workspace bytes. It
+checks a 120-character Korean and emoji reason through escaped JSON, lookup,
+UTF-8 replay and workspace restore.
+
+Local verification passed for 244 focused tests with `PYTHONPATH=tests`,
+1,877 tests under full discovery and 8 vendored F04 tests. The hostile HTTP,
+authorization matrix, documentation surface and finance vector checks passed
+with all 76 hostile recipes unchanged. Python compilation and JavaScript syntax
+checks passed. All 169 Chromium tests passed using a temporary Playwright
+configuration that moved the workspace server from occupied loopback port
+8765 to 18765.
+
 ## minimum-cure-quote — builder verification
 
 2026-11-05, worktree `agent/capital-minimum-cure-quote`. All checks use local

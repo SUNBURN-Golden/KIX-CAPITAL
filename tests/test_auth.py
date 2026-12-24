@@ -364,6 +364,26 @@ class HttpAuthTests(unittest.TestCase):
         self.assertEqual(view['auth']['authentication'], 'NOT_BOUND')
         self.assertEqual(self.state('auditor')['auth']['role'], 'auditor')
 
+    def test_specialized_denials_need_only_recognizable_operations(self):
+        for role in ('auditor', 'observer', 'agent'):
+            headers = {'Content-Type': 'application/json', 'X-Capital-Token': self.token_for(role)}
+            for path in ('/api/commands', '/api/overlay/commands'):
+                fact = 'FACT_AGENT_FORBIDDEN' if role == 'agent' else 'FACT_ROLE_FORBIDDEN'
+                cases = [
+                    ({'op': 'record_external_fact'}, fact if path == '/api/overlay/commands' else 'ROLE_FORBIDDEN'),
+                    ({'op': []}, 'ROLE_FORBIDDEN'),
+                ]
+                if role == 'agent':
+                    cases.extend([
+                        ({'op': 'open_slice', 'writeoff': {}}, 'SLICE_AGENT_FORBIDDEN'),
+                        ({'op': 'default'}, 'RECOVERY_AGENT_FORBIDDEN'),
+                        ({'writeoff': None}, 'RECOVERY_AGENT_FORBIDDEN'),
+                    ])
+                for body, code in cases:
+                    with self.subTest(role=role, path=path, body=body):
+                        status, raw = self.request('POST', path, json.dumps(body), headers)
+                        self.assertEqual((status, json.loads(raw)['error']), (403, code))
+
     def test_auditor_and_observer_posts_do_not_write(self):
         before = self.state()
         receipts = len(self.server.service.receipts)
