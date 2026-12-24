@@ -122,6 +122,9 @@ ROUTE_NEEDLES = {
 # needles in README.md include the artifact path and its verification command
 # where one is defined.
 VECTOR_NEEDLES = {
+    'origination.json': (
+        'tests/vectors/origination.json',
+        'python3 -m unittest discover -s tests -p test_origination.py -v'),
     'shadow_conformance.json': (
         'tests/vectors/shadow_conformance.json',
         "python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v"),
