@@ -23,7 +23,7 @@ The agenda is a read-only projection at the recorded simulation day. Each row id
 
 ## 2. KIX 비전 연결
 
-Authority model A-4 preserves an accepted command’s source position and requires current authority for external execution. The agenda uses that distinction locally. A replay can show that the default time gate opened on day 36. To say the operator recorded a default on day 42, it must cite the day attached to that accepted command. [KIX authority model A-4](/workspace/capital-run/kixproto-ro/docs/decisions/AUTHORITY_MODEL_1.md)
+Authority model A-4 preserves an accepted command’s source position and requires current authority for external execution. The agenda uses that distinction locally. A replay can show that the default time gate opened on day 36. To say the operator recorded a default on day 42, it must cite the day attached to that accepted command. See kix-protocol `03c7289`, `docs/decisions/AUTHORITY_MODEL_1.md` §A-4.
 
 Capital’s recovery decision supplies the maturity rebase, distinguishes the estimated and recorded bases for writeoff, and defines the exclusive interest cutoff. The agenda uses the applicable `CAPITAL-TERMS-V1` fields cited through that policy and the supplied decision text. The local seam limits this projection to `SIMULATED` evidence. The CAP-16 producer/SDK binding remains `NOT_BOUND`. [Capital default recovery, §§2, 4.1–4.2 and 4.7](CAPITAL_DEFAULT_RECOVERY.md) · [Capital seams](../SEAMS.md)
 
@@ -35,7 +35,7 @@ All dates are integer `sim_day` values. Resolve tenor, cure window, grace `G` (`
 
 | Kind, in display order | Authoritative date | Boundary |
 |---|---|---|
-| `CURE_DEADLINE` | Recorded call’s `cure_deadline_sim_day`, or its recorded `margin_call_sim_day` plus `additional_margin.cure_window_days` | Last day `C` for a qualifying cure of this call. |
+| `CURE_DEADLINE` | Folded margin record’s `cure_deadline`, or its recorded `call_day` plus `additional_margin.cure_window_days` | Last day `C` for a qualifying cure of this call. |
 | `MATURITY` | Recorded contractual maturity, or recorded draw day plus applicable tenor. Apply established acceleration anchors under §3.2 to obtain `M`. | Last ordinary-rate day while accrual is open. |
 | `DEFAULT_INTEREST_FROM` | `M + 1` | First possible late-interest day on outstanding principal. |
 | `DEFAULT_ELIGIBLE` | `E = M + G + 1` | First day satisfying the time condition for default. |
@@ -44,11 +44,11 @@ All dates are integer `sim_day` values. Resolve tenor, cure window, grace `G` (`
 
 ### 3.2 `recorded_anchor_precedence`
 
-Read the recorded clock, FSM history and overlay at the same journal cut. Cite the advance and the entry or replay position establishing each anchor. For a derived day, also cite the rule and its inputs. Day zero requires the same evidence as any other day.
+Read the recorded clock, FSM history and overlay at the same journal cut. Cite the advance and the entry or replay position establishing each anchor. For a derived day, also cite the rule and its inputs. For a draw, use `overlay.draw_day_for` at the accepted draw’s F04 journal index. The last clock entry with `after_journal_index` at or before that index supplies the day. A complete history with no preceding clock advance establishes the initial day zero. A portfolio query’s assumed draw day, including its default zero, cannot establish this fact.
 
 An established uncured call rebases maturity at `C`. For insolvency notice or evidence fraud, use the operator-recorded event day. For each established acceleration take `min(current maturity, anchor)`. While a cure is still possible, retain current maturity. A projection may explain what would follow *if uncured*.
 
-An assumption-based rollup supplies no anchor, even when its number agrees with the records. **Never derive `D` from `E`.** Neither `DEFAULTED` alone, the current day nor a journal ordinal dates the default. A rollup’s pre-default `earliest_writeoff_sim_day = E + L` stays outside the agenda’s dated rows.
+An assumption-based rollup supplies no anchor, even when its number agrees with the records. **Never derive `D` from `E`.** Neither `DEFAULTED` alone, the current day nor a journal ordinal dates the default. A rollup’s `earliest_writeoff_sim_day = E + L` stays outside the agenda’s dated rows even after default. Use the validated `default_anchor` linked to the accepted command. Its `default_sim_day` supplies `D` and its `writeoff_eligible_sim_day` supplies `W`. The recovery fold’s actual writeoff posting day cannot move `W`.
 
 For `K`, require evidence linking the **accepted `close` command itself** to its logical day at that journal position. The accepted final `repay` dates the payoff and can establish zero outstanding principal. Only the separately dated `close` establishes the close-based cutoff. On the writeoff path, `W` applies even when posting occurs later.
 
@@ -164,8 +164,6 @@ Carry in an earlier outstanding maturity or still-open eligibility gate once as 
 ## 6. Open risks
 
 Legacy terminal records can lack a command day. The affected boundary remains unavailable.
-
-PR #193 shows the `test-results` deletion relative to merge base `bfd5e69`. Both supplied main `031c5e8` and the decision head omit the symlink. Restoring it would add a path relative to the requested base and exceed the revision scope. Repository-wide CI remains unverified in this scoped revision.
 
 ## 7. 후속 작업
 
