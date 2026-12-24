@@ -154,6 +154,8 @@ VECTOR_NEEDLES = {
     'exposure_bridge.json': (
         'tests/vectors/exposure_bridge.json',
         'python3 -m unittest discover -s tests -p test_exposure_bridge.py -v'),
+    'cure_quote.json': (
+        'tests/vectors/cure_quote.json', 'scripts/cure_quote_vectors.py --check'),
     'workspace_crash.json': (
         'tests/vectors/workspace_crash.json', 'tests/crash_matrix.py --check'),
     'fold_fuzz.json': (

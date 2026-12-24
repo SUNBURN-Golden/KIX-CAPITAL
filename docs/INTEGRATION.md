@@ -1779,8 +1779,9 @@ F04 outstanding exposure is never added to a residual claim for the same
 obligation; cash is never netted against other cases; slice shortfall is never
 added to outstanding. This reader decides no waiver, cash release, collection,
 slice write-off, legal collectability or accounting recognition. It changes no
-workspace, persistence format, statement classification, HTTP/UI or upstream
-readiness claim.
+workspace, persistence format, statement classification or upstream readiness claim.
+There is no HTTP route, application navigation, desk, or served-UI change; a
+separate read-only offline HTML renderer consumes the existing report.
 
 ## exposure-basis-bridge
 
@@ -1869,6 +1870,111 @@ report's scope.
 | 1 | `INCOMPLETE` for a mismatch or missing applicable evidence, with per-check results. `AUDIT_FAILED` for failed audit or in-memory restore, with null `rows` and `coverage`. |
 | 2 | Argument misuse. |
 
+
+## residual-obligation-review-page
+
+Stdlib API: `capital.residual_review.render_report(report: dict) -> str` and
+`main(argv=None) -> int`. The pure renderer performs no I/O or monetary arithmetic.
+`python3 -m capital.residual_review --workspace DIR` calls
+`capital.residuals.report_workspace` exactly once and emits UTF-8 HTML plus a
+newline to stdout. There is no output-path option; save explicitly outside the
+source workspace. Exit codes remain COMPLETE 0, INCOMPLETE/AUDIT_FAILED 1,
+argument misuse 2. A failed report still emits its status, reasons, audit evidence
+and five unavailable tables, without invented counts or totals. Audited empty
+populations instead retain the report's zero totals.
+
+Five native tables follow `residuals.METRICS` order, each with its own caption,
+scoped headers, independent metric columns, known_subtotal_krw, unknown_rows and
+total_krw. Monetary null is displayed as “NOT_BOUND — unknown”; zero remains 0.
+Fractional remainder strings are copied separately and excluded from integer
+totals. There is no grand total, F04 exposure addition, cash netting or sum of
+slice shortfall and outstanding. CLOSED, DEFAULTED and written-off cases retain
+their obligations, lifecycle and original journal references.
+
+Native details preserve identity, reasons, basis, all seven fold_values blocks,
+remainders, source hashes, audit metadata/checks, coverage and reconciliation
+(including NOT_CHECKED). Reference index is zero-based; after_journal_index is
+the anchor; sim_day is the recorded logical day. A null F04 date means “not
+recorded.” Every dynamic key/value is escaped; IDs use only fixed category names
+and positions; links are fragments. Fixed inline CSS is the only embedded
+resource. No scripts, events, forms, external resources, HTTP routes, application
+navigation, served-UI or pending repayment/recovery desk changes are added.
+No collection, waiver, cash-release control, PDF dependency or live financial
+calculation is introduced. Hashes identify integrity, not authentication.
+SIMULATED / READ_ONLY_RESIDUAL_REGISTER, authentication/actual_payments/
+legal_collectability NOT_BOUND, funds_executed false and workspace_mutated false
+are visible outside disclosures. COMPLETE means only the declared recorded
+population was audited and reconciled. Determinism depends on identical supplied
+report data, including the report's existing path and audit metadata.
+
+## minimum-cure-quote
+
+Offline stdlib API: `capital.cure_quote.quote(service, advance_id) -> dict`;
+capture/classify/evaluate are separate pure stages; `is_stale(service, quoted)`
+revalidates. CLI: `python3 -m capital.cure_quote [--scenario ID | --list]`;
+`main(argv=None) -> int`. The CLI runs only the bounded `SCENARIOS` registry of
+built-in disposable books (no workspace input) and emits
+`store.canonical_bytes(report) + b'\n'` on stdout.
+
+The envelope fields are `format` = `KIX_CAPITAL_CURE_QUOTE_V1`, `label` =
+`SIMULATED`, `mode` = `READ_ONLY_CAPTURED_INPUT_ADVISORY`, `provisional`,
+`advisory` (true), `executionAuthorized`, `funds_executed` (false),
+`decision_id` = `cure-quote-scope-decision`, `advance_id`, `outcome`,
+`reasons`, `sim_day`, `cure_deadline`, `tier`, `terms_version`,
+`margin_record`, `recorded_cure`, `amounts`, `interest_witness`, `arithmetic_sufficient`,
+`allocation_projection`, `command_admissibility`, `monotonicity`,
+`witnesses`, `notes` (per-note sha256), `producer`, `input_digest`,
+`quote_digest`, `stale_check`, `version`. `amounts` is null whenever the
+outcome has no quote; otherwise it carries the eleven KRW integers
+(`required_principal_reduction_krw`, `posted_interest_due_krw`,
+`interest_due_krw`, `default_interest_due_krw`,
+`gross_repayment_resources_krw`, `eligible_held_cash_krw`,
+`held_cash_applied_krw`, `minimum_new_cash_krw`,
+`outstanding_principal_krw`, `base_krw`, `eligible_face_krw`).
+When amounts are available, `interest_witness` carries the exact contractual
+and default accrual numerators, their common denominator, and the paid amounts.
+
+| `outcome` | amounts | meaning |
+| --- | --- | --- |
+| `QUOTED` | integers | active CALLED call, `t < D`; coverage amounts available and command admissibility reported separately |
+| `AT_DEADLINE` | integers | `t == D`; arithmetic eligible, existing command ordering still controls |
+| `NO_REDUCTION_REQUIRED` | integers | predicate already satisfied; G = A = N = 0, interest disclosed |
+| `WINDOW_EXPIRED` | null | CALLED record past `D` without an acceleration marker |
+| `ALREADY_ACCELERATED` | null | acceleration recorded at any day; irreversible |
+| `TERMINAL_CASE` | null | case not DRAWN or recovery anchor present |
+| `NO_ACTIVE_MARGIN_CALL` | null | no recorded call or the call is recorded CURED |
+| `NO_FEASIBLE_CURE` | null | reserved for a supported coverage predicate that stays breached for every principal reduction in `[0, outstanding]` |
+| `NOT_BOUND` | null | missing evidence or unsupported decision bindings, named in `reasons` |
+| `INVALID_INPUT` | null | malformed or inconsistent inputs, named in `reasons` |
+| `UNSUPPORTED_PRODUCER` | null | producer cannot restore a disposable copy |
+| `UNSUPPORTED_CALCULATION` | null | repayment moves the borrowing base or the waterfall diverges |
+| `STALE_QUOTE` | n/a | `is_stale` result, not a quote-time outcome |
+
+The current coverage predicate is satisfied at zero outstanding principal.
+When a posting limit, such as the maximum command amount, blocks a calculated
+cure, the quote retains the amounts and reports `REFUSED` with the original
+command code. The amount-cap vector shows this as `QUOTED` with
+`SIMULATION_CAPACITY`.
+
+`command_admissibility` is `ADMISSIBLE_AT_SNAPSHOT`, `REFUSED`, or `UNKNOWN`.
+The quote captures the synthetic organizer's `overlay:command` decision from
+the built-in local role adapters. `witnesses` runs both `post_repayment` probes
+with that fixed decision and a shared fresh operation ID on separate copies of
+the same captured state. When the
+decision cannot be captured, the quote retains verified allocation arithmetic,
+reports `UNKNOWN` with `AUTHORIZATION_NOT_CAPTURED`, and skips command replay.
+`sufficiency` checks coverage after posting N and
+`minimality` checks whether a breach remains after posting N - 1 when N is
+positive. A refusal leaves `minimum_confirmed` null unless coverage was
+checked independently. `cure_would_record` reports whether the planner proposes
+a cure entry. Tick capacity guards still apply, and `recorded_cure` echoes the
+folded margin status. `input_digest` includes the overlay and repayment bounds,
+the captured authorization decision and the built-in allocator's loaded policy
+state. A custom allocator makes an active call `NOT_BOUND` with reason `allocator`.
+Both digests are versioned local canonical
+SHA256 identifiers. Identical captured inputs reproduce the results. The vectors in
+`tests/vectors/cure_quote.json` pin the bounded scenario reports. Exit 0
+when evaluated, 1 on internal failure, 2 on argument misuse.
 ## repayment-schedule-comparison
 
 The stdlib entry point is
