@@ -354,6 +354,18 @@ def seed_reason_workspace(directory):
 
 
 class OperatorReasonAuditTests(unittest.TestCase):
+    def test_resealed_external_fact_reason_must_fit_the_string_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            seed_reason_workspace(directory)
+            document = json.loads((Path(directory) / FILE_NAME).read_bytes())
+            section = document['overlay']
+            fact = next(e for e in section['journal'] if e['overlay_id'] == 'reason-fact')
+            for size in (64, 65):
+                fact['payload']['operator_reason'] = 'x' * size
+                section['section_sha256'] = section_checksum(section)
+                report = audit_workspace_bytes(canonical_bytes(document), workspace=directory)
+                self.assertEqual(report['failed_check'], None if size == 64 else 'service_restore', report)
+
     def test_reason_digest_restore_validation_and_tamper_limits(self):
         import copy
         from capital.service import digest

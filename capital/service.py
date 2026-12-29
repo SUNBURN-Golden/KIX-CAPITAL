@@ -2025,9 +2025,10 @@ class CapitalService:
                 additions.append(binding)
                 self._overlay_check_entry_ids(self.overlay_entries, additions)
                 state = overlay.fold(self.overlay_entries + additions)
-            entry = slices.entry(body['operation_id'], kind, state, index, {**ident, 'command': command, 'policy': context['policy'], 'witness': context['witness']})
+            payload = {**ident, 'command': command, 'policy': context['policy'], 'witness': context['witness']}
             if operator_reason is not None:
-                entry['payload']['operator_reason'] = operator_reason
+                payload['operator_reason'] = operator_reason
+            entry = slices.entry(body['operation_id'], kind, state, index, payload)
             candidate = self.overlay_entries + additions + [entry]
             overlay.fold(candidate, index)
             slices.validate_links(candidate, self.machine.export_journal(), self.fixtures)

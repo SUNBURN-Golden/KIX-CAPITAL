@@ -698,14 +698,19 @@ class HttpTests(unittest.TestCase):
         route = '/api/overlay/commands'
         organizer = state['local_token']
         before = self.server.service._frozen()
+        saved = self.server.service.storage.load()
         for reason in ('x' * 201, 'é', '\n'):
             status, reply = self.call('POST', route, {**body, 'operator_reason': reason}, organizer)
             self.assertEqual((status, reply['error']), (400, 'INVALID_REASON'))
+        for size in (65, 200):
+            status, reply = self.call('POST', route, {**body, 'operator_reason': 'x' * size}, organizer)
+            self.assertEqual((status, reply), (409, {'error': 'SIMULATION_CAPACITY', 'scope': 'external_facts'}))
         status, reply = self.call('POST', route, {**body, 'operator_reason': 'x' * 201}, self.token_for('agent'))
         self.assertEqual((status, reply['error']), (403, 'FACT_AGENT_FORBIDDEN'))
         self.assertEqual(self.server.service._frozen(), before)
+        self.assertEqual(self.server.service.storage.load(), saved)
 
-        reason = '<b>SIMULATED</b>'.ljust(200)
+        reason = '<b>SIMULATED</b>'.ljust(64, '"')
         request = {**body, 'operator_reason': reason}
         contract = facade_schema.load_contract()
         facade_schema.validate(request, contract['definitions']['overlay_command_request'], contract)

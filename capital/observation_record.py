@@ -183,8 +183,7 @@ def validate_links(entries, journal, fixtures, policy=None):
             raise FactError('FACT_CLAIM_UNKNOWN', 409)
         if type(e['after_journal_index']) is not int or not 0 <= e['after_journal_index'] <= len(journal):
             raise FactError()
-        fact_fields = {k: v for k, v in p.items() if k != 'operator_reason'}
-        if any(len(s.encode('utf-8')) > bounds['string_field_bytes'] for s in _strings([key, fact_fields])):
+        if any(len(s.encode('utf-8')) > bounds['string_field_bytes'] for s in _strings([key, p])):
             raise FactError('SIMULATION_CAPACITY', 409, {'scope': 'external_facts'})
         target = p.get('supersedes_fact_id')
         if target is not None and (target not in unique or target == key):

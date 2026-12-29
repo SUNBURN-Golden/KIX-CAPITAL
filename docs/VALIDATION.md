@@ -9110,6 +9110,34 @@ credential, deployment or Protocol/Commerce change occurred.
 The worktree began with an earlier interrupted attempt; its implementation was
 reviewed against the node plan, kept, and completed here. The full suite was
 run once to green after review; no test, guard or CI assertion was weakened.
+
+### command-reason-trail review round 5 (2026-12-29 KST)
+
+Local SIMULATED checks used the working tree based on `0ac31dc`, Python 3.12.15,
+Node 24.24.0, Playwright 1.58.2 and cached Chromium 156 on isolated loopback.
+The adopted 64-byte string limits apply to external facts and claim slices.
+New commands with 65 or 200 printable characters returned scoped 409
+`SIMULATION_CAPACITY` without changing storage. A 201-character reason returned
+400 `INVALID_REASON`. Both paths accepted 64 bytes of text even when JSON
+escaping increased the size of the serialized entry.
+Offline audit rejected a resealed 65-byte reason on each path.
+
+The browser exercised a rejected command with no cases, successful `reconcile`,
+case switching and auditor receipt lookup. Both reasons stayed literal text
+outside the ordered journal. The facade and service accepted `approvals` with
+`operator_reason` on `default` and rejected `approvals` on draw and reconcile.
+The default receipt passed the offline journal fingerprint check.
+
+All nine stages of `python3 scripts/acceptance.py` passed twice. The first run
+skipped one directory-permission test under the isolated namespace. After
+dropping the extra privileges, all 2,194 unit tests passed without skips on
+the second run. Both runs passed 191 browser tests and eight vendor tests.
+The separate read-only Protocol check verified 113 citations with two
+documented divergences and zero failures. The closeout and finance vector
+generators updated the package hash, test counts and facade contract digest.
+Both runs reproduced the same 8,097-byte closeout digest. The vendor tree
+and goldens match `origin/main` at `288e2c2`.
+
 ## SQL projection cross-check — conflict-fix round 1 (2026-11-10)
 
 Resolved the sole modify/delete conflict in `DECISION_REQUIRED.md` by retaining

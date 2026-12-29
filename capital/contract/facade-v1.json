@@ -1625,7 +1625,6 @@
                   "bind_settlement",
                   "draw",
                   "close",
-                  "default",
                   "reconcile"
                 ]
               },
@@ -1644,6 +1643,50 @@
               "operator_reason": {
                 "type": "string",
                 "pattern": "[\\x20-\\x7E]{1,200}"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "instance_id",
+              "operation_id",
+              "op",
+              "advance_id",
+              "args"
+            ],
+            "properties": {
+              "instance_id": {
+                "type": "string"
+              },
+              "operation_id": {
+                "type": "string"
+              },
+              "advance_id": {
+                "type": "string"
+              },
+              "op": {
+                "const": "default"
+              },
+              "args": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              },
+              "proposal_id": {
+                "type": "string"
+              },
+              "asset": {
+                "$ref": "#/definitions/asset_spec"
+              },
+              "operator_reason": {
+                "type": "string",
+                "pattern": "[\\x20-\\x7E]{1,200}"
+              },
+              "approvals": {
+                "$ref": "#/definitions/recovery_approvals"
               }
             }
           },
@@ -11139,7 +11182,6 @@
                 "bind_settlement",
                 "draw",
                 "close",
-                "default",
                 "reconcile"
               ]
             },
@@ -11158,6 +11200,50 @@
             "operator_reason": {
               "type": "string",
               "pattern": "[\\x20-\\x7E]{1,200}"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "instance_id",
+            "operation_id",
+            "op",
+            "advance_id",
+            "args"
+          ],
+          "properties": {
+            "instance_id": {
+              "type": "string"
+            },
+            "operation_id": {
+              "type": "string"
+            },
+            "advance_id": {
+              "type": "string"
+            },
+            "op": {
+              "const": "default"
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            },
+            "proposal_id": {
+              "type": "string"
+            },
+            "asset": {
+              "$ref": "#/definitions/asset_spec"
+            },
+            "operator_reason": {
+              "type": "string",
+              "pattern": "[\\x20-\\x7E]{1,200}"
+            },
+            "approvals": {
+              "$ref": "#/definitions/recovery_approvals"
             }
           }
         },

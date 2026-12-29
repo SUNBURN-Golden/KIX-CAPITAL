@@ -1216,8 +1216,20 @@ function timelineRowElement(row){
  for(const value of row.cells)tr.append(textElement('td',value));
  return tr;
 }
+function receiptsWithoutJournalRows(manifest){
+ const keys=new Set(manifest.sections.journal.body.entries.map(entry=>entry.idempotency_key));
+ return Object.entries(manifest.sections.receipts.body.receipts).filter(([key])=>!keys.has(key));
+}
 function paintDeskTimeline(c){
  const body=$('desk-timeline-rows'),note=$('desk-timeline-note');
+ const reasons=deskData.manifest?receiptsWithoutJournalRows(deskData.manifest)
+  .filter(([,value])=>typeof value?.receipt?.operator_reason==='string'):[];
+ $('desk-workspace-reasons').hidden=!reasons.length;
+ $('desk-workspace-receipts').replaceChildren(...reasons.map(([key,{receipt}])=>{
+  const item=textElement('li',`${key} · ${receipt.outcome} · `);
+  item.append(textElement('span',receipt.operator_reason));
+  return item;
+ }));
  if(!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
  const rows=timelineRows(deskData.manifest,c,state.cases);
  note.textContent=`${c?c.advance_id+' 및 ':''}작업공간 이벤트 · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
@@ -1388,8 +1400,7 @@ function paintDeskAudit(c){
   const fixture=audit.evidence.rows.filter(row=>typeof c.claim_id==='string'&&row.claim_id===c.claim_id||typeof c.settlement_id==='string'&&row.claim_id===c.settlement_id);
   $('desk-audit-fixture').textContent=fixture.length?JSON.stringify(fixture,null,2):'READ_ONLY_FIXTURE · 선택 사례의 서버 식별자와 연결된 근거 없음';
  }
- const keys=new Set(entries.map(entry=>entry.idempotency_key));
- $('desk-audit-receipts').replaceChildren(...Object.entries(receipts).filter(([key])=>!keys.has(key)).map(([key,value])=>textElement('li',`${key} · no F04 journal row · ${JSON.stringify(value.receipt)}`)));
+ $('desk-audit-receipts').replaceChildren(...receiptsWithoutJournalRows(manifest).map(([key,value])=>textElement('li',`${key} · no F04 journal row · ${JSON.stringify(value.receipt)}`)));
  $('desk-audit-checks').replaceChildren(...report.checks.map(check=>{const tr=document.createElement('tr');for(const value of [check.id,check.status,check.detail??'—'])tr.append(textElement('td',value));return tr;}));
  $('desk-audit-gaps').replaceChildren(...report.not_bound.map(row=>textElement('li',`${row.id} · ${row.status} · ${row.meaning??'—'}`)));
  $('desk-audit-unknown').textContent=JSON.stringify({unknown_policy:report.unknown_policy,unknown_unresolved:report.unknown_unresolved},null,2);

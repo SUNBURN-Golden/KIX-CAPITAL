@@ -243,6 +243,35 @@ class OperatorReasonTests(unittest.TestCase):
         self.assertEqual(receipt['operator_reason'], 'rejected context')
         facade_schema.validate(receipt, contract['definitions']['rejected_receipt'], contract)
 
+    def test_default_can_include_both_approvals_and_operator_context(self):
+        from capital.audit import audit_workspace_bytes
+        from capital.store import canonical_bytes
+        from tests import facade_schema
+        from tests.test_overlay import draw_book
+
+        service = CapitalService()
+        draw_book(service)
+        contract = facade_schema.load_contract()
+        route = next(r for r in contract['routes'] if r['path'] == '/api/commands')
+        request = dict(instance_id=service.instance_id, operation_id='reason-default', op='default',
+                       advance_id='sim-a', args={}, operator_reason='SIMULATED context',
+                       approvals=[{'approver_label': 'sim-a'}, {'approver_label': 'sim-b'}])
+        facade_schema.validate(request, route['request'], contract)
+        for op in ('draw', 'reconcile'):
+            with self.assertRaises(facade_schema.SchemaError):
+                facade_schema.validate({**request, 'op': op}, route['request'], contract)
+            with self.assertRaisesRegex(ApiError, 'INVALID_COMMAND'):
+                service.execute({**request, 'op': op})
+        receipt = service.execute(request)
+        facade_schema.validate(receipt, route['response'], contract)
+        self.assertEqual(receipt['outcome'], 'ACCEPTED')
+        self.assertEqual(receipt['approvals'], request['approvals'])
+        self.assertEqual(receipt['operator_reason'], request['operator_reason'])
+        self.assertTrue(service.execute(request)['transport_duplicate'])
+        audit = audit_workspace_bytes(canonical_bytes(service.storage.load()), workspace='SIMULATED')
+        self.assertTrue(audit['ok'], audit)
+        self.assertEqual(audit['checks']['receipt_journal_fingerprints'], 'MATCHED')
+
     def test_invalid_context_precedes_idempotency_and_apply(self):
         from unittest import mock
         service = CapitalService()

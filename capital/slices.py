@@ -254,11 +254,13 @@ def registry_check(context, face_max):
             'capacity': capacity(state, policy)}
 
 
-def check_capacity(state, kind, ident, policy):
+def check_capacity(state, kind, ident, policy, operator_reason=None):
     c = capacity(state, policy)
     b = policy['bounds']
     rows = list(registry(state).values())
     fail = c['entries'] >= b['max_registry_entries']
+    if operator_reason is not None:
+        fail |= len(operator_reason.encode('utf-8')) > b['max_string_bytes']
     if kind == 'SLICE_PROPOSE':
         fail |= c['slices'] >= b['max_slices_total'] or c['non_terminal'] >= b['max_non_terminal_slices']
         fail |= sum(r['beneficiary_role'] == ident['beneficiary_role'] and r['status'] not in TERMINAL for r in rows) >= b['max_non_terminal_per_beneficiary']
@@ -302,7 +304,7 @@ def plan_payload(state, e):
             raise SliceError('NOT_BOUND')
         if command['slice_id'] != sid:
             raise SliceError('INVALID_COMMAND', 400)
-    check_capacity(state, kind, ident, policy)
+    check_capacity(state, kind, ident, policy, p.get('operator_reason'))
     face = ident['slice_face_krw']
     base = {**ident, **labels(), 'command': copy.deepcopy(command), 'policy': copy.deepcopy(policy), 'witness': copy.deepcopy(witness)}
     amount = face
@@ -441,7 +443,7 @@ def validate_entry(e):
                 if len(v.encode()) > p['policy']['bounds']['max_string_bytes']: raise ValueError('string bound')
             elif type(v) not in (int, bool, type(None)) or (type(v) is int and v < 0): raise ValueError('value')
         overlay._validate_operator_reason(p)
-        walk({key: value for key, value in p.items() if key != 'operator_reason'})
+        walk(p)
         for obs in p['witness']['observations'].values():
             if type(obs['fixture_reclassified']) is not bool or not re.fullmatch(r'[0-9a-f]{64}', obs['claim_view_sha']):
                 raise ValueError('observation')

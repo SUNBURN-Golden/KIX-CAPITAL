@@ -158,16 +158,22 @@ class OperatorReasonTimelineTests(unittest.TestCase):
             ('EXTERNAL_FACT', {'claim_id': 'sim-fixture-other', 'operator_reason': 'other claim'}),
             ('EXTERNAL_FACT', {'claim_id': 'sim-unlinked', 'operator_reason': 'unlinked claim'}),
             ('interest', {'advance_id': 'sim-a', 'operator_reason': 5})]]
+        journal.append({'advance_id': 'sim-other', 'op': 'offer', 'idempotency_key': 'other-offer'})
+        receipts = {key: {'receipt': {'operator_reason': value}} for key, value in [
+            ('offer', '<b>offer</b>'), ('other-offer', 'other case'),
+            ('refused', 'rejected context'), ('check', 'reconcile context')]}
         manifest = {'sections': {'journal': {'body': {'entries': journal}},
-            'receipts': {'body': {'receipts': {'offer': {'receipt': {'operator_reason': '<b>offer</b>'}}}}},
+            'receipts': {'body': {'receipts': receipts}},
             'overlay': {'body': {'journal': entries}}}}
         cases = [{'advance_id': 'sim-a', 'claim_id': 'sim-fixture-a'},
                  {'advance_id': 'sim-other', 'settlement_id': 'sim-fixture-other'}]
         proc = subprocess.run(['node', '-e', function + '\nconst manifest=' + json.dumps(manifest) +
             ';const cases=' + json.dumps(cases) +
-            ';console.log(JSON.stringify([timelineRows(manifest,cases[0],cases),timelineRows(manifest,null,[])]));'],
+            ';console.log(JSON.stringify([timelineRows(manifest,cases[0],cases),timelineRows(manifest,null,[]),'
+            'receiptsWithoutJournalRows(manifest)]));'],
             capture_output=True, text=True, check=True)
-        rows, workspace_rows = json.loads(proc.stdout)
+        rows, workspace_rows, unlinked = json.loads(proc.stdout)
+        self.assertEqual(dict(unlinked), {key: receipts[key] for key in ('refused', 'check')})
         self.assertEqual([row['cells'][5] for row in rows],
                          ['<b>offer</b>', '—', '<b>clock</b>', '<b>payment</b>', 'case claim', 'unlinked claim', '—'])
         self.assertEqual([row['cells'][5] for row in workspace_rows],
@@ -180,8 +186,12 @@ class OperatorReasonTimelineTests(unittest.TestCase):
     def test_docs_describe_context_and_privacy_rule(self):
         for name in ['docs/OPERATOR_HANDBOOK_KO.md', 'docs/INTEGRATION.md']:
             text = (ROOT / name).read_text()
-            for needle in ['operator_reason', 'not authentication or approval evidence', 'no personal data']:
+            for needle in ['operator_reason', 'not authentication or approval evidence', 'no personal data',
+                           'external_facts', 'claim_slice_registry', '65–200']:
                 self.assertIn(needle, text, name)
+        integration = (ROOT / 'docs/INTEGRATION.md').read_text()
+        for route in ('/api/commands', '/api/overlay/commands'):
+            self.assertEqual(integration.count(f'- `POST {route}`'), 1)
 
 if __name__ == '__main__':
     unittest.main()

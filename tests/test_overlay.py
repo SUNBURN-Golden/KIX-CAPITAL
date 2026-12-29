@@ -1046,14 +1046,22 @@ class OperatorReasonOverlayTests(unittest.TestCase):
         accelerate = dict(op='record_acceleration', operation_id='reason-accelerate', at_sim_day=1,
                           advance_ref='sim-a', event=recovery_event, approvals=seed_overlay_slices.APPROVALS)
         contract = facade_schema.load_contract()
-        for body in (register, accelerate):
+        for body, limit in ((register, 64), (accelerate, 200)):
             with self.subTest(op=body['op']):
                 request = {**body, 'instance_id': service.instance_id}
                 before = service._frozen()
+                saved = service.storage.load()
                 with self.assertRaisesRegex(ApiError, 'INVALID_REASON'):
                     service.overlay_command({**request, 'operator_reason': 'x' * 201})
+                if body is register:
+                    for size in (65, 200):
+                        with self.subTest(size=size), self.assertRaises(ApiError) as caught:
+                            service.overlay_command({**request, 'operator_reason': 'x' * size})
+                        self.assertEqual((caught.exception.status, caught.exception.code, caught.exception.detail),
+                                         (409, 'SIMULATION_CAPACITY', {'scope': 'claim_slice_registry'}))
                 self.assertEqual(service._frozen(), before)
-                reason = 'x' * 200
+                self.assertEqual(service.storage.load(), saved)
+                reason = '\\' * limit
                 noted = {**request, 'operator_reason': reason}
                 facade_schema.validate(noted, contract['definitions']['overlay_command_request'], contract)
                 receipt = service.overlay_command(noted)
@@ -1065,6 +1073,9 @@ class OperatorReasonOverlayTests(unittest.TestCase):
                     service.overlay_command(request)
                 corrupt = copy.deepcopy(service.overlay_entries[-1])
                 corrupt['payload']['operator_reason'] = '\n'
+                with self.assertRaises(overlay.OverlayError):
+                    overlay.validate_entry(corrupt)
+                corrupt['payload']['operator_reason'] = 'x' * (limit + 1)
                 with self.assertRaises(overlay.OverlayError):
                     overlay.validate_entry(corrupt)
 

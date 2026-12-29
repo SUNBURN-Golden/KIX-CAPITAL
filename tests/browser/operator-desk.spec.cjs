@@ -464,6 +464,49 @@ test('operator reasons from F04, clock, repayment and external facts render as t
   });
 });
 
+test('rejection and reconcile reasons stay workspace-wide without journal positions', async ({page, request}) => {
+  await withServer(8924, async base => {
+    const state = await (await request.get(base + '/api/state')).json();
+    const send = async (operation_id, op, advance_id, args, operator_reason, outcome) => {
+      const response = await request.post(base + '/api/commands', {
+        headers: {'X-Capital-Token': state.local_token},
+        data: {instance_id: state.instance_id, operation_id, op, advance_id, args, operator_reason},
+      });
+      expect(response.ok(), await response.text()).toBe(true);
+      expect((await response.json()).outcome).toBe(outcome);
+    };
+    const rejected = '<b>SIMULATED rejection</b>';
+    const reconciled = '<i>SIMULATED reconcile</i>';
+    const receipts = page.locator('#desk-workspace-receipts');
+    await send('desk-refused', 'draw', 'sim-missing', {}, rejected, 'REJECTED');
+    await page.goto(base + '/#desk');
+    await expect(receipts).toBeVisible();
+    await expect(receipts.locator('li')).toHaveText(['desk-refused · REJECTED · ' + rejected]);
+    await expect(page.locator('#desk-case option, #desk-timeline-rows tr')).toHaveCount(0);
+
+    await send('desk-offer', 'offer', 'sim-a', {fixture_id:'sim-committed', amount:100}, 'case context', 'ACCEPTED');
+    await send('desk-reconcile', 'reconcile', 'sim-a', {}, reconciled, 'ACCEPTED');
+    await send('desk-other', 'offer', 'sim-b', {fixture_id:'sim-pending', amount:100}, undefined, 'ACCEPTED');
+    await send('desk-no-context', 'draw', 'sim-missing', {}, undefined, 'REJECTED');
+    await page.goto(base + '/?case=sim-a#desk');
+    await expect(page.locator('#desk-timeline-rows')).toContainText('case context');
+    for (const id of ['sim-a', 'sim-b']) {
+      await page.locator('#desk-case').selectOption(id);
+      await expect(page.locator('#desk-timeline-rows tr')).toHaveCount(1);
+      await expect(page.locator('#desk-timeline-rows')).not.toContainText(/desk-refused|desk-reconcile/);
+      await expect(receipts.locator('li')).toHaveCount(2);
+      await expect(receipts).toContainText('desk-refused · REJECTED · ' + rejected);
+      await expect(receipts).toContainText('desk-reconcile · ACCEPTED · ' + reconciled);
+      await expect(receipts.locator('b, i, [data-journal-index]')).toHaveCount(0);
+    }
+    await chooseRole(page, 'auditor');
+    await page.getByText(/Workspace receipts without F04 journal rows/).click();
+    await expect(page.locator('#desk-audit-receipts')).toContainText(rejected);
+    await expect(page.locator('#desk-audit-receipts')).toContainText(reconciled);
+    await expect(page.locator('#desk-audit-receipts b, #desk-audit-receipts i')).toHaveCount(0);
+  }, {seed: false});
+});
+
 test('both desks show clock and unmatched fixture reasons with an empty workspace or an unrelated case', async ({page, request}) => {
   await withServer(8923, async base => {
     const state = await (await request.get(base + '/api/state')).json();
