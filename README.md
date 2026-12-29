@@ -1,5 +1,47 @@
 # KIX Capital
 
+## Recovery order rehearsal
+
+Compare two to four caller-supplied recovery orders on copies of a local synthetic
+workspace you select. The example inputs and independently worked balances are in
+`tests/vectors/recovery_compare/`.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/reversal --spec tests/vectors/recovery_compare/reversal/orders.json
+python3 -m unittest discover -s tests -p test_recovery_compare.py -v
+```
+
+The CLI audits `workspace.json` using evidence from its sibling
+`recovery-context.json` and prints canonical `SIMULATED_DISPOSABLE_COMPARISON`
+JSON. The reversal fixture recovers 100,000 KRW in either order, with 80,000 KRW
+going to the first advance and 20,000 KRW to the second. See the
+[integration contract](docs/INTEGRATION.md#recovery-order-rehearsal) for input and evidence fields.
+
+## Offline draw order rehearsal
+
+```sh
+python3 -m capital.draw_order --workspace SNAPSHOT_DIR --advance sim-a --advance sim-b
+```
+
+Select two to four distinct, already-approved advances. The stdlib CLI audits one
+capture of `workspace.json`, then evaluates every sorted permutation (2, 6 or 24)
+in separate memory services through existing underwriting and draw commands.
+`KIX_CAPITAL_DRAW_ORDER_REHEARSAL_V1` canonical JSON is labeled `SIMULATED`.
+Each step includes the preceding U1–U6 record, actual receipt or API refusal,
+claim reservation and advance/slice exposure movements. Advisory failures can
+coexist with accepted draws. Final risk includes the whole portfolio and the
+existing per-advance reserve flooring; requirements do not mean funded reserves.
+
+The report hashes exact workspace bytes, full fixture inputs and comparison-time
+policy inputs, including provisional terms, bounds, slice and recovery policies.
+It neither recommends an ordering nor establishes allocation priority. No source
+write/lock, signing key, network, clock advance or live batch is used. Exit 0
+means all rehearsals completed, including business refusals; exit 1 means invalid
+inputs or incomplete replay; argparse misuse exits 2. Historical policy provenance,
+authentication and reserve funding remain `NOT_BOUND`. An earlier UNKNOWN without
+persisted evidence is unknowable. See [integration contract](docs/INTEGRATION.md),
+[operator handbook](docs/OPERATOR_HANDBOOK_KO.md) and `tests/test_draw_order.py`.
+Fixtures are embedded in tests; this node adds no `tests/vectors/` files.
 ## Disposable workspace relocation rehearsal
 
 ```sh
@@ -217,6 +259,32 @@ See [integration](docs/INTEGRATION.md#dev-only-keyset) for explicit local rotati
 Synthetic fixtures `tests/vectors/dev-keyset-active.json` and
 `tests/vectors/dev-keyset-retired.json` are pinned by `scripts/manifest_vectors.py --check`.
 
+Audit an explicit saved collection under one snapshot with the stdlib-only CLI:
+
+```sh
+python3 -m capital.signature_inventory --keyset-file SNAPSHOT.json A.json B.json
+```
+
+The keyset is loaded once, requires exact mode 0600 and is never created or repaired.
+Copy committed synthetic fixtures to temporary files and `chmod 0600` the copies
+before loading. Retirement reflects only the supplied snapshot, not historical
+validity or a production revocation policy. This is DEV_ONLY local integrity;
+`authentication: NOT_BOUND`, `stage7_authenticated_export: false`, and
+`funds_executed: false` apply to every report.
+Limits are 1–100 explicit paths, 8 MiB per manifest, 64 MiB aggregate manifest bytes,
+128 JSON container levels and the existing 65,536-byte keyset limit. Both the
+snapshot and manifests must be regular files reached without symlinks in any
+path component.
+One deterministic JSON line preserves input order and contains declared digest,
+kid, input errors and existing verifier outcomes. Report fields containing
+loaded key material are set to null while verification uses the original inputs.
+When the snapshot fails to load, `path`, `content_digest`, and `kid` are null
+and the input order identifies each row.
+The audit is read-only. Exit 0 means every content check passed with a loaded
+snapshot. Unsigned results still have signature `NOT_BOUND`. Exit 1 means a
+failed or incomplete audit. Exit 2 means argument misuse. See the
+[report contract](docs/INTEGRATION.md#signature-inventory) for summary semantics.
+
 ## 실행
 
 Python 3.10 이상, runtime 패키지 설치나 DB 없이 실행합니다.
@@ -298,6 +366,7 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 - 호환 manifest 사전점검 리허설(`tests/vectors/compat/`, 형식 `capital-compat-expected/1`, 라벨 `READ_ONLY_FIXTURE`/`SIMULATED`). `capital/compat_preflight.py`가 합성 `kix-compat-manifest/1` 번들을 호출자가 따로 핀한 expected tuple(`tests/vectors/compat/expected.json`)과 오프라인으로 대조합니다. producer identity·profile·두 contract 파일·generator/toolchain·SDK 출력·vector 해시와 `manifest_sha256`을 모두 검사하고, 중복 키·자기 digest 필드·누락 파일·루트 밖 경로를 거절합니다. 인코딩은 인용된 `kix-canonical-json/1`(kix-protocol `9b462fd2cd6890cd0d8fbc2930f2cc54255e2915`의 `docs/contracts/sdk/COMPATIBILITY_MANIFEST_V1.md`)이고 Capital의 레거시 ASCII 이스케이프 인코딩과 별도로 둡니다. `python3 scripts/compat_preflight.py --check`가 코퍼스 해시·인벤토리·canonical 벡터·expected tuple을 검사해 어긋남이면 1로 끝나고 아무것도 다시 쓰지 않습니다. 바이트 일치(`MATCHED`)는 `semantic_consumption` `HOLD`·`adoption` `NOT_BOUND`를 바꾸지 않고, 자기 선언 `SEMANTIC_CONFORMANCE` 문자열은 어댑터를 승인하지 않습니다. 계약은 [docs/COMPAT_PREFLIGHT.md](docs/COMPAT_PREFLIGHT.md)에 있습니다.
 - 현금 사다리 예측(`GET /api/terms/portfolio/forecast`, 권한 `projection:read`, 라벨 `SIMULATED`, `mode` `SIMULATED_CASH_FORECAST`). 오버레이 원장의 `sim_day`·인출일과 `CAPITAL-TERMS-V1`을 접어 날짜가 박힌 세 레그(`SETTLEMENT_CASH_IN` 예상 정산 입금일, `CONTRACT_INTEREST` 만기, `PRINCIPAL` 만기)를 건별로 보여 주고 0-7/8-30/31-60/61-90/91+ sim 일 버킷으로 묶습니다. 버킷마다 정확한 유리수 합을 한 번만 1원에 내리고, 상환 레그는 미상환 원금+만기 계약 이자와 대사(`reconciliation.matched`)합니다. 가정(`SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY`, `NO_DEFAULT_CONTRACTUAL_SCHEDULE`, `NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES`)은 SIMULATED 표시이고, 확률 가중·할인/NPV·FX·자금 이동은 범위 밖입니다. `instance_id`·`expected_settlement_cash_day` 외의 질의 인자는 `400 INVALID_ARGUMENTS`이고 노트가 쓸 수 없으면 `NOT_BOUND`에 숫자가 없습니다. 읽기는 아무것도 쓰지 않습니다. 시드 데모 장부의 예측은 `tests/vectors/forecast_vectors.json`에 바이트로 고정되고 `python3 scripts/forecast_vectors.py --check`가 어긋남·누락이면 1로 끝납니다.
 - 가상 시나리오(`GET /api/risk/scenarios`, `GET /api/risk/scenarios/{id}`, 권한 `projection:read`, 라벨 `SIMULATED`, `mode` `SIMULATED_WHATIF`). 고정 네 가지(`largest-advance-default`, `refund-shock`, `all-watch-breach`, `concentration-cap-hit`)가 `GET /api/risk`와 `GET /api/risk/covenants`의 같은 정수 입력을 깊은 복사로 받아 하나의 가정만 적용해 다시 접습니다. `reconciliation`이 시나리오 합계를 라이브 `GET /api/risk`로 되맞추고(`matched`), `applied`·`enforced`는 항상 거짓입니다. 모르는 id는 `400 SCENARIO_UNKNOWN`, 노트가 쓸 수 없으면 숫자 없는 `NOT_BOUND`이고, 저널·오버레이 항목·receipt·예약은 변하지 않습니다. 시드 데모 장부의 응답은 `tests/vectors/risk_scenarios.json`에 바이트로 고정되고 `python3 scripts/risk_scenario_vectors.py --check`가 어긋남·누락이면 1로 끝납니다.
+- 최소 치유 견적(`python3 -m capital.cure_quote`, 형식 `KIX_CAPITAL_CURE_QUOTE_V1`, 라벨 `SIMULATED`, `mode` `READ_ONLY_CAPTURED_INPUT_ADVISORY`). 기록된 CALLED 마진 상태 하나에 대해 기존 `margin.measure` 술어를 뒤집어 최소 정수 원금 감소 R, 게시된 미지급 이자 구성(분자·분모 witness 포함), 적격 보유 현금 H와 최소 신규 현금 N = G - A를 계산합니다. `--list`가 고정 아홉 시나리오를, `--scenario ID`가 하나를 canonical JSON으로 냅니다. 충족·최소성 witness는 `post_repayment`을 일회용 복원 사본에서만 실행하고 출발 저널·receipt·시계·작업공간 바이트는 변하지 않으며, 산술 충족·명령 수용 여부·기록된 CURED 상태를 분리해 보고합니다. 용량 거절은 산술을 지우지 않고 `REFUSED`로 남기며, 기한 경과·가속·종결·미기록 콜은 금액 null의 명시 결과를 냅니다. 응답 전체는 `tests/vectors/cure_quote.json`에 바이트로 고정되고 `python3 scripts/cure_quote_vectors.py --check`가 어긋남·누락이면 1로 끝납니다.
 - AI 위임 클레임 표(`tests/agent_claims.json`)와 실행 스크립트(`scripts/agent_claims_check.py`). 각 행은 고정된 upstream 초안 `docs/contracts/AI_DELEGATION_AUTHORITY.md`(kix-protocol `e2a029d8ac3af7575888dac22fc4bf173ebec232`)의 클레임 문자열·절·needle을 인용하고, `capital/agent_claims.py`의 검사가 SIMULATED agent lane을 loopback facade로 실행합니다. 표의 `HUMAN_PENDING`은 초안 `PROPOSED` 메모 단계의 Capital 라벨이고, 실행 거절 `EXECUTE_AUTHORITY_DISABLED`(403)는 초안의 항상 거절 `attempt_execution`을 반영합니다. organizer 명령은 pending `proposal_id`를 receipt에 인용으로 새기고 메모를 실행하지 않습니다. `--protocol-dir` 없이는 `SKIPPED`이며 통과가 아니고, `upstream-claims` 수용 단계가 이 스크립트를 두 번째 명령으로 실행해 라벨 `CLAIM_CONFORMANCE` 아래 합산합니다. `ai_delegation_mock.py`는 vendor하지 않고 ActionPermit·EXECUTE·인가 변경은 범위 밖입니다.
 - 읽기 모델 질의 클레임 표(`tests/read_model_claims.json`, `KIX_CAPITAL_READ_MODEL_CLAIMS_V1`)와 실행 스크립트(`scripts/read_model_claims_check.py`). `GET /api/read/credit_advance/{id}`, `/api/read/credit_claim/{id}`, `/api/read/settlement/{id}`는 kix-protocol `244595db1524cbb1a01148baa07d6d28cd1b8dc6`의 초안 `docs/contracts/READ_MODEL_QUERIES.md`(0.1) §2.11–2.13 질의를 본뜬 읽기 전용 로컬 소비자 리허설입니다. 본문은 기존 view dict 그대로이고 §3 봉투(`read_schema_version` `0.1`, `query_digest`, `fixture_mode` `REFERENCE_IN_MEMORY`, `accepted_through`)만 감쌉니다. 권한은 `projection:read`이며 observer와 agent는 403이고, 가시성 클래스는 상류에서 UNDETERMINED이므로 응답이 `visibility_enforced: false`라고 적습니다. `list_*`·페이지·`ReadObservationV1` 필드는 만들지 않았습니다. 초안 키 집합은 정산·여신 advance·여신 claim 순서로 25·51·24개입니다. 원본 응답은 25·52·25개이며 두 여신 응답에 `open_terms`만 추가됩니다. 111행은 통과, 두 키 집합은 `DOCUMENTED_DIVERGENCE`로 기록하고,, 드리프트 검사는 `--protocol-dir` 체크아웃의 작업 트리에서 절 단위로 키 목록을 다시 읽습니다. `--protocol-dir` 없이는 행을 실행하지 않고 `SKIPPED`이며 통과가 아닙니다. `upstream-claims` 수용 단계가 이 스크립트를 세 번째 명령으로 실행하고, 건너뛴 사실을 evidence의 `skipped`에 남깁니다. SIMULATED이며 읽기 모델이 아닙니다.
 
@@ -306,6 +375,7 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 - Contract invariant claims (`tests/contract_invariants.json`, `capital/contract_invariants.py`, `scripts/contract_invariants_check.py --execute`). Six `CLAIM_CONFORMANCE` rows bind Capital analogues of INV-1..INV-5 to pinned kix-protocol `8ba7f6c` `docs/contracts/CONTRACT_INVARIANTS.md` §3. Twelve pinned stdlib-random seeds exercise the real facade, concurrent duplicate ids, shared-face draws on large synthetic fixtures, capacity refusals, overlay days and local reopen; a loopback sequence and the crash-matrix SIGKILL boundary run when loopback is available. `--check` detects seed/reply drift; `--protocol-dir PATH` reads citation needles only; missing checkout is `SKIPPED`, restricted sockets are `SKIPPED_LOOPBACK`, neither is a pass. Command receipt canonical bytes retain the original instance; `inv.3.overlay_projection` is a `DOCUMENTED_DIVERGENCE` excluding rebuilt instance/digest envelope fields while checking the initial folded digest. This is `SIMULATED`, no Rust kernel execution or semantic profile, and not an `upstream-claims` stage command. Pin consumer declaration is `PENDING_NOTE_REGISTRATION`: follow-up **upstream-repin-inventory-contract-invariants** adds this table to binding-note §3.2 `bound_tables`, §3.6 default impact list, and a `decision_bindings` test_module record for `tests/test_contract_invariants.py`.
 - 결정 노트 요약(`GET /api/decisions`). `docs/decisions/`의 `capital-decision-v1` 블록마다 `decision_id`, `status`, `provisional`, `version`, 항목별 상태 지도만 보여 줍니다. 값은 복사하지 않고 `scripts/decision_ledger.py`와 같은 파서를 씁니다. 권한은 `reference:read`이며 agent는 거절됩니다. `.pyz`도 번들 노트의 상태와 파일별 출처·해시를 돌려줍니다. 채택이 아니라 노트가 말하는 것의 요약입니다.
 - 프로세스 로컬 관측(`GET /api/metrics`, `GET /api/health`). 카운터, 고정 밀리초 지연 버킷, uptime, 작업공간 상태만 보여 준다. 라벨은 `SIMULATED` / `LOCAL_OBSERVABILITY`이고 exporter, tracing, alerting, network sink는 `NOT_BOUND`다. `--event-log FILE`은 크기 제한 JSONL이며 본문과 토큰을 쓰지 않는다. 카운터는 fingerprint와 `state_digest`에 들어가지 않고 프로세스가 끝나면 사라진다. 정확성, 내구성, 실자금의 증거가 아니다.
+  `counters.overlay_commands`는 오버레이 명령 시도마다 결과를 한 번 센다. 신규 저장은 `NEW_SUCCESS`, 기존 receipt 재응답은 `REPLAY`다. 작업공간을 다시 열면 0부터 시작하며 복원된 receipt를 재요청하면 `REPLAY`만 증가한다.
 - 로컬 부하 하네스(`python3 scripts/load_harness.py`). 워크로드마다 임시 포트의 loopback 서버를 새로 띄우고 stdlib `http.client`·`ThreadPoolExecutor`로 `POST /api/commands`를 보낸다. 여섯 시드 워크로드(`low-load-uniform`, `uniform`, `hot-seat`, `same-command-retry`, `history-growth`, `saturation`)를 메모리와 `--workspace` mode로 돌리고, 예정 도착시각과 서비스 시간을 따로 기록하며 new-success·replay·reject·conflict·capacity를 클래스별로 세어 절대 섞지 않는다. 보고서 `KIX_CAPITAL_LOAD_REPORT_V1`은 `LOCAL_EXPLORATION` 라벨과 입력 fingerprint·Python·OS·CPU 정보만 담는다. SLO·TPS 주장이 없고 **이 보고서는 production 성능 증거가 아니다.** `smoke` 프로필은 unittest 안에서 임계값 없이 돌고, `full`은 수동 실행이며 출력은 커밋하지 않는 `build/` 아래에 둔다.
 - 이벤트 로그 오프라인 요약(`python3 -m capital.events FILE --summary`). 서버 없이 파일 하나만 읽어 줄마다 정확히 다섯 필드(`time`, `route`, `status`, `code`, `operation_id`) 모양을 검사하고, 경로·상태·코드별 건수와 `without_code`, 첫·마지막 UTC 시각을 한 줄 JSON으로 낸다. 어긋난 줄이 있으면 그 줄의 1부터 세는 번호를 stderr에 붙여 0이 아닌 코드로 끝나고, 빈 파일은 0건으로 요약한다. 바이트만 읽고 아무것도 쓰지 않는다. `dropped`·`errors`는 프로세스 카운터라 파일에서 관측되지 않아 null과 `NOT_OBSERVABLE_OFFLINE`로 표시하고 `GET /api/metrics`의 `counters.event_log`를 가리킨다. 이벤트 로그 형식·크기 한도·서버 동작은 바꾸지 않는다. exporter, tracing, 감사·금융 증거가 아니다.
 - 자산은 KRW 하나만 선언합니다. `GET /api/state`와 export manifest `source_pin`의 `assets`가 `{namespace: fiat, reference: KRW, decimals: 0, max_atoms: 1000000000000}` 한 건이고, 명령 본문의 선택 필드 `asset`이 이와 다르면 `400 ASSET_MISMATCH`로 적용 전에 거절하며 저널·receipt를 남기지 않습니다. 금액은 정수이고 FX·교차 자산 합산·asset registry는 없습니다(PROVISIONAL per `docs/decisions/CAPITAL_UPSTREAM_BINDING.md` §3.6).
@@ -317,6 +387,8 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 [청사진 요구사항·선행 매핑](docs/CAPITAL_REQUIREMENTS_KO.md), [API·연동 경계](docs/INTEGRATION.md), [검증 범위](docs/VALIDATION.md)를 참고하세요. 운영 절차는 [운영 핸드북](docs/OPERATOR_HANDBOOK_KO.md), [CAP 커버리지](docs/CAP_COVERAGE.md), [수용 점검표](docs/ACCEPTANCE_KO.md)에 있습니다. 채택된 금융 원장·수익참여·채권양수·담보/준비금·다중 자산·실제 Commerce/Protocol 연동은 정의와 선행조건을 유지하며 미구현 상태를 표시합니다. 로컬 복식 투영은 비채택 후보입니다.
 
 ## 검증
+
+`ShadowPolicyPort` 교체 검증은 `tests/vectors/shadow_conformance.json`의 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터로 여덟 메서드의 결과, 입력 보존, 반복 호출, 정책 노트 누락·손상을 확인합니다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 실행합니다. 통과는 로컬 포트 적합성만 뜻하며 업스트림은 `NOT_BOUND`, receipt는 `NONE`입니다.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -337,6 +409,7 @@ python3 scripts/compat_preflight.py --check
 python3 -m unittest discover -s tests -p test_port_composition.py -v
 python3 scripts/forecast_vectors.py --check
 python3 scripts/risk_scenario_vectors.py --check
+python3 scripts/cure_quote_vectors.py --check
 python3 scripts/participation_vectors.py --check
 python3 scripts/docs_surface.py --check
 npm ci
@@ -844,13 +917,128 @@ supplied path and local audit inputs produce identical output (the existing
 audit path and saved envelope metadata are retained). This register establishes
 no authentication, actual payment, waiver, refund/cash release, collection,
 slice write-off, legal collectability or accounting recognition. It performs
-no workspace mutation, new persistence, statement reclassification, HTTP/UI
-change or external call. See [the contract](docs/INTEGRATION.md#residual-obligations-report)
+no workspace mutation, new persistence, statement reclassification or external call.
+There is no HTTP route, application navigation, desk, or served-UI change; a
+separate read-only offline HTML renderer consumes the existing report.
+See [the contract](docs/INTEGRATION.md#residual-obligations-report)
 and [the operator handbook](docs/OPERATOR_HANDBOOK_KO.md#residual-obligations-report).
 Focused checks: `python3 -m unittest discover -s tests -p test_residuals.py -v`
 and `python3 scripts/docs_surface.py --check`.
 
 Optional `operator_reason` records free-form organizer context on F04 and overlay commands; both desks show it as text and offline audit/evidence-pack digests cover it. No personal data; not authentication or approval evidence.
+### Offline origination review inventory (SIMULATED)
+
+`python3 -m capital.origination --workspace DIR` reads `DIR/workspace.json`
+once, audits that capture, and emits canonical JSON in stable `advance_id`
+order for every undrawn, nonterminal F04 case. Each row keeps its recorded
+amount and phase, its independent F04 draw preview, and the separate advisory
+U1–U6 underwriting record. The proposed phase is `OFFERED`.
+`COMPLETE` means inventory coverage. Exit codes are **0** for complete inventory,
+**1** for incomplete policy evidence or failed audit/restoration/invariants,
+and **2** for argument misuse. Audit failure yields `AUDIT_FAILED` with
+`cases: null`; restoration/invariant failure also suppresses all case conclusions.
+Missing policy evidence remains `NOT_BOUND` and makes the report `INCOMPLETE`.
+Even an empty inventory requires the adopted underwriting inputs, including
+the caps, the decision threshold, each U1–U6 check exactly once and an advance
+rate for every defined interest tier. Underwriting requires a payee mapping for
+the case beneficiary and for beneficiaries whose active slices contribute to
+portfolio exposure.
+
+Individually acceptable previews do not establish simultaneous fundability.
+Underwriting remains advisory. F04 previews do not evaluate every live command
+guard, including the separate slice draw guard. This offline tool takes no
+workspace lock, repairs nothing, issues no command, and creates no reservation
+or receipt. Authentication and historical policy provenance remain `NOT_BOUND`;
+the policy provenance describes currently loaded local inputs. It computes no
+combined approval score, funding sequence, shared-cap optimization or admission
+decision, and changes no offer, term, live facade or UI.
+
+The labelled synthetic scenarios in `tests/vectors/origination.json` exercise
+approved, FSM-refused, policy-declined, proposed and slice-constrained cases.
+Amounts are derived from existing policy boundaries. Verify them with
+`python3 -m unittest discover -s tests -p test_origination.py -v` and run
+`python3 scripts/docs_surface.py --check`. The report contract is documented in
+[docs/INTEGRATION.md](docs/INTEGRATION.md).
+
+### Disposable UC3 hold replay (SIMULATED)
+
+The replay fixture `tests/vectors/uc3_replay.json` pins synthetic
+### Minimum cure quote for a simulated margin call
+
+`python3 -m capital.cure_quote [--scenario ID | --list]` emits canonical JSON
+(`KIX_CAPITAL_CURE_QUOTE_V1`, `SIMULATED` / `READ_ONLY_CAPTURED_INPUT_ADVISORY`)
+from a bounded registry of built-in disposable scenarios; stdlib only. For one
+drawn advance under a recorded `CALLED` margin state it inverts the existing
+`margin.measure` predicate: `required_principal_reduction_krw` (R) is the
+smallest integer reduction that ends the breach, `posted_interest_due_krw` (I)
+is the unpaid posted interest, and `interest_witness` gives the exact accrual
+numerators and denominator. `G = I + R`, `A = min(H, G)`, `N = G - A` separate gross
+repayment resources, applied held cash and minimum new cash (all zero when
+R = 0, with interest still disclosed).
+
+The repayment witnesses share one fresh operation ID across separate disposable
+service copies of the same captured state.
+The quoted posting checks coverage, the one-KRW-less probe checks for a
+remaining breach when N is positive, and `plan_cures` checks whether the planner
+proposes a cure entry. The tick can still refuse if the quoted posting uses the
+last overlay slot. A command refusal leaves minimum
+confirmation unknown unless the coverage predicate was independently checked.
+`arithmetic_sufficient`,
+`command_admissibility` (`ADMISSIBLE_AT_SNAPSHOT` / `REFUSED` / `UNKNOWN`)
+and `recorded_cure` are reported separately; the source journal, receipts,
+clock and workspace bytes never change. Refusals keep independently
+established arithmetic; missing bindings are `NOT_BOUND` with named fields;
+expired windows, accelerations, terminal and recordless cases carry null
+amounts. `input_digest` binds the captured inputs, including the loaded state
+of the built-in repayment allocator and the overlay and repayment bounds.
+Custom allocator adapters return `NOT_BOUND` for an active call. `quote_digest`
+binds the whole report, and `is_stale` detects changes to the inputs.
+Exit codes: 0 evaluated, 1 internal failure, 2 argument misuse. The full
+scenario responses are pinned in `tests/vectors/cure_quote.json` and
+`python3 scripts/cure_quote_vectors.py --check` compares bytes.
+Focused checks: `python3 -m unittest tests.test_cure_quote -v`
+## repayment-schedule-comparison
+
+`python3 -m capital.repayment_compare --workspace DIR --schedule schedules.json`
+audits one captured `workspace.json` and compares two explicit payment schedules
+on separate disposable memory copies of one drawn, nonterminal advance. This is
+`SIMULATED`, with `applied: false`, `workspace_mutated: false` and
+`funds_executed: false`. It is a counterfactual comparison, not an optimizer or
+funding forecast. The workspace is never locked or saved.
+
+```json
+{"format":"KIX_CAPITAL_REPAYMENT_SCHEDULES_V1","advance_id":"sim-a","horizon_sim_day":10,"schedules":[{"id":"earlier","payments":[{"at_sim_day":3,"amount_krw":45000}]},{"id":"later","payments":[{"at_sim_day":6,"amount_krw":45000}]}]}
+```
+
+Supply exactly two uniquely named schedules, each with 0–32 payments, using
+integer sim-days in nondecreasing order from capture through the shared horizon.
+Equal-day payments keep their supplied order. The loaded policy bounds apply;
+amounts must be integers in `0..amount_max_krw` (currently `10^12`). Zero payments
+still require held cash under the existing handler. Unknown fields, duplicate
+JSON keys, floats, booleans, invalid dates, unsupported cases and unusable policy
+bindings are rejected. A capture-day payment requires an existing terms binding;
+a later positive day advance can establish it normally.
+
+The canonical `KIX_CAPITAL_REPAYMENT_COMPARISON_V1` report includes source hashes,
+full audit, local loaded policy provenance, per-step outcomes, exact accrual and
+fractional carry, principal/interest/cash, close advisory and selected-advance
+residual reconciliation. Failed steps stay visible and later steps on that
+branch are `NOT_ATTEMPTED`. Only a `COMPARABLE` report includes numeric B-minus-A
+deltas. No independent residual categories are totaled. With a folded terms
+binding, a draw-day horizon can show exact `0/1` accrual and zero held cash for
+an empty schedule. Missing monetary evidence remains null/`NOT_BOUND`.
+Authentication, actual payments and historical policy provenance remain
+`NOT_BOUND`.
+
+Exit codes: 0 comparable, 1 validation/audit/execution/report failure, 2 CLI
+misuse. Identical captured bytes, specification, workspace path and local
+policy/fixture/audit inputs produce identical report bytes. No live posting,
+new terms, maturity extension, waiver, policy capsule, external cash assumption,
+automatic close/default/recovery/write-off, HTTP or UI surface is added.
+Whole-workspace day advances retain the existing handler's effects on unrelated
+advances; those advances are never pruned. See the [report contract](docs/INTEGRATION.md#repayment-schedule-comparison).
+Focused checks: `python3 -m unittest discover -s tests -p test_repayment_compare.py -v`
+and `python3 scripts/docs_surface.py --check`.
 Refund frontier analytics (SIMULATED / provisional):
 `GET /api/risk?refund_frontier=1&instance_id=…` requires `projection:read`.
 It returns integer-KRW boundaries, predecessor witnesses, per-advance margin
@@ -876,6 +1064,22 @@ python3 scripts/uc3_replay.py --snapshot - < /tmp/uc3-snapshot.json
 All results are provisional/SIMULATED and `SHADOW_NOT_APPLIED`, with
 `funds_executed=false`. Cash stays held even when eligible or proposed for
 review. This command has no persistent workspace, provider or release port.
+
+### Offline residual obligation review page
+
+`python3 -m capital.residual_review --workspace DIR > /tmp/residual-review.html`
+prints self-contained UTF-8 HTML to stdout; save outside the source workspace.
+It calls `capital.residuals.report_workspace` once, preserving its evidence scope
+and nonzero failure outcome. Open the saved file locally and use native tables,
+fragment navigation and expandable details to inspect the five separate
+categories, original journal references, audit checks and exact remainders.
+Known subtotals, unknown counts, NOT_BOUND amounts and genuine zero remain
+separate; hashes identify integrity, not authentication. No scripts or external
+resources, grand total, cash netting, collection, waiver or cash-release controls
+are added. COMPLETE covers only the declared recorded population; INCOMPLETE
+and AUDIT_FAILED remain prominent (exit 1; CLI misuse 2; COMPLETE 0).
+See [operator instructions](docs/OPERATOR_HANDBOOK_KO.md#residual-obligation-review-page).
+Focused tests: `python3 -m unittest discover -s tests -p 'test_residual*.py' -v`.
 
 ### Loss allowance candidate V2
 

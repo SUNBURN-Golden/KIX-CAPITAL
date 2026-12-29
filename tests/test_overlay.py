@@ -267,6 +267,11 @@ class ClockTests(unittest.TestCase):
         self.assertEqual((self.service.overlay_entries, f04_view(self.service)), before)
         return caught.exception
 
+    def test_unencodable_reason_precedes_replay_and_directive_validation(self):
+        tick(self.service, 'c-used', 0, 5)
+        self.refuse('INVALID_ARGUMENTS', 400, {'reason': '\ud800'}, key='c-used')
+        self.refuse('INVALID_ARGUMENTS', 400, {'reason': '\udfff', 'writeoff': None})
+
     def test_cas_monotone_and_step_vectors(self):
         tick(self.service, 'c-1', 0, 5)
         self.assertEqual(self.refuse('SIM_CLOCK_STALE', 409, start=0, end=9).detail, {'sim_day': 5})
@@ -576,6 +581,63 @@ class EnvelopeTests(unittest.TestCase):
         for port in self.ports:
             port.close()
         self.ports.clear()
+
+    def test_clock_reason_unicode_over_http_and_restore(self):
+        server = make_server(0, workspace=self.dir)
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        service = server.service
+        route = '/api/overlay/commands'
+        lookup = '/api/overlay?operation_id=c-text'
+
+        def request(method, path, body=None, *, escape=True):
+            client = HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+            try:
+                data = json.dumps(body, ensure_ascii=escape).encode() if body else None
+                client.request(method, path, data, headers={
+                    'Content-Type': 'application/json',
+                    'X-Capital-Token': server.authorizer.token_for('organizer'),
+                })
+                response = client.getresponse()
+                return response.status, json.loads(response.read().decode('utf-8'))
+            finally:
+                client.close()
+
+        try:
+            draw_book(service)
+            tick(service, 'c-seed', 0, 1)
+            workspace = self.dir / 'workspace.json'
+            saved = workspace.read_bytes()
+            entries = copy.deepcopy(service.overlay_entries)
+            receipts = copy.deepcopy(service.receipts)
+            before = f04_view(service)
+            body = dict(instance_id=service.instance_id, operation_id='c-text', op='advance_day',
+                        from_sim_day=1, to_sim_day=2)
+            for bad in ('\ud800', '끝\udfff'):
+                with self.subTest(reason=bad):
+                    status, error = request('POST', route, dict(body, reason=bad))
+                    self.assertEqual((status, error['error']), (400, 'INVALID_ARGUMENTS'))
+                    status, view = request('GET', lookup)
+                    self.assertEqual((status, view['sim_day'], view['operation']['outcome']), (200, 1, 'UNKNOWN'))
+                    self.assertEqual(service.overlay_entries, entries)
+                    self.assertEqual(service.receipts, receipts)
+                    self.assertEqual(f04_view(service), before)
+                    self.assertEqual(workspace.read_bytes(), saved)
+
+            reason = '한' * 119 + '😀'
+            body['reason'] = reason
+            status, receipt = request('POST', route, body)
+            self.assertEqual((status, receipt['reason'], receipt['sim_day']), (200, reason, 2))
+            status, view = request('GET', lookup)
+            self.assertEqual((status, view['operation']['reason']), (200, reason))
+            status, replay = request('POST', route, body, escape=False)
+            self.assertEqual((status, replay['reason'], replay['transport_duplicate']), (200, reason, True))
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join()
+        restored = self.open().overlay_state('c-text')
+        self.assertEqual((restored['sim_day'], restored['operation']['reason']), (2, reason))
 
     def document(self):
         return json.loads((self.dir / 'workspace.json').read_text(encoding='utf-8'))
