@@ -11,7 +11,7 @@ import hashlib
 import json
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from capital.agent_lane import AGENT_ID, INPUT_CEILING
 from capital.producer import FixtureViews, PinnedFsmProducer
@@ -125,6 +125,13 @@ class DisclosurePolicy:
 
 
 @dataclass(frozen=True)
+class _GrantPeriod:
+    """Only handles issued since the last clock advance can authorize a read."""
+    number: int
+    issued: set[str] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
 class _Revocation:
     """Retain the generation consumed by revocation without a usable handle."""
     generation: int
@@ -142,10 +149,12 @@ class GrantRegistry:
         self.generation_high_water = {}
         self.logical_period = 0
         self.period_high_water = 0
+        self._active_period = _GrantPeriod(0)
 
     def _period(self):
         p = self.logical_period
-        if not logical(p) or not logical(self.period_high_water) or p != self.period_high_water:
+        if (not logical(p) or not logical(self.period_high_water)
+                or p != self.period_high_water or p != self._active_period.number):
             raise Unavailable()
         return p
 
@@ -153,6 +162,9 @@ class GrantRegistry:
         current = self._period()
         if not logical(period) or period < current:
             raise Unavailable()
+        if period > current:
+            # Expire all subjects together without losing slot generation history.
+            self._active_period = _GrantPeriod(period)
         self.logical_period = self.period_high_water = period
 
     def _advance(self, slot, next_handle):
@@ -204,6 +216,7 @@ class GrantRegistry:
                    generation=generation, not_before_period=p, expires_before_period=p + 1,
                    revoked=False)
         self.grants[handle] = row
+        self._active_period.issued.add(handle)
         return copy.deepcopy(row)
 
     def revoke(self, handle):
@@ -240,7 +253,8 @@ class GrantRegistry:
             raise Unavailable()
         p = self._period()
         start, end = row['not_before_period'], row['expires_before_period']
-        if not logical(start) or not logical(end) or end != start + 1 or not start <= p < end:
+        if (handle not in self._active_period.issued or not logical(start) or not logical(end)
+                or end != start + 1 or not start <= p < end):
             raise Unavailable()
         return row
 

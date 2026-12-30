@@ -197,8 +197,46 @@ class BriefTests(unittest.TestCase):
         registry.generations[('sim-agent', *SUBJECT.values())] = brief.INPUT_CEILING
         with self.assertRaises(brief.Unavailable): issue(self.service)
         self.assertEqual(self.query(), DENIED)
-        registry.logical_period = registry.period_high_water = brief.INPUT_CEILING
+        self.service.set_agent_logical_period(brief.INPUT_CEILING)
         with self.assertRaises(brief.Unavailable): issue(self.service)
+
+    def test_period_counter_rollback_denies_before_case_access_across_subjects(self):
+        registry = self.service.agent_case_grants
+        seed(self.service, 'sim-sibling', 'sim-pending', draw=False)
+        self.assertIn('facts', self.query())
+        self.service.set_agent_logical_period(1)
+        sibling = issue(self.service, {**SUBJECT, 'case_id': 'sim-sibling'}, 'sim-pending', 'sim-sibling')
+        self.assertIn('facts', self.query(sibling))
+
+        registry.logical_period = registry.period_high_water = 0
+        with patch('capital.agent_brief.build', wraps=brief.build) as project:
+            self.assertEqual(self.query(), DENIED)
+            self.assertEqual(self.query(sibling), DENIED)
+            project.assert_not_called()
+        with self.assertRaises(brief.Unavailable):
+            issue(self.service)
+        with self.assertRaises(brief.Unavailable):
+            self.service.set_agent_logical_period(0)
+
+    def test_period_jump_expires_handles_even_without_later_issuance(self):
+        registry = self.service.agent_case_grants
+        self.service.set_agent_logical_period(0)
+        self.assertIn('facts', self.query())
+        self.service.set_agent_logical_period(5)
+        row = registry.grants[self.body['grant_id']]
+        with patch('capital.agent_brief.build') as project:
+            # Moving the old grant's dates forward cannot confer a new issuance.
+            with patch.dict(row, not_before_period=5, expires_before_period=6):
+                self.assertEqual(self.query(), DENIED)
+            registry.logical_period = registry.period_high_water = 0
+            self.assertEqual(self.query(), DENIED)
+            project.assert_not_called()
+
+        registry.logical_period = registry.period_high_water = 5
+        replacement = issue(self.service)
+        self.assertEqual(registry.grants[replacement['grant_id']]['generation'], 2)
+        self.assertIn('facts', self.query(replacement))
+        self.assertEqual(self.query(), DENIED)
 
     def test_corrupt_generation_counters_cannot_restore_old_grants(self):
         registry = self.service.agent_case_grants
