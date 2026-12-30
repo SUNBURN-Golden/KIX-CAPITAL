@@ -1,7 +1,6 @@
 const {test, expect} = require('@playwright/test');
-const {spawn} = require('child_process');
+const {getJson, startServer} = require('./helpers/capital-server.cjs');
 const fs = require('fs');
-const http = require('http');
 const os = require('os');
 const path = require('path');
 
@@ -15,53 +14,6 @@ function hasNumber(value) {
   if (Array.isArray(value)) return value.some(hasNumber);
   if (value && typeof value === 'object') return Object.values(value).some(hasNumber);
   return false;
-}
-
-function startServer(port, extra) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-portfolio-'));
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), ...extra], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return {child, directory};
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function getJson(port, pathname) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({hostname: '127.0.0.1', port, path: pathname, timeout: 2000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve({status: response.statusCode, body: JSON.parse(data)}); }
-        catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady(port) {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await getJson(port, '/api/state');
-      if (last.status === 200 && last.body.instance_id) return last.body;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
 }
 
 async function drawOffer(page, amount) {
@@ -80,11 +32,10 @@ async function drawOffer(page, amount) {
 }
 
 test('portfolio rollup panel renders beside the terms card without POSTs', async ({page}) => {
-  const port = 8893;
-  const started = startServer(port, []);
+  const started = await startServer();
   try {
-    const state = await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base, state} = started;
+    await page.goto(`${base}/`);
     const order = await page.evaluate(() => {
       const ids = [...document.querySelectorAll('section.panel')].map(node => node.id);
       return {terms: ids.indexOf('terms'), portfolio: ids.indexOf('terms-portfolio')};
@@ -98,8 +49,8 @@ test('portfolio rollup panel renders beside the terms card without POSTs', async
     await expect(page.locator('#terms-portfolio-totals')).toContainText('평가 0/0');
     await expect(page.locator('#terms-portfolio-totals')).toContainText('NOT_APPLICABLE');
     await drawOffer(page, '60000');
-    const live = await getJson(port, '/api/state');
-    const rollup = await getJson(port, `/api/terms/portfolio?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=80`);
+    const live = await getJson(base, '/api/state');
+    const rollup = await getJson(base, `/api/terms/portfolio?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=80`);
     expect(rollup.status).toBe(200);
     expect(rollup.body.mode).toBe('SIMULATED_OVERLAY');
     expect(rollup.body.funds_executed).toBe(false);
@@ -123,7 +74,7 @@ test('portfolio rollup panel renders beside the terms card without POSTs', async
     await expect(page.locator('#terms-portfolio-totals')).toContainText('평가 1/1');
     await expect(page.locator('#terms-portfolio-totals')).toContainText(`(${rollup.body.totals.exact})`);
     await expect(page.locator('#terms-portfolio-totals')).toContainText(`cap_check ${rollup.body.totals.cap_check}`);
-    const after = await getJson(port, '/api/state');
+    const after = await getJson(base, '/api/state');
     expect(after.body.operation_count).toBe(live.body.operation_count);
     expect(after.body.state_digest).toBe(live.body.state_digest);
     const seen = page.waitForResponse(response => response.url().endsWith('/api/session') && response.request().method() === 'POST');
@@ -133,23 +84,21 @@ test('portfolio rollup panel renders beside the terms card without POSTs', async
     await expect(page.locator('#terms-portfolio-error')).toContainText('projection:read');
     await expect(page.locator('#terms-portfolio-rows')).toHaveText('');
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });
 
 test('unbound note renders no numbers in the rollup panel', async ({page}) => {
-  const port = 8894;
   const note = path.join(os.tmpdir(), `kix-capital-portfolio-missing-${process.pid}.md`);
-  const started = startServer(port, ['--terms-note', note]);
+  const started = await startServer({args: ['--terms-note', note]});
   try {
-    await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base} = started;
+    await page.goto(`${base}/`);
     await expect(page.locator('#terms-portfolio-label')).toContainText('terms not bound');
-    const rollup = await getJson(port, '/api/terms/portfolio?as_of_day=1&instance_id=any');
+    const rollup = await getJson(base, '/api/terms/portfolio?as_of_day=1&instance_id=any');
     expect(rollup.status).toBe(409);
-    const state = await getJson(port, '/api/state');
-    const body = await getJson(port, `/api/terms/portfolio?instance_id=${encodeURIComponent(state.body.instance_id)}&as_of_day=1`);
+    const state = await getJson(base, '/api/state');
+    const body = await getJson(base, `/api/terms/portfolio?instance_id=${encodeURIComponent(state.body.instance_id)}&as_of_day=1`);
     expect(body.body.status).toBe('NOT_BOUND');
     expect(body.body.reason).toBe('terms not bound');
     expect(hasNumber(body.body)).toBe(false);
@@ -160,13 +109,11 @@ test('unbound note renders no numbers in the rollup panel', async ({page}) => {
     await expect(page.locator('#terms-portfolio-label')).toContainText('terms not bound');
     await expect(page.locator('#terms-portfolio-rows')).toHaveText('');
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });
 
 test('a lowered synthetic note fails the cap while the committed note is untouched', async ({page}) => {
-  const port = 8895;
   const committed = fs.readFileSync(NOTE, 'utf8');
   const cap = JSON.parse(/```capital-decision-v1\s*\n([\s\S]*?)```/.exec(committed)[1])
     .entries.interest_rate.value.all_in_cost_cap_bps_annual;
@@ -175,13 +122,13 @@ test('a lowered synthetic note fails the cap while the committed note is untouch
     `"all_in_cost_cap_bps_annual": ${cap}`, `"all_in_cost_cap_bps_annual": ${low_cap}`);
   const note = path.join(os.tmpdir(), `kix-capital-portfolio-lowcap-${process.pid}.md`);
   fs.writeFileSync(note, lowered, 'utf8');
-  const started = startServer(port, ['--terms-note', note]);
+  const started = await startServer({args: ['--terms-note', note]});
   try {
-    await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base} = started;
+    await page.goto(`${base}/`);
     await drawOffer(page, '60000');
-    const live = await getJson(port, '/api/state');
-    const rollup = await getJson(port, `/api/terms/portfolio?instance_id=${encodeURIComponent(live.body.instance_id)}&as_of_day=1`);
+    const live = await getJson(base, '/api/state');
+    const rollup = await getJson(base, `/api/terms/portfolio?instance_id=${encodeURIComponent(live.body.instance_id)}&as_of_day=1`);
     expect(rollup.body.cap.all_in_cost_cap_bps_annual).toBe(low_cap);
     expect(rollup.body.rows[0].tier).toBe('T1');
     expect(rollup.body.rows[0].cap_check).toBe('FAIL');
@@ -190,8 +137,7 @@ test('a lowered synthetic note fails the cap while the committed note is untouch
     await expect(page.locator('#terms-portfolio-cap')).toContainText(String(low_cap));
     expect(fs.readFileSync(NOTE, 'utf8')).toBe(committed);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
     fs.rmSync(note, {force: true});
   }
 });

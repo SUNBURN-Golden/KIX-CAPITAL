@@ -1,22 +1,14 @@
 const {test, expect} = require('@playwright/test');
-const {spawn, spawnSync} = require('child_process');
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const root = path.resolve(__dirname, '../..');
-const base = 'http://127.0.0.1:8944';
-let child, directory;
-test.beforeEach(async ({request})=>{
- directory=fs.mkdtempSync(path.join(os.tmpdir(),'capital-dossier-'));
- const workspace=path.join(directory,'workspace');
- const seeded=spawnSync('python3',['scripts/seed_demo.py','--workspace',workspace],{cwd:root,encoding:'utf8'});
- expect(seeded.status,seeded.stderr).toBe(0);
- child=spawn('python3',['-m','capital.server','--port','8944','--workspace',workspace],{cwd:root,stdio:'ignore'});
- await expect.poll(async()=>{try{return(await request.get(base+'/api/state')).status();}catch{return 0;}}).toBe(200);
+const {startDesk} = require('./helpers/capital-server.cjs');
+let server, base;
+test.beforeEach(async () => {
+ server = await startDesk();
+ base = server.base;
 });
-test.afterEach(async()=>{
- if(child&&child.exitCode===null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill('SIGTERM');await exited;}
- if(directory)fs.rmSync(directory,{recursive:true,force:true});
+test.afterEach(async () => {
+ await server?.stop();
+ server = null;
 });
 async function open(page,role){
  await page.addInitScript(value=>sessionStorage.setItem('kix-capital-role',value),role);

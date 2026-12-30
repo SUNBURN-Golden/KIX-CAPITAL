@@ -1,7 +1,7 @@
 const {test, expect} = require('@playwright/test');
-const {execFileSync, spawn} = require('child_process');
+const {getJson, startServer} = require('./helpers/capital-server.cjs');
+const {execFileSync} = require('child_process');
 const fs = require('fs');
-const http = require('http');
 const os = require('os');
 const path = require('path');
 
@@ -11,53 +11,6 @@ const TERMS_LABEL = 'simulated overlay — not vendor FSM arithmetic, not an off
 const POLICY_LABEL = 'simulated policy application — not executed distribution, not bank movement';
 const UW_LABEL = 'simulated underwriting record — rule checks only, not an approval';
 const CHECK_PREFIXES = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6'];
-
-function startServer(port, extra) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-underwrite-'));
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), ...extra], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return {child, directory};
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function getJson(port, pathname) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({hostname: '127.0.0.1', port, path: pathname, timeout: 2000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve({status: response.statusCode, body: JSON.parse(data)}); }
-        catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady(port) {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await getJson(port, '/api/state');
-      if (last.status === 200 && last.body.instance_id) return last.body;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
-}
 
 // The seeded book lets the page show cases without the test issuing any command.
 function seedWorkspace() {
@@ -171,15 +124,14 @@ async function expectRecord(page, prefix, record) {
 
 test('terms card, policy table and the case U1-U6 record render from live GETs with zero POSTs', async ({page}) => {
   test.setTimeout(90000);
-  const port = 8895;
   const seeded = seedWorkspace();
-  const started = startServer(port, ['--workspace', seeded.workspace]);
+  const started = await startServer({workspace: seeded.workspace});
   const problems = watchProblems(page);
   const seen = watchRequests(page);
   try {
-    const before = await waitReady(port);
+    const {base, state: before} = started;
     const instance = encodeURIComponent(before.instance_id);
-    const response = await page.goto(`http://127.0.0.1:${port}/?case=sim-unbound`);
+    const response = await page.goto(`${base}/?case=sim-unbound`);
     const csp = response.headers()['content-security-policy'];
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("style-src 'self'");
@@ -190,7 +142,7 @@ test('terms card, policy table and the case U1-U6 record render from live GETs w
     // terms overlay card: interest, maturity and cap readout, values verbatim from the GET
     await page.locator('#terms-as-of-day').fill('3');
     await page.locator('#terms-as-of-day').blur();
-    const overlay = (await getJson(port, `/api/terms/sim-unbound?instance_id=${instance}&draw_day=0&as_of_day=3`)).body;
+    const overlay = (await getJson(base, `/api/terms/sim-unbound?instance_id=${instance}&draw_day=0&as_of_day=3`)).body;
     expect(overlay.label).toBe(TERMS_LABEL);
     expect(overlay.accrual.status).toBe('BOUND');
     await expect(page.locator('#case-terms-label')).toHaveText(TERMS_LABEL);
@@ -204,7 +156,7 @@ test('terms card, policy table and the case U1-U6 record render from live GETs w
     await shot(page.locator('#case-terms'), 'desktop-case-terms.png');
 
     // policy comparison: derived order beside the fixture orders, unsupported rows uncomputed
-    const simulation = (await getJson(port, '/api/policy/simulation')).body;
+    const simulation = (await getJson(base, '/api/policy/simulation')).body;
     expect(simulation.label).toBe(POLICY_LABEL);
     await expect(page.locator('#policy-label')).toHaveText(POLICY_LABEL);
     await expect(page.locator('#policy-outcome')).toContainText('DECIDED');
@@ -234,14 +186,14 @@ test('terms card, policy table and the case U1-U6 record render from live GETs w
     await shot(page.locator('#policy'), 'desktop-policy.png');
 
     // case record: an APPROVE record for the DRAWN case
-    const approve = (await getJson(port, `/api/underwrite/sim-unbound?instance_id=${instance}&sim_day=0`)).body;
+    const approve = (await getJson(base, `/api/underwrite/sim-unbound?instance_id=${instance}&sim_day=0`)).body;
     expect(approve.candidate).toBe(false);
     expect(approve.proposal).toBe('APPROVE');
     await expectRecord(page, 'case-uw', approve);
     await shot(page.locator('#case-underwrite'), 'desktop-case-underwrite-approve.png');
 
     // another sim_day changes the digest and nothing else is mutated
-    const later = (await getJson(port, `/api/underwrite/sim-unbound?instance_id=${instance}&sim_day=5`)).body;
+    const later = (await getJson(base, `/api/underwrite/sim-unbound?instance_id=${instance}&sim_day=5`)).body;
     expect(later.inputs_digest).not.toBe(approve.inputs_digest);
     const dayDone = underwriteResponse(page, 'sim-unbound');
     await page.locator('#underwrite-sim-day').fill('5');
@@ -250,7 +202,7 @@ test('terms card, policy table and the case U1-U6 record render from live GETs w
     await expectRecord(page, 'case-uw', later);
 
     // a DECLINE record: U1 and U3 fail on the captured-not-committed case
-    const decline = (await getJson(port, `/api/underwrite/sim-pending-settlement?instance_id=${instance}&sim_day=5`)).body;
+    const decline = (await getJson(base, `/api/underwrite/sim-pending-settlement?instance_id=${instance}&sim_day=5`)).body;
     expect(decline.proposal).toBe('DECLINE');
     expect(decline.failed_check).toBe('U1_SETTLEMENT_EVIDENCE');
     const opened = underwriteResponse(page, 'sim-pending-settlement');
@@ -263,31 +215,29 @@ test('terms card, policy table and the case U1-U6 record render from live GETs w
 
     expect(seen.posts).toEqual([]);
     expect(seen.underwrite.every(url => url.includes(`instance_id=${before.instance_id}`))).toBe(true);
-    const after = await getJson(port, '/api/state');
+    const after = await getJson(base, '/api/state');
     expect(after.body.state_digest).toBe(before.state_digest);
     expect(after.body.operation_count).toBe(before.operation_count);
     expect(problems).toEqual([]);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
     fs.rmSync(seeded.directory, {recursive: true, force: true});
   }
 });
 
 test('candidate record covers APPROVE, the U1 and U2 declines and refuses invalid input without a request', async ({page}) => {
   test.setTimeout(60000);
-  const port = 8896;
-  const started = startServer(port, []);
+  const started = await startServer();
   const problems = watchProblems(page);
   const seen = watchRequests(page);
   try {
-    const before = await waitReady(port);
+    const {base, state: before} = started;
     const instance = encodeURIComponent(before.instance_id);
-    await page.goto(`http://127.0.0.1:${port}/#underwrite`);
+    await page.goto(`${base}/#underwrite`);
     await expect(page.locator('#empty')).toBeVisible();
     await expect(page.locator('#case-underwrite')).toBeHidden();
 
-    const record = async (fixture, amount) => (await getJson(port, `/api/underwrite/${fixture}?instance_id=${instance}&sim_day=0&amount=${amount}`)).body;
+    const record = async (fixture, amount) => (await getJson(base, `/api/underwrite/${fixture}?instance_id=${instance}&sim_day=0&amount=${amount}`)).body;
 
     const approve = await record('sim-committed', 60000);
     expect(approve.candidate).toBe(true);
@@ -352,26 +302,24 @@ test('candidate record covers APPROVE, the U1 and U2 declines and refuses invali
     await expectRecord(page, 'cand-uw', await record('sim-refund', 60000));
 
     expect(seen.posts).toEqual([]);
-    const after = await getJson(port, '/api/state');
+    const after = await getJson(base, '/api/state');
     expect(after.body.state_digest).toBe(before.state_digest);
     expect(after.body.operation_count).toBe(before.operation_count);
     expect(problems).toEqual([]);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });
 
 test('auditor reads the panels without command controls and observer gets a forbidden notice', async ({page}) => {
   test.setTimeout(90000);
-  const port = 8897;
   const seeded = seedWorkspace();
-  const started = startServer(port, ['--workspace', seeded.workspace]);
+  const started = await startServer({workspace: seeded.workspace});
   const problems = watchProblems(page);
   const seen = watchRequests(page);
   try {
-    const before = await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/?case=sim-closed`);
+    const {base, state: before} = started;
+    await page.goto(`${base}/?case=sim-closed`);
     await expect(page.locator('#case-title')).toHaveText('sim-closed');
     await expect(page.locator('#case-uw-body')).toBeVisible();
 
@@ -397,7 +345,7 @@ test('auditor reads the panels without command controls and observer gets a forb
     // the auditor can still query other fixtures: a GET, never a command
     // the record echoes the caller's role, so the reference GET carries the auditor token
     const instance = encodeURIComponent(before.instance_id);
-    const reference = await page.request.get(`http://127.0.0.1:${port}/api/underwrite/sim-refund?instance_id=${instance}&sim_day=0&amount=60000`, {headers: {'X-Capital-Token': auditor.local_token}});
+    const reference = await page.request.get(`${base}/api/underwrite/sim-refund?instance_id=${instance}&sim_day=0&amount=60000`, {headers: {'X-Capital-Token': auditor.local_token}});
     expect(reference.ok()).toBeTruthy();
     const refund = await reference.json();
     expect(refund.decided_by_role).toBe('auditor');
@@ -426,29 +374,27 @@ test('auditor reads the panels without command controls and observer gets a forb
     await expect(page.locator('#cand-uw-error')).toContainText('projection:read');
     expect(seen.underwrite.length).toBe(requestsBeforeObserver);
     expect([...new Set(seen.posts)]).toEqual(['/api/session']);
-    const after = await getJson(port, '/api/state');
+    const after = await getJson(base, '/api/state');
     expect(after.body.state_digest).toBe(before.state_digest);
     expect(after.body.operation_count).toBe(before.operation_count);
     expect(problems).toEqual([]);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
     fs.rmSync(seeded.directory, {recursive: true, force: true});
   }
 });
 
 test('an unbound terms note shows terms not bound with no checks or numbers', async ({page}) => {
   test.setTimeout(60000);
-  const port = 8898;
   const seeded = seedWorkspace();
   const note = path.join(seeded.directory, 'missing-terms.md');
-  const started = startServer(port, ['--workspace', seeded.workspace, '--terms-note', note]);
+  const started = await startServer({workspace: seeded.workspace, args: ['--terms-note', note]});
   const problems = watchProblems(page);
   const seen = watchRequests(page);
   try {
-    const before = await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/?case=sim-closed`);
-    const unbound = (await getJson(port, `/api/underwrite/sim-closed?instance_id=${encodeURIComponent(before.instance_id)}&sim_day=0`)).body;
+    const {base, state: before} = started;
+    await page.goto(`${base}/?case=sim-closed`);
+    const unbound = (await getJson(base, `/api/underwrite/sim-closed?instance_id=${encodeURIComponent(before.instance_id)}&sim_day=0`)).body;
     expect(unbound.status).toBe('NOT_BOUND');
     expect(unbound.reason).toBe('terms not bound');
     expect(unbound.checks).toBeUndefined();
@@ -462,23 +408,21 @@ test('an unbound terms note shows terms not bound with no checks or numbers', as
     expect(seen.posts).toEqual([]);
     expect(problems).toEqual([]);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
     fs.rmSync(seeded.directory, {recursive: true, force: true});
   }
 });
 
 test('375px shows no horizontal overflow and the new controls follow keyboard order', async ({page}) => {
   test.setTimeout(90000);
-  const port = 8899;
   const seeded = seedWorkspace();
-  const started = startServer(port, ['--workspace', seeded.workspace]);
+  const started = await startServer({workspace: seeded.workspace});
   const problems = watchProblems(page);
   const seen = watchRequests(page);
   try {
-    await waitReady(port);
+    const {base} = started;
     await page.setViewportSize({width: 375, height: 667});
-    await page.goto(`http://127.0.0.1:${port}/?case=sim-pending-settlement`);
+    await page.goto(`${base}/?case=sim-pending-settlement`);
     await expect(page.locator('#case-title')).toHaveText('sim-pending-settlement');
     await expect(page.locator('#case-uw-body')).toBeVisible();
     await expect(page.locator('#cand-uw-body')).toBeVisible();
@@ -513,8 +457,7 @@ test('375px shows no horizontal overflow and the new controls follow keyboard or
     expect(seen.posts).toEqual([]);
     expect(problems).toEqual([]);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
     fs.rmSync(seeded.directory, {recursive: true, force: true});
   }
 });
