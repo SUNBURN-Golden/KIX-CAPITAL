@@ -61,13 +61,15 @@ def _write(args):
         'funds_executed': False,
     }
     try:
-        if args.out.resolve().is_relative_to(args.workspace.resolve()):
+        out = args.out.resolve()
+        if out.is_relative_to(args.workspace.resolve()):
             raise OSError('choose an output directory outside the read-only workspace')
-        args.out.mkdir(parents=True, exist_ok=True)
-        target = args.out / evidence.PACK_FILE
+        # Using the original path here could create directories before a ".." component.
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / evidence.PACK_FILE
         # Replace the directory entry atomically. Opening an existing target
         # for writing could truncate a linked workspace or a previous pack.
-        with tempfile.TemporaryDirectory(dir=args.out) as tmp:
+        with tempfile.TemporaryDirectory(dir=out) as tmp:
             staged = Path(tmp) / evidence.PACK_FILE
             staged.write_bytes(evidence.dump(pack))
             staged.replace(target)

@@ -168,6 +168,24 @@ class PackCliTests(unittest.TestCase):
         self.assertEqual(evidence.verify_path(linked_pack)['reason'], 'PACK_UNREADABLE')
         self.assertEqual(snapshot(self.dir), before)
 
+    def test_output_traversal_does_not_create_workspace_directories(self):
+        seed_workspace(self.dir)
+        copied = self.dir.parent / 'copy'
+        copied.mkdir()
+        source = (self.dir / 'workspace.json').read_bytes()
+        (copied / 'workspace.json').write_bytes(source)
+        for name in ('new', 'workspace.json.lock'):
+            with self.subTest(name=name):
+                out = copied / name / '..' / '..' / 'out' / name
+                code, report = self._pack(workspace=copied, out=out)
+                self.assertEqual(code, 0, report)
+                self.assertEqual(list(copied.iterdir()), [copied / 'workspace.json'])
+                self.assertEqual((copied / 'workspace.json').read_bytes(), source)
+                self.assertEqual(Path(report['pack']), self.out.resolve() / name / PACK_FILE)
+                self.assertTrue(report['verified'])
+        with evidence.store.FileWorkspace.open(copied) as writer:
+            self.assertIsNotNone(writer.load())
+
     def test_seeded_workspace_packs_complete_and_verifies(self):
         seed_workspace(self.dir)
         code, report = self._pack()

@@ -16,7 +16,8 @@ from unittest import mock
 
 from capital import export, overlay, recon, verify
 from capital.server import make_server
-from capital.store import FileWorkspace
+from capital.service import CapitalService
+from capital.store import FileWorkspace, InMemoryStorage, section_checksum
 from tests import facade_schema
 from tests.test_overlay import GOLDEN_DIR, seed, tick
 
@@ -181,6 +182,27 @@ class VerifierTests(unittest.TestCase):
 
 
 class ReconciliationTests(unittest.TestCase):
+    def test_empty_journals_still_require_a_valid_persisted_cache(self):
+        service = CapitalService()
+        service._persist()
+        clean = service.reconciliation()
+        self.assertEqual(clean['status'], 'MATCHED')
+        self.assertEqual([row['id'] for row in clean['checks']], list(recon.CHECK_IDS))
+        self.assertNotIn('overlay_state_digest', clean['scope'])
+
+        document = service.storage.load()
+        section = document['overlay']
+        section['overlay_state']['state']['sim_day'] = False
+        section['section_sha256'] = section_checksum(section)
+        restored = CapitalService(InMemoryStorage.from_envelope(document))
+        self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+        report = restored.reconciliation()
+        self.assertEqual(report['status'], 'RECON_MISMATCH')
+        self.assertEqual(report['checks'][:-1], clean['checks'])
+        self.assertEqual(report['checks'][-1], {
+            'id': recon.OVERLAY_CHECK_ID, 'status': 'RECON_MISMATCH', 'detail': 'overlay_digest_differs'})
+        self.assertEqual(report['scope']['overlay_state_digest'], overlay.state_digest(overlay.fold([])))
+
     def test_check_is_conditional_on_a_non_empty_overlay(self):
         service = seed.build_service()
         empty = service.reconciliation()
@@ -219,12 +241,14 @@ class ReconciliationTests(unittest.TestCase):
     def test_fold_check_compares_the_actual_persisted_state_and_journal(self):
         service = ticked_service()
         entries = service.overlay_entries
-        for field in ('state', 'journal'):
+        for field in ('state', 'journal', 'extra_cache_field'):
             section = overlay.build_section(entries)
             if field == 'state':
                 section['overlay_state']['state']['sim_day'] += 1
-            else:
+            elif field == 'journal':
                 section['journal'] = []
+            else:
+                section['overlay_state']['extra'] = True
             matched, _, detail = recon.overlay_fold_check(entries, section, len(service.machine.export_journal()))
             self.assertEqual((matched, detail), (False, 'overlay_digest_differs'))
 

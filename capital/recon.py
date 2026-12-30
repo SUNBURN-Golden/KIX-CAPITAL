@@ -171,13 +171,14 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
         _check('projection_totals_vs_case_views', projection_ok, 'projection_or_receipt_amount'),
         _check('fixtures_digest', fixtures_ok, 'fixture_face'),
     ]
-    overlay_digest = None
     observation_check = None
-    # Failed restore can leave RAM empty while the saved journal is nonempty.
-    if overlay_entries or (type(overlay_persisted) is dict and overlay_persisted.get('journal')):
-        overlay_entries = overlay_entries or []
+    # Even an empty saved journal has a cache. Failed restore can also leave RAM empty.
+    overlay_entries = overlay_entries or []
+    overlay_ok, overlay_digest, overlay_detail = True, None, None
+    if overlay_entries or overlay_persisted is not None:
         overlay_ok, overlay_digest, overlay_detail = overlay_fold_check(
             overlay_entries, overlay_persisted, len(journal))
+    if overlay_entries:
         if overlay_ok:
             try:
                 validate_repayment_links(overlay_entries, journal)
@@ -201,10 +202,13 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
                 observation_check = capture_check(overlay_entries, journal, settlement_source)
             except ValueError:
                 overlay_ok, overlay_detail = False, 'observation_link'
+    # Keep the check and its scope together, omitting both for a valid empty overlay.
+    show_overlay = bool(overlay_entries) or not overlay_ok
+    if show_overlay:
         checks.append(_check(OVERLAY_CHECK_ID, overlay_ok, overlay_detail))
     if coa_port is not None:
         checks.extend(_coa_checks(coa_port, journal, fixture_rows, projection_port, restore_error,
-                                  overlay_entries or [], allowance_context, state_digest))
+                                  overlay_entries, allowance_context, state_digest))
     unknown = _unknowns(receipts, journal, probe_operation_id)
     status = 'MATCHED' if all(row['status'] == 'MATCHED' for row in checks) else 'RECON_MISMATCH'
     if observation_check is not None:
@@ -214,7 +218,7 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
         cut=state_digest, fixtures_digest=fixtures_digest, operation_capacity=operation_capacity,
         checks=checks, unknown=unknown, workspace_status=workspace_status, gaps=gaps,
     )
-    if overlay_entries:
+    if show_overlay:
         report['scope']['overlay_state_digest'] = overlay_digest
     if coa_port is not None:
         report['coa_candidate'] = _coa_labels()
@@ -319,9 +323,9 @@ def overlay_fold_check(entries, persisted, journal_length):
     except overlay_ledger.OverlayError:
         return False, None, 'overlay_fold'
     folded = overlay_ledger.state_digest(state)
-    cached = persisted.get('overlay_state') if type(persisted) is dict else None
-    if (type(cached) is not dict or cached.get('digest') != folded
-            or canonical_bytes(cached.get('state')) != canonical_bytes(state)
+    expected_cache = {'digest': folded, 'state': state}
+    if (type(persisted) is not dict
+            or canonical_bytes(persisted.get('overlay_state')) != canonical_bytes(expected_cache)
             or canonical_bytes(persisted.get('journal')) != canonical_bytes(entries)):
         return False, folded, 'overlay_digest_differs'
     return True, folded, None
