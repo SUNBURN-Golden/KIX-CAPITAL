@@ -52,6 +52,9 @@ _OVERLAY_TERMS = ('interest_rate', 'term', 'default_loss_treatment')
 _OVERLAY_ID = re.compile(r'[a-zA-Z0-9-]{1,80}\Z')
 _ADVANCE_REF = re.compile(r'sim-[a-zA-Z0-9-]{1,60}\Z')
 MAX_OPERATIONS = 500  # bounded local demo, not a financial limit
+# CAPITAL_OVERLAY_STATE §3.4. If the notes are unavailable, existing receipts
+# remain readable within these ceilings. Writes still require loaded bounds.
+_RESTORE_BYTE_LIMITS = {'ENVELOPE_MAX_BYTES': 4 * 1024 * 1024, 'OVERLAY_ENTRY_MAX_BYTES': 4096}
 _LOAD_POLICY = object()
 OPS = {
     'offer': {'fixture_id', 'amount'}, 'approve': set(),
@@ -267,6 +270,12 @@ class CapitalService:
             labeled = self._label_restored_receipts(receipts)
             mapping_copy = copy.deepcopy(mapping)
             entries = self._restore_overlay(document, len(journal))
+            if self._retains_operator_reason(receipts, entries):
+                # Use the original document, including its writer, timestamp and folded cache.
+                bounds = self.overlay_bounds if self.overlay_bounds is not None else _RESTORE_BYTE_LIMITS
+                reason_entries = (entry for entry in entries if 'operator_reason' in entry['payload'])
+                if not self._envelope_fits(document, bounds) or not self._entries_fit(reason_entries, bounds):
+                    raise WorkspaceError('WORKSPACE_UNREADABLE')
             self._validate_restored_repayments(entries, journal, receipts)
             try:
                 recovery.validate_links(entries, journal)
@@ -1448,10 +1457,18 @@ class CapitalService:
         return (any('operator_reason' in stored['receipt'] for stored in receipts.values())
                 or any('operator_reason' in entry['payload'] for entry in entries))
 
+    @staticmethod
+    def _envelope_fits(document, bounds):
+        return len(canonical_bytes(document)) <= bounds['ENVELOPE_MAX_BYTES']
+
+    @staticmethod
+    def _entries_fit(entries, bounds):
+        return all(overlay.entry_size(entry) <= bounds['OVERLAY_ENTRY_MAX_BYTES'] for entry in entries)
+
     def _check_envelope_capacity(self, payload, entries):
         # Use the same serialization as FileWorkspace.save, including the folded cache.
         document = envelope(self.storage.writer_instance, payload, overlay.build_section(entries))
-        if len(canonical_bytes(document)) > self.overlay_bounds['ENVELOPE_MAX_BYTES']:
+        if not self._envelope_fits(document, self.overlay_bounds):
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'ENVELOPE_MAX_BYTES'})
 
     def _note_receipt(self, op, receipt):
@@ -1618,7 +1635,7 @@ class CapitalService:
         merged = entries + new
         if len(merged) > bounds['OVERLAY_MAX_ENTRIES']:
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'OVERLAY_MAX_ENTRIES'})
-        if any(overlay.entry_size(entry) > bounds['OVERLAY_ENTRY_MAX_BYTES'] for entry in new):
+        if not self._entries_fit(new, bounds):
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'OVERLAY_ENTRY_MAX_BYTES'})
         if sum(1 for entry in merged if entry['kind'] in (overlay.KIND_TERMS, *overlay.MARGIN_KINDS, 'default_anchor', 'acceleration_event')) > bounds['DECISION_RECORDS_MAX']:
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'DECISION_RECORDS_MAX'})

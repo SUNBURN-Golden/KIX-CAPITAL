@@ -9138,6 +9138,25 @@ generators updated the package hash, test counts and facade contract digest.
 Both runs reproduced the same 8,097-byte closeout digest. The vendor tree
 and goldens match `origin/main` at `288e2c2`.
 
+### command-reason-trail review round 7 (2026-12-30 KST)
+
+On the SIMULATED clock fixture, both `4242df6` and the working tree accepted
+4,194,304 canonical bytes. After extending one `operator_reason` by a single
+ASCII character and recomputing the section checksum, the file occupied
+2,289,665 bytes in UTF-8 and 4,194,305 bytes in canonical JSON. The original
+CLI audit reported `MATCHED` and the pack reported `COMPLETE`. With the fix,
+both commands exited 1. The audit reported `WORKSPACE_UNREADABLE` at
+`service_restore` and the pack reported `INCOMPLETE`. Both left the input intact.
+The same checks cover 4,096 versus 4,097 bytes for a recovery entry and
+1,024 versus 1,025 bytes for both forms of repayment.
+
+The observation and slice capacity notes now distinguish domain codes from
+optional operator context. The slice clarification sits beside `value` because
+`slices.load_policy` hashes that object into the recorded policy. This keeps
+existing slice receipts and goldens byte-identical. Compared with `4242df6`,
+only the two note hashes, decisions section hash and content digest changed
+in the clean pack vector.
+
 ## SQL projection cross-check — conflict-fix round 1 (2026-11-10)
 
 Resolved the sole modify/delete conflict in `DECISION_REQUIRED.md` by retaining

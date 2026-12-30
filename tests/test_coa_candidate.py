@@ -381,7 +381,7 @@ class V1UnchangedTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((ROOT / clarification).read_bytes()).hexdigest(),
                                  'a87f5f3cde492ac31c4d90a3c785a827c067e9c066dbed15027f3b53e3672103')
                 changed.remove(clarification)
-            # command-reason-trail: the two adopted notes below carry the scoped,
+            # command-reason-trail: the adopted notes below carry the scoped,
             # dated operator_reason amendment authorized for this node. Only these
             # exact reviewed bytes may differ from main; any other note change,
             # deletion or rename still fails the guard.
@@ -390,6 +390,10 @@ class V1UnchangedTests(unittest.TestCase):
                     '3e23cbf1a09d6c09a504e7e722561e4d94b5086690cce759ea357253ba385049',
                 'docs/decisions/CAPITAL_REPAYMENT_POSTING.md':
                     'b2581059084cd8ecf1b04b9af211ddbe7caa01b48456c761b5e1b30894ed17df',
+                'docs/decisions/CAPITAL_OBSERVATION_RECORD.md':
+                    'c653ee33c1c87f8b8ccddc987f2d5edc227ba269bdfd52178b39a489a57adfcb',
+                'docs/decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md':
+                    'ed93e8268a6fdaaad7faff16d5001c2117991920eb9f7549b006eef1244cf113',
             }
             for note, pinned_sha in reason_notes.items():
                 if note in changed:
