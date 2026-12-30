@@ -267,7 +267,7 @@ class CapitalService:
             labeled = self._label_restored_receipts(receipts)
             mapping_copy = copy.deepcopy(mapping)
             entries = self._restore_overlay(document, len(journal))
-            self._require_repayment_links(entries, journal, receipts)
+            self._validate_restored_repayments(entries, journal, receipts)
             try:
                 recovery.validate_links(entries, journal)
                 slices.validate_links(entries, journal, self.fixtures)
@@ -290,11 +290,18 @@ class CapitalService:
         except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
 
-    def _require_repayment_links(self, entries, journal, receipts):
-        """A recorded principal portion must be the F04 repay it names. Replay reads it; it never calls the producer."""
-        for position, entry in enumerate(entries):
+    def _repayment_entry_fits(self, entry):
+        """Posting and restore share the canonical byte limit, including escaped context."""
+        return (self.repayment_bounds is not None
+                and overlay.entry_size(entry) <= self.repayment_bounds['entry_canonical_bytes_max'])
+
+    def _validate_restored_repayments(self, entries, journal, receipts):
+        """Check every posting's size and match any principal portion to its recorded F04 repay."""
+        for entry in entries:
             if entry['kind'] != overlay.KIND_REPAYMENT:
                 continue
+            if not self._repayment_entry_fits(entry):
+                raise WorkspaceError('WORKSPACE_UNREADABLE')
             payload = entry['payload']
             key = payload['f04_operation_id']
             if key is None:
@@ -1375,10 +1382,11 @@ class CapitalService:
                             'policy_digest': self.recovery_policy['policy_digest']}}
             bound = self.case_fixtures.get(case) if op == 'bind_settlement' else None
             apply_args = {'idempotency_key': operation_id, 'args': args, 'bound_settlement_id': bound}
-            check_envelope = self.overlay_bounds is not None and (
-                operator_reason is not None or self._retains_operator_reason(self.receipts, self.overlay_entries))
+            check_envelope = operator_reason is not None or self._retains_operator_reason(
+                self.receipts, self.overlay_entries)
             try:
                 if check_envelope or default_entry is not None:
+                    self._require_overlay_bounds()
                     scratch = self.producer.restored(before_journal)
                     try:
                         projected = {**receipt, **self._f04_outcome(scratch, op, case, apply_args, recovery_context)}
@@ -1531,6 +1539,11 @@ class CapitalService:
     def _overlay_not_bound(self, reason=TERMS_NOT_BOUND):
         return ApiError('NOT_BOUND', 400, {'reason': reason})
 
+    def _require_overlay_bounds(self):
+        if self.overlay_bounds is None:
+            raise self._overlay_not_bound('overlay capacity not bound')
+        return self.overlay_bounds
+
     def _overlay_subjects(self, entries, *, advance_id=None):
         """One subject per drawn advance. Tier comes from the accepted draw receipt's gate."""
         draws = {}
@@ -1599,7 +1612,7 @@ class CapitalService:
         }
 
     def _overlay_check_capacity(self, entries, new, to_day, payload):
-        bounds = self.overlay_bounds
+        bounds = self._require_overlay_bounds()
         if to_day > bounds['SIM_DAY_MAX']:
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'SIM_DAY_MAX'})
         merged = entries + new
@@ -2298,7 +2311,7 @@ class CapitalService:
             denominator=denominator, principal_before=subject['principal'],
             terms_version=status['terms_version'], split=split, f04=f04, evidence_ref=evidence, proposal_id=proposal,
             operator_reason=operator_reason)
-        if overlay.entry_size(entry) > bounds['entry_canonical_bytes_max']:
+        if not self._repayment_entry_fits(entry):
             raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'REPAYMENT_ENTRY_MAX_BYTES'})
         candidate = self.overlay_entries + [entry]
         try:

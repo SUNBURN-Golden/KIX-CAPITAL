@@ -326,6 +326,45 @@ class OperatorReasonTests(unittest.TestCase):
                     if producer is not None:
                         producer.close()
 
+    def test_missing_overlay_bounds_refuse_new_and_retained_reasons_before_apply(self):
+        from capital import overlay
+        from capital.resources import note_path
+
+        for missing in (overlay.STATE_NOTE, overlay.EXPORT_NOTE):
+            for source in ('new', 'receipt', 'overlay'):
+                with self.subTest(missing=missing, source=source):
+                    seed = CapitalService()
+                    context = {'operator_reason': 'SIMULATED context'}
+                    if source == 'receipt':
+                        seed.execute(self.command(seed, **context))
+                    elif source == 'overlay':
+                        seed.overlay_command(dict(instance_id=seed.instance_id, operation_id='clock-1',
+                            op='advance_day', from_sim_day=0, to_sim_day=1, reason='SIMULATED tick', **context))
+
+                    def without_note(name):
+                        return note_path('missing.md' if name == missing else name)
+
+                    with patch('capital.service.note_path', side_effect=without_note):
+                        service = CapitalService(seed.storage)
+                    self.assertIsNone(service.overlay_bounds)
+                    self.assertEqual(service.workspace_status, 'ACTIVE')
+                    if source == 'receipt':
+                        self.assertTrue(service.execute(self.command(service, **context))['transport_duplicate'])
+                    request = {**self.command(service), 'operation_id': 'next-offer', 'advance_id': 'sim-next'}
+                    if source == 'new':
+                        request.update(context)
+                    before = service.storage.load(), service._frozen()
+                    with patch.object(service.producer, 'restored') as restored, \
+                            patch.object(service.producer, 'apply', wraps=service.producer.apply) as apply:
+                        with self.assertRaises(ApiError) as caught:
+                            service.execute(request)
+                        self.assertEqual((caught.exception.status, caught.exception.code), (400, 'NOT_BOUND'))
+                        restored.assert_not_called()
+                        apply.assert_not_called()
+                    self.assertEqual((service.storage.load(), service._frozen()), before)
+                    if source == 'new':
+                        self.assertEqual(service.execute(self.command(service))['outcome'], 'ACCEPTED')
+
     def test_reason_free_writes_respect_full_envelope_with_retained_reason(self):
         import tempfile
         from unittest import mock

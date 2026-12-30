@@ -981,6 +981,20 @@ class LiveServerTests(unittest.TestCase):
 
 
 class OperatorReasonRepaymentTests(unittest.TestCase):
+    def test_restore_requires_the_loaded_byte_bound_only_for_repayment_entries(self):
+        service = drawn(1)
+        with mock.patch.object(overlay, 'load_repayment_bounds', return_value=None):
+            self.assertEqual(CapitalService(service.storage).workspace_status, 'ACTIVE')
+        pay(service, 'reason-pay', 1, operator_reason='SIMULATED')
+        before = service.storage.load()
+        size = overlay.entry_size(service.overlay_entries[-1])
+        for limit, status in [(size, 'ACTIVE'), (size - 1, 'WORKSPACE_UNREADABLE')]:
+            bounds = dict(service.repayment_bounds, entry_canonical_bytes_max=limit)
+            self.assertEqual(CapitalService(service.storage, repayment_bounds=bounds).workspace_status, status)
+        with mock.patch.object(overlay, 'load_repayment_bounds', return_value=None):
+            self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+        self.assertEqual(service.storage.load(), before)
+
     def test_reason_validation_roundtrip_and_entry_byte_boundary(self):
         from tests.test_capital import OperatorReasonTests
         service = drawn(1)

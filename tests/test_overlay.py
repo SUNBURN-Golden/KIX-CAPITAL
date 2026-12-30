@@ -1031,6 +1031,7 @@ class OperatorReasonOverlayTests(unittest.TestCase):
         with self.assertRaises(overlay.OverlayError): overlay.validate_entry(entry)
 
     def test_slice_and_recovery_reasons_use_the_same_command_boundary(self):
+        from unittest.mock import patch
         from scripts import seed_overlay_slices
         from tests import facade_schema
 
@@ -1064,6 +1065,11 @@ class OperatorReasonOverlayTests(unittest.TestCase):
                 reason = '\\' * limit
                 noted = {**request, 'operator_reason': reason}
                 facade_schema.validate(noted, contract['definitions']['overlay_command_request'], contract)
+                with patch.object(service, 'overlay_bounds', None), self.assertRaises(ApiError) as caught:
+                    service.overlay_command(noted)
+                self.assertEqual((caught.exception.status, caught.exception.code), (400, 'NOT_BOUND'))
+                self.assertEqual(service._frozen(), before)
+                self.assertEqual(service.storage.load(), saved)
                 receipt = service.overlay_command(noted)
                 facade_schema.validate(receipt, contract['definitions']['overlay_command_receipt'], contract)
                 self.assertEqual(receipt['operator_reason'], reason)

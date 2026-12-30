@@ -334,7 +334,7 @@ class AuditBytesTests(unittest.TestCase):
 
 def seed_reason_workspace(directory):
     from capital.service import CapitalService
-    from test_provider_capture_recon import command, payload
+    from tests.test_provider_capture_recon import command, payload
     from tests.test_capital import OperatorReasonTests
     from tests.test_repayment_posting import body
     from tests.test_overlay import draw_book
@@ -354,6 +354,36 @@ def seed_reason_workspace(directory):
 
 
 class OperatorReasonAuditTests(unittest.TestCase):
+    def test_resealed_repayment_reason_must_fit_the_canonical_entry_limit(self):
+        from capital.evidence import pack_document
+        from tests.test_repayment_posting import drawn, pay
+
+        for amount in (1, 100):  # interest only, then a payment with a linked F04 repay
+            with self.subTest(amount=amount), tempfile.TemporaryDirectory() as directory:
+                service = drawn(1)
+                pay(service, 'reason-pay', amount, evidence_ref='x' * 64, operator_reason='x')
+                document = service.storage.load()
+                section = document['overlay']
+                entry = section['journal'][-1]
+                self.assertEqual(entry['payload']['f04_operation_id'] is None, amount == 1)
+                limit = service.repayment_bounds['entry_canonical_bytes_max']
+                available = limit - len(canonical_bytes(entry)) + 1
+                reason = '\\' * (available // 2) + 'x' * (available % 2)
+                self.assertTrue(1 <= len(reason) < 200)
+                path = Path(directory) / FILE_NAME
+                for extra in ('', 'x'):
+                    entry['payload']['operator_reason'] = reason + extra
+                    self.assertEqual(len(canonical_bytes(entry)), limit + len(extra))
+                    section['section_sha256'] = section_checksum(section)
+                    raw = canonical_bytes(document)
+                    path.write_bytes(raw)
+                    report = audit_workspace(directory)
+                    self.assertEqual(report['failed_check'], 'service_restore' if extra else None, report)
+                    pack = pack_document(directory)
+                    self.assertEqual(pack['status'], 'INCOMPLETE' if extra else 'COMPLETE')
+                    self.assertEqual(pack['sections']['workspace_audit']['body']['document'], report)
+                    self.assertEqual(path.read_bytes(), raw)
+
     def test_resealed_external_fact_reason_must_fit_the_string_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             seed_reason_workspace(directory)
@@ -452,7 +482,7 @@ class CandidateAllowanceAuditTests(unittest.TestCase):
             storage = FileWorkspace.open(directory)
             try:
                 from capital.service import CapitalService
-                from test_overlay import draw_book, run
+                from tests.test_overlay import draw_book, run
                 service = CapitalService(storage)
                 draw_book(service, amount=66)
                 draw_book(service, advance='sim-b', amount=66, prefix='b')
