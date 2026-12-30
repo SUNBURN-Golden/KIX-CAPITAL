@@ -139,24 +139,19 @@ def _ledger_basis(service, binding, case, draw, draw_day):
 
 
 def _f04_phase(entries, position):
-    """Phase of one advance over the F04 journal entries below `position` (a journal length)."""
-    offered, outstanding, drawn, terminal = 0, 0, False, None
-    for ref, body in entries:
+    """Exposure phase after the F04 journal prefix of length `position`."""
+    phase = None
+    for ref, _ in entries:
         if ref['index'] >= position:
             break
-        if ref['kind'] == 'offer':
-            offered = body['amount']
-        elif ref['kind'] == 'draw':
-            drawn, outstanding = True, offered
-        elif ref['kind'] == 'repay':
-            outstanding -= body['amount']
-        elif ref['kind'] in ('default', 'close'):
-            terminal = ref['kind'].upper()
-    if not drawn:
-        return None
-    if terminal is not None:
-        return terminal
-    return 'DRAWN' if outstanding > 0 else 'CLOSED'
+        # Even a full repayment leaves F04 in DRAWN until an explicit close.
+        if ref['kind'] == 'draw':
+            phase = 'DRAWN'
+        elif ref['kind'] == 'close':
+            phase = 'CLOSED'
+        elif ref['kind'] == 'default':
+            phase = 'DEFAULTED'
+    return phase
 
 
 def _acceleration_phase_ok(ref, f04_entries):

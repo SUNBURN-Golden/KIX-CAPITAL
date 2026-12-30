@@ -1,4 +1,5 @@
 const {test, expect} = require('@playwright/test');
+const {routeOnce} = require('./helpers/route-once.cjs');
 const {getJson, startDesk, startServer, withDesk} = require('./helpers/capital-server.cjs');
 const http = require('node:http');
 
@@ -200,6 +201,10 @@ test('malformed counters clear metrics without hiding valid health or capacity',
     const log = page.locator('#desk-diag-eventlog');
     await expect(log).toContainText('event_log.written');
     await expect(refresh).toBeEnabled();
+    const snapshots = [];
+    page.on('response', response => {
+      if (new URL(response.url()).pathname === '/api/portfolio/snapshot') snapshots.push(response.status());
+    });
     for (const corrupt of [
       c => { c.commands.offer = null; },
       c => { delete c.commands.offer.REJECTED; },
@@ -212,11 +217,11 @@ test('malformed counters clear metrics without hiding valid health or capacity',
       c => { c.http_requests.other = null; },
     ]) {
       const before = metricsGets(seen).length;
-      await page.route('**/api/metrics', async route => {
+      await routeOnce(page, '**/api/metrics', async route => {
         const body = await (await route.fetch()).json();
         corrupt(body.counters);
         await route.fulfill({json: body});
-      }, {times: 1});
+      });
       await refresh.click();
       await expect(refresh).toBeEnabled();
       await expect(page.locator('#desk-diag-command-rows')).toContainText('카운터를 표시하지 않습니다');
@@ -225,6 +230,7 @@ test('malformed counters clear metrics without hiding valid health or capacity',
       await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.entries');
       await expect(page.locator('#desk-diag')).not.toContainText(/NaN|undefined/);
       expect(metricsGets(seen).length).toBe(before + 1);
+      expect(snapshots.splice(0)).toEqual([200]);
     }
     await refresh.click();
     await expect(log).toContainText('event_log.written');
@@ -243,11 +249,11 @@ test('malformed uptime and capacity fields leave valid metrics readable', async 
       ['state', body => { delete body.operation_count; }],
       ['overlay', body => { body.capacity.entries.max = null; }],
     ]) {
-      await page.route('**/api/' + routeName, async route => {
+      await routeOnce(page, '**/api/' + routeName, async route => {
         const body = await (await route.fetch()).json();
         corrupt(body);
         await route.fulfill({json: body});
-      }, {times: 1});
+      });
     }
     await page.locator('#desk-diag-refresh').click();
     await expect(page.locator('#desk-diag-health .unavailable')).toBeVisible();
@@ -401,10 +407,10 @@ test('a restart after successful metrics and before overlay discards the entire 
     const seen = watch(page);
     let release;
     const gate = new Promise(resolve => { release = resolve; });
-    await page.route('**/api/overlay', async route => {
+    await routeOnce(page, '**/api/overlay', async route => {
       await gate;
       await route.continue();
-    }, {times: 1});
+    });
     const metrics = page.waitForResponse('**/api/metrics');
     const overlay = page.waitForRequest('**/api/overlay');
     const rejection = page.waitForResponse('**/api/overlay');
@@ -451,7 +457,7 @@ test('session errors on optional reads clear diagnostics even when the other end
       ['overlay/slices', 403, 'LOCAL_TOKEN_REQUIRED'],
     ]) {
       await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
-      await page.route('**/api/' + path, route => route.fulfill({status, json: {error}}), {times: 1});
+      await routeOnce(page, '**/api/' + path, route => route.fulfill({status, json: {error}}));
       await refresh.click();
       await expect(refresh).toBeEnabled();
       await expectDiagnosticsCleared(page);

@@ -495,6 +495,59 @@ class ExposureBridgeTests(unittest.TestCase):
         ids = {ref['entry_id'] for ref in self.checks(row)['closed_unpaid_default_interest_krw']['references']}
         self.assertTrue({'accelerate', 'day10:interest:sim-a', 'day20:interest:sim-a'} <= ids)
 
+    def test_acceleration_after_principal_payoff_is_valid_until_explicit_close(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day70', 0, 70)
+        self.assertEqual(run(service, 'repay', 'sim-a', 'principal',
+                             amount=90000, sequence=1)['outcome'], 'ACCEPTED')
+        case = service.machine.view('sim-a')
+        self.assertEqual((case['phase'], case['outstanding_exposure']), ('DRAWN', 0))
+        service.overlay_command(cmd(service, 'record_acceleration', 'accelerate',
+                                    event='BENEFICIARY_INSOLVENCY_NOTICE'))
+        self.assertEqual(run(service, 'close', 'sim-a', 'close')['outcome'], 'ACCEPTED')
+
+        raw = self.capture(service)
+        row = self.row()
+        self.assertEqual(row['phase'], 'CLOSED')
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': 1035,
+                                  'closed_unpaid_default_interest_krw': 246})
+        refs = self.checks(row)['closed_unpaid_interest_krw']['references']
+        self.assertIn('accelerate', {ref['entry_id'] for ref in refs})
+        self.assertEqual(self.path.read_bytes(), raw)
+
+        # Move the same event across the close boundary without changing principal.
+        acceleration = next(e for e in service.overlay_entries if e['overlay_id'] == 'accelerate')
+        acceleration['after_journal_index'] = len(service.machine.export_journal())
+        raw = self.capture(service)
+        row = self.row(status='INCOMPLETE')
+        self.assertEqual(row['reasons'], ['ACCRUAL_ARITHMETIC_DIFFERS'])
+        self.assert_amounts(row, {'f04_exposure_krw': 0, 'closed_unpaid_interest_krw': None,
+                                  'closed_unpaid_default_interest_krw': None})
+        self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_acceleration_at_default_must_precede_the_f04_default(self):
+        service = self.service()
+        draw_book(service)
+        tick(service, 'day10', 0, 10)
+        service.overlay_command(cmd(service, 'record_acceleration', 'accelerate',
+                                    event='BENEFICIARY_INSOLVENCY_NOTICE'))
+        self.assertEqual(run(service, 'default', 'sim-a', 'default')['outcome'], 'ACCEPTED')
+        tick(service, 'day20', 10, 20)
+        self.assert_amounts(self.row(service), {'recovery_interest_krw': 172,
+                                                'recovery_default_interest_krw': 246})
+
+        # Default leaves positive F04 exposure but ends the DRAWN phase.
+        acceleration = next(e for e in service.overlay_entries if e['overlay_id'] == 'accelerate')
+        acceleration['after_journal_index'] = len(service.machine.export_journal())
+        raw = self.capture(service)
+        row = self.row(status='INCOMPLETE')
+        self.assertEqual(row['reasons'], ['ACCRUAL_ARITHMETIC_DIFFERS'])
+        self.assert_amounts(row, {'f04_exposure_krw': 90000, 'recovery_principal_krw': 90000,
+                                  'recovery_interest_krw': None, 'recovery_default_interest_krw': None,
+                                  'recovery_claim_krw': None})
+        self.assertEqual(self.path.read_bytes(), raw)
+
     def test_acceleration_must_reference_a_drawn_f04_position(self):
         service = self.service()
         tick(service, 'before-draw', 0, 5)

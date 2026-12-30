@@ -939,8 +939,9 @@ principal and 172 KRW of posted interest, a 1,000 KRW simulated receipt pays
 172 KRW of interest and 828 KRW of principal. F04 stays at 90,000 KRW while
 recovery principal falls to 89,172 KRW. A writeoff can reduce recovery principal
 to zero while retaining a separate residual claim. Subsequent receipts reduce
-that claim as a single amount. The report also checks unpaid interest on CLOSED
-advances separately. The measures overlap, so portfolio coverage reports counts.
+that claim as a single amount. A fully repaid advance stays `DRAWN` until
+an explicit close. The report checks unpaid interest on `CLOSED` advances
+separately. The measures overlap, so portfolio coverage reports counts.
 
 Interest checks require a posting with the journal-derived principal for each
 applicable clock tick, up to the recovery cutoff. The accepted draw and adopted

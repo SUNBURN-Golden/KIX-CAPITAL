@@ -1,5 +1,35 @@
 # Validation scope
 
+## Exposure basis bridge PR fix round 5
+
+All balances below are SIMULATED. Before the fix, full principal repayment
+followed by manual acceleration and explicit close returned `INCOMPLETE`.
+The regression now verifies zero F04 exposure, 1,035 KRW of unpaid contractual
+interest and 246 KRW of unpaid default interest. Moving the event past close
+or default in resealed fixtures leaves the dependent amounts unverified.
+The tests compare the workspace bytes before and after each report.
+
+The acceptance trace for run `52760889249` showed a successful metrics
+response followed by a stalled portfolio snapshot. The browser tests keep
+interception active while chained requests complete. Each injected response
+still applies once. The malformed-counter test now also checks for exactly
+one successful snapshot per refresh. The timeouts and desk application code are
+unchanged.
+
+| Local check | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_exposure_bridge.py -v` | 33 passed |
+| `python3 -m unittest discover -s tests -v` | 2,270 passed in 697.328 seconds in one serial run |
+| `npm run test:browser` with `--workers=1` and the operator health, recovery posting and slice registry desk specs | 79 passed |
+| `python3 scripts/docs_surface.py --check` | 39 routes, 313 artifacts, 9 stages |
+| Vendored `test_mock_credit.py`, Python compilation and Node syntax checks | 8 passed, compilation and syntax checks passed |
+
+The full unit and browser runs used loopback isolation with shared memory
+unavailable. The browser run used a temporary configuration with the specs' own loopback
+servers and the pinned Playwright Chromium headless shell. An earlier local
+probe with system Chrome failed the console assertion on a favicon 404.
+The full browser suite remains with CI.
+
 ## Exposure basis bridge builder verification
 
 Branch `agent/capital-exposure-basis-bridge` started at the same commit as

@@ -1981,11 +1981,16 @@ default with no anchor is `NOT_BOUND` with `DEFAULT_ANCHOR_NOT_BOUND`. Interest
 checks compare each posting's draw day to the clock at draw and reconcile its
 span and principal to the applicable tick. A tick at F04 journal length `N`
 uses accepted F04 entries with indexes below `N`, less principal allocated by
-earlier `POST_DEFAULT` recovery entries in overlay order. For CLOSED advances
-the final F04 repayment ends the check. An empty posting sequence can verify
-zero interest when terms and the clock were bound before draw and no tick
-required a posting. For defaulted advances the recorded
-writeoff eligibility day caps accrual, and the final principal recovery or
+earlier `POST_DEFAULT` recovery entries in overlay order. Interest stops
+accruing when the final F04 repayment clears principal. The advance remains
+`DRAWN` at zero principal until an explicit close. A manual acceleration
+recorded during that interval preserves the interest already accrued. The
+bridge checks each manual acceleration against the F04 phase at its journal
+position.
+
+An empty posting sequence can verify zero interest when terms and the clock
+were bound before draw and no tick required a posting. For defaulted advances
+the recorded writeoff eligibility day caps accrual, and the final principal recovery or
 actual writeoff can end the required clock sequence. A tick that crosses the
 eligibility day must have a posting ending on that day. Missing terms yield
 `TERMS_BINDING_NOT_BOUND`.
