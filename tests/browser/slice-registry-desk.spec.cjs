@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {routeOnce} = require('./helpers/route-once.cjs');
 const {startServer} = require('./helpers/capital-server.cjs');
 let server, base, allCommandPosts;
 async function startRegistry(args = []) {
@@ -161,10 +162,10 @@ test('a stale token error from a superseded slice read cannot clear current diag
  await open(page);
  let release;
  const gate=new Promise(resolve=>release=resolve);
- await page.route('**/api/overlay/slices',async route=>{
+ await routeOnce(page, '**/api/overlay/slices',async route=>{
   await gate;
   await route.fulfill({status:403,json:{error:'LOCAL_TOKEN_REQUIRED'}});
- },{times:1});
+ });
  const pending=page.waitForRequest('**/api/overlay/slices');
  const obsolete=page.waitForResponse(response=>response.url().endsWith('/api/overlay/slices')&&response.status()===403);
  try{

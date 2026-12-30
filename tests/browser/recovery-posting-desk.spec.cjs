@@ -1,4 +1,5 @@
 const {test, expect} = require('@playwright/test');
+const {routeOnce} = require('./helpers/route-once.cjs');
 const {startServer, getJson} = require('./helpers/capital-server.cjs');
 const fs = require('fs');
 const path = require('path');
@@ -259,7 +260,7 @@ for (const [outcome, scenario, message] of [
     if (outcome === 'refused') await fillRecovery(page, view, '50000001', 'demo-alpha-arena');
     else await fillRecovery(page, view);
     if (outcome === 'unknown') await page.route('**/api/overlay/commands', route => route.abort());
-    await page.route('**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}), {times: 1});
+    await routeOnce(page, '**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}));
     const refresh = page.waitForResponse(response => response.url() === `${base}/api/state`);
     await page.locator('#desk-recovery-post').click();
     expect((await refresh).status()).toBe(503);
@@ -295,7 +296,7 @@ test('a confirmed recovery receipt lookup stays visible when the follow-up state
     await expect(page.locator('#recover')).toBeEnabled();
     const original = JSON.parse(await pending(page));
 
-    await page.route('**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}), {times: 1});
+    await routeOnce(page, '**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}));
     const lookup = page.waitForResponse(response => response.url() === `${base}/api/overlay?operation_id=${original.operation_id}`);
     const refresh = page.waitForResponse(response => response.url() === `${base}/api/state`);
     await page.locator('#recover').click();
@@ -639,11 +640,11 @@ test('invalid default evidence and identities keep the original request UNKNOWN'
       r => r.result.applied = 'draw',
     ];
     for (const mutate of mutations) {
-      await page.route('**/api/operations/**', async route => {
+      await routeOnce(page, '**/api/operations/**', async route => {
         const response = await route.fetch(), json = await response.json();
         mutate(json);
         await route.fulfill({response, json});
-      }, {times: 1});
+      });
       await page.locator('#recover').click();
       await expect(page.locator('#recover')).toBeEnabled();
       await expect(page.locator('#notice')).toContainText('UNKNOWN');
@@ -717,7 +718,7 @@ test('lookup requires the canonical approval set even without a day anchor', asy
     expect(await response.json()).toMatchObject({outcome: 'ACCEPTED', approvals: [a, b]});
     await page.reload();
     for (const approvals of [null, [b, a], [a, b, b], [a]]) {
-      await page.route('**/api/operations/**', async route => {
+      await routeOnce(page, '**/api/operations/**', async route => {
         const response = await route.fetch(), json = await response.json();
         if (approvals) json.approvals = approvals;
         else {
@@ -725,7 +726,7 @@ test('lookup requires the canonical approval set even without a day anchor', asy
           delete json.recovery_authority;
         }
         await route.fulfill({response, json});
-      }, {times: 1});
+      });
       await page.locator('#recover').click();
       await expect(page.locator('#recover')).toBeEnabled();
       await expect(page.locator('#notice')).toContainText('UNKNOWN');
