@@ -310,6 +310,16 @@ offline HTML renderer가 기존 보고서를 소비한다.
 Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계는 그대로다.
 검증 계약과 종료 코드는 [INTEGRATION.md](INTEGRATION.md#residual-obligations-report)에 있다.
 
+## agent-case-brief — 시뮬레이션 사례 요약
+
+`agent-case-brief` implements the adopted provisional disclosure policy in
+`CAPITAL_AGENT_CASE_DISCLOSURE.md`: one explicitly granted synthetic case and
+beneficiary, pinned claim/advance, three attributable facts, uniform unavailable
+result and case-scoped digest. `POST /api/agent/query_case` is a
+`CAPITAL_LOCAL_EXTENSION`, not a sixth covered upstream tool. No command
+permission, model integration or real authentication is created. Authentication
+and execution authority stay `NOT_BOUND`; production is `NOT_AUTHORIZED`.
+
 ## 회수 순서 리허설 (SIMULATED)
 
 - **CAP-04**. 호출자가 지정한 순서마다 현재 견적과 기존 회수 명령을 적용한다. 미지정 1차 재원, 타 수익자 거절, 홀더 보호, 과거 소비, 상각 후 잔여 청구를 검증한다.

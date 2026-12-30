@@ -11,12 +11,12 @@ import uuid
 from capital import __version__
 from capital.assets import declared as declared_assets, matches as asset_matches
 from capital import (
-    assets, coa, covenants, dossier, forecast, interest_trace, margin, overlay, portfolio_snapshot,
+    agent_brief, assets, coa, covenants, dossier, forecast, interest_trace, margin, overlay, portfolio_snapshot,
     recovery, refund_frontier, risk, risk_whatif, shared_caps,
 )
 from capital.agent_lane import AgentLane, AgentLaneError, ident as agent_ident
 from capital.auth import (
-    AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_WITHDRAW,
+    AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_QUERY_CASE, AGENT_WITHDRAW,
     DEFAULT_ROLE, OP_PERMISSIONS, OVERLAY_COMMAND, PROVENANCE as ROLE_PROVENANCE,
     ROLES, UNLABELED, Principal, require, LocalRoleAuthorizer,
 )
@@ -178,11 +178,14 @@ class CapitalService:
         self.shadow = shadow if shadow is not None else DecisionNoteShadow()
         self.decision_index = decisions if decisions is not None else DecisionIndex()
         self.agent_lane = AgentLane(self.terms)
+        self.agent_brief_policy = agent_brief.DisclosurePolicy()
+        self.agent_case_grants = agent_brief.GrantRegistry(self.instance_id, self.agent_brief_policy)
         self.observability = observability or Observability()
         self.receipts = {}
         self.case_fixtures = {}
         self.workspace_status = 'ACTIVE'
         self.overlay_entries = []
+        self.recovery_principals = {}
         self.overlay_bounds = overlay_bounds if overlay_bounds is not None else overlay.load_bounds(
             note_path(overlay.STATE_NOTE), note_path(overlay.EXPORT_NOTE))
         self.recovery_policy = recovery.load_policy(self.terms) if recovery_policy is _LOAD_POLICY else recovery_policy
@@ -231,6 +234,7 @@ class CapitalService:
             self.overlay_entries = []
             return
         restored, self.receipts, self.case_fixtures, self.overlay_entries = installed
+        self.recovery_principals = self._index_recovery_principals(overlay_section(document))
         previous = self.producer
         self.producer = restored
         if previous is not restored:
@@ -359,13 +363,31 @@ class CapitalService:
         return {'receipts': receipts, 'journal': producer.export_journal(),
                 'case_fixtures': case_fixtures, 'state_digest': producer.state_digest()}
 
+    @staticmethod
+    def _index_recovery_principals(section):
+        """Index only binding and principal fields from a freshly folded or verified section."""
+        if section is None:
+            return {}
+        state = section['overlay_state']['state']
+        return {
+            ref: {'advance_id': anchor['advance_id'], 'claim_id': anchor['claim_id'],
+                  'beneficiary_role': anchor['beneficiary_role'],
+                  'principal_krw': anchor['principal_krw'],
+                  'outstanding_krw': recovery.position(state, ref)['principal_krw']}
+            for ref, anchor in state.get('default_anchors', {}).items()
+        }
+
     def _persist(self, entries=None):
         entries = self.overlay_entries if entries is None else entries
         payload = self._workspace_payload(self.producer, self.receipts, self.case_fixtures)
         if entries:
-            self.storage.save(payload, overlay=overlay.build_section(entries))
+            section = overlay.build_section(entries)
+            principals = self._index_recovery_principals(section)
+            self.storage.save(payload, overlay=section)
+            self.recovery_principals = principals
         else:
             self.storage.save(payload)
+            self.recovery_principals = {}
 
     def snapshot(self, role=None):
         with self.lock:
@@ -1144,6 +1166,30 @@ class CapitalService:
                         'settlement_gate': preview['credit']['settlement_gate']}
             except CreditError as exc:
                 return {**result, 'outcome': 'WOULD_REJECT', 'reason': exc.code}
+
+    def issue_agent_case_grant(self, subject, claim_id, advance_id):
+        """Host-only explicit SIMULATED fixture setup; no HTTP management route."""
+        with self.lock:
+            return self.agent_case_grants.issue(subject, claim_id, advance_id)
+
+    def revoke_agent_case_grant(self, grant_id):
+        with self.lock:
+            self.agent_case_grants.revoke(grant_id)
+
+    def set_agent_logical_period(self, period):
+        with self.lock:
+            self.agent_case_grants.set_period(period)
+
+    def agent_query_case(self, body, role=DEFAULT_ROLE):
+        with self.lock:
+            try:
+                if role != 'agent':
+                    raise agent_brief.Unavailable()
+                require(self.authorizer, Principal(role), AGENT_QUERY_CASE)
+                grant = self.agent_case_grants.authorize(body, self.instance_id, self.agent_lane)
+                return agent_brief.build(self, grant)
+            except Exception:
+                return self.agent_brief_policy.denial()
 
     def agent_query(self, body, role=DEFAULT_ROLE):
         with self.lock:
