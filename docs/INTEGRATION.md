@@ -648,10 +648,15 @@ rotation, repair, network access or input mutation.
 
   Restore enforces the 4,096-byte limit on each overlay entry carrying
   `operator_reason` and the 1,024-byte limit on every repayment, including
-  interest-only entries. Both limits use canonical JSON. An oversized entry
-  or a repayment with no available repayment bound makes the workspace
-  `WORKSPACE_UNREADABLE`, even with a valid section checksum. Offline audit
-  fails at `service_restore` and the evidence pack is `INCOMPLETE`.
+  interest-only entries. Both limits use canonical JSON. For all six slice
+  commands, admission and restore also check the unescaped reason against the
+  independently loaded registry limit. Raising `max_string_bytes` in a stored
+  proposal cannot raise the limit for that proposal or later commands on the
+  slice, even after rebuilding the folded state and checksum. Restore marks
+  the workspace `WORKSPACE_UNREADABLE` if an entry exceeds its limit, a
+  repayment lacks a repayment bound, or a slice with `operator_reason` lacks
+  an independent string limit. Offline audit fails at `service_restore` and
+  the evidence pack is `INCOMPLETE`.
 
   Only `advance_day` writes `sim_day`. Its required fields are `{instance_id, operation_id, op: "advance_day", from_sim_day, to_sim_day, reason}` (the wire name of the decision's `advance_sim_day`); integers are plain non-negative ints of at most 6 digits and `reason` is a nonblank string of at most 120 Unicode code points encodable as UTF-8. An escaped lone surrogate returns `400 INVALID_ARGUMENTS` before directive validation or receipt lookup. Valid text is stored unchanged. Only the organizer has `overlay:command`. The route gate denies other roles before reading the body, with the denial codes described under Local authorization boundary v1. Checks run in this order: role, `workspace.status == ACTIVE` (else 503 with the status code), `instance_id` (`409 SESSION_CHANGED`), body shape and `operation_id`, idempotent replay (same body returns the stored receipt with `transport_duplicate: true`; a different body is `409 IDEMPOTENCY_CONFLICT`), terms gate (`400 NOT_BOUND` with `reason` `terms not bound`, or `terms version mismatch` when the recorded binding differs; nothing is written and nothing is accrued), `409 SIM_CLOCK_STALE` when `from_sim_day` is not the folded `sim_day`, `400 SIM_CLOCK_NOT_ADVANCING` (no rewind), `400 SIM_CLOCK_STEP` above the ADOPTED `max_step_days`, and `409 SIMULATION_CAPACITY` past `SIM_DAY_MAX`, the entry-count or entry-byte bounds, or `ENVELOPE_MAX_BYTES`. A volatile key (`created_at`, `saved_at`, `timestamp`, `timestamps`, or a nested `instance_id`) is `400 OVERLAY_VOLATILE_KEY` with nothing written. One atomic workspace save appends a `terms_binding` entry on first use, one `clock` entry, and one `interest_posting` entry per accruing advance. Interest is simple ACT/365 on the F04 `outstanding_exposure` (constant over the segment, because every command since the last tick happened at the folded `sim_day`) at the tier's `all_in_bps_annual` up to `draw_day + term_days` and at that plus `default_interest_add_bps_annual` after it, until the note's write-off day; rates are read from the note at runtime and stamped into each entry. Each posting is `floor(cumulative exact) - already posted` per bucket, so the sub-KRW remainder carries and the total always equals `floor(sum(outstanding * days) * bps / (10000 * 365))`. The draw day is the `sim_day` in force when the draw was journaled (`after_journal_index` of the draw). The F04 journal, `state_digest`, `operation_count` and receipts are never changed, and the FSM is never gated by the overlay. No agent can advance the clock; wall-clock, startup ticks and rewind do not exist. `actor` is `LOCAL_OPERATOR_SESSION_NOT_AUTHENTICATED`.
 

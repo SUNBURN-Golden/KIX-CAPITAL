@@ -9157,6 +9157,22 @@ existing slice receipts and goldens byte-identical. Compared with `4242df6`,
 only the two note hashes, decisions section hash and content digest changed
 in the clean pack vector.
 
+### command-reason-trail review round 8 (2026-12-30 KST)
+
+For each SIMULATED fixture, I raised the stored slice policy's
+`max_string_bytes` to 200 and rebuilt the folded state, digest and section
+checksum. I put the operator reason on `SLICE_PROPOSE` in one fixture and on
+the subsequent `SLICE_OPEN` in the other. The workspace audit and evidence
+pack CLIs read the same files before and after the fix.
+
+| Unescaped reason | Audit and pack at `980f2ed` | Audit and pack with the fix |
+| --- | --- | --- |
+| 64 ASCII bytes | `MATCHED`, `COMPLETE` | `MATCHED`, `COMPLETE` |
+| 65 ASCII bytes | `MATCHED`, `COMPLETE` | `WORKSPACE_UNREADABLE` at `service_restore`, `INCOMPLETE` |
+
+Both commands exited 1 for the oversized fixtures with the fix and 0 for
+the other cases. The workspace bytes stayed unchanged in every run.
+
 ## SQL projection cross-check — conflict-fix round 1 (2026-11-10)
 
 Resolved the sole modify/delete conflict in `DECISION_REQUIRED.md` by retaining

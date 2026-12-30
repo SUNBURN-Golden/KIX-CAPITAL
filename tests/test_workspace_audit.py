@@ -464,6 +464,43 @@ class OperatorReasonAuditTests(unittest.TestCase):
                 self.assertEqual(entry['payload']['f04_operation_id'] is None, amount == 1)
                 self._assert_resealed_entry_limit(service, service.repayment_bounds['entry_canonical_bytes_max'])
 
+    def test_resealed_slice_reason_cannot_raise_its_own_string_limit(self):
+        from unittest.mock import patch
+        from capital import facts, overlay
+        from capital.verify import verify_manifest
+        from scripts import seed_overlay_slices as seed
+
+        service = CapitalService()
+        seed.register(service, 'reason-slice', 100)
+        with tempfile.TemporaryDirectory() as directory, FileWorkspace.open(directory) as storage:
+            for kind in ('SLICE_PROPOSE', 'SLICE_OPEN'):
+                if kind == 'SLICE_OPEN':
+                    seed.open_slice(service, 'reason-slice')
+                document = service.storage.load()
+                entries = document['overlay']['journal']
+                self.assertEqual(entries[-1]['kind'], kind)
+                for entry in entries:
+                    if entry['kind'] in ('SLICE_PROPOSE', 'SLICE_OPEN'):
+                        entry['payload']['policy']['bounds']['max_string_bytes'] = 200
+                for size in (64, 65):
+                    with self.subTest(kind=kind, size=size):
+                        entries[-1]['payload']['operator_reason'] = 'x' * size
+                        # Rebuild both copies of the stamped policy, the fold digest and checksum.
+                        document['overlay'] = overlay.build_section(entries)
+                        self.assertLess(overlay.entry_size(entries[-1]), service.overlay_bounds['OVERLAY_ENTRY_MAX_BYTES'])
+                        self._assert_restore_and_audit(storage, canonical_bytes(document), oversized=size > 64)
+                        # Give the other readers matching live and persisted data, including
+                        # freshly computed manifest and facts hashes.
+                        with patch.object(service, 'overlay_entries', entries), patch.object(service, 'storage', storage):
+                            manifest = service.export_manifest()
+                            page = service.export_facts('instance_id=' + service.instance_id)
+                        report = manifest['sections']['reconciliation']['body']
+                        self.assertEqual(report['status'], 'MATCHED' if size == 64 else 'RECON_MISMATCH')
+                        self.assertEqual(verify_manifest(manifest)['reason'],
+                                         None if size == 64 else 'OVERLAY_FOLD_MISMATCH')
+                        verified = facts.verify_raw_pages([('page-0000.json', canonical_bytes(page))])
+                        self.assertEqual(verified['reason'], None if size == 64 else 'OVERLAY_LINK_MISMATCH')
+
     def test_resealed_external_fact_reason_must_fit_the_string_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             seed_reason_workspace(directory)

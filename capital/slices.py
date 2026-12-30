@@ -1,7 +1,7 @@
 """Provisional SIMULATED claim slices in the overlay; never title or funds.
 
-Pure replay uses stamped observations and policy. Current notes are read only by
-load_policy; settlement observations are bounded witnesses, not an FSM journal.
+Pure replay uses stamped observations and policy. Link validation also checks
+operator context against the independently adopted registry capacity.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from capital.terms import read_decision_block
 from capital.underwriting import BPS_SCALE
 
 NOTE = 'CAPITAL_CLAIM_SLICE_REGISTRY.md'
+_LOAD_BOUNDS = object()
 KINDS = ('SLICE_PROPOSE', 'SLICE_OPEN', 'SLICE_IMPAIR', 'SLICE_RECOURSE', 'SLICE_RESOLVE', 'SLICE_VOID')
 COMMANDS = dict(zip(('register_slice', 'open_slice', 'impair_slice', 'post_slice_recourse', 'resolve_slice', 'void_slice'), KINDS))
 ITEMS = ('registry_storage_location', 'uniqueness_and_open_slice_rule', 'shared_cap_accounting',
@@ -254,13 +255,21 @@ def registry_check(context, face_max):
             'capacity': capacity(state, policy)}
 
 
+def check_reason_capacity(reason, bounds):
+    limit = bounds.get('max_string_bytes') if type(bounds) is dict else None
+    if type(limit) is not int or limit < 1:
+        raise SliceError('NOT_BOUND', 400)
+    if len(reason.encode('utf-8')) > limit:
+        raise SliceError('SIMULATION_CAPACITY', detail={'scope': 'claim_slice_registry'})
+
+
 def check_capacity(state, kind, ident, policy, operator_reason=None):
     c = capacity(state, policy)
     b = policy['bounds']
     rows = list(registry(state).values())
     fail = c['entries'] >= b['max_registry_entries']
     if operator_reason is not None:
-        fail |= len(operator_reason.encode('utf-8')) > b['max_string_bytes']
+        check_reason_capacity(operator_reason, b)
     if kind == 'SLICE_PROPOSE':
         fail |= c['slices'] >= b['max_slices_total'] or c['non_terminal'] >= b['max_non_terminal_slices']
         fail |= sum(r['beneficiary_role'] == ident['beneficiary_role'] and r['status'] not in TERMINAL for r in rows) >= b['max_non_terminal_per_beneficiary']
@@ -488,7 +497,7 @@ def advance_witness(producer, journal):
             for a in sorted({e['advance_id'] for e in journal})}
 
 
-def validate_links(entries, journal, fixtures=None):
+def validate_links(entries, journal, fixtures=None, *, reason_bounds=_LOAD_BOUNDS):
     """Bind admission to the exact F04 prefix and bounded settlement observations.
 
     A changed settlement cut cannot be replayed from F04. Face and monotonic
@@ -509,6 +518,14 @@ def validate_links(entries, journal, fixtures=None):
         seen.add(e['overlay_id'])
         try:
             p, w = e['payload'], e['payload']['witness']
+            # A proposal stamps the policy reused by every later command. A
+            # consistent fold alone cannot authorize a larger operator note.
+            if 'operator_reason' in p:
+                overlay._validate_operator_reason(p)
+                if reason_bounds is _LOAD_BOUNDS:
+                    # Standalone readers have no service policy. Read the decision once.
+                    reason_bounds = overlay._adopted(read_decision_block(note_path(NOTE)), 'capacity_bounds')
+                check_reason_capacity(p['operator_reason'], reason_bounds)
             if plan_payload(overlay.fold(entries[:position]), e) != p:
                 raise ValueError('claim slice witness')
             prefix = journal[:e['after_journal_index']]

@@ -1030,6 +1030,51 @@ class OperatorReasonOverlayTests(unittest.TestCase):
         entry['payload']['operator_reason'] = 'context'
         with self.assertRaises(overlay.OverlayError): overlay.validate_entry(entry)
 
+    def test_followup_slice_reason_cannot_inherit_a_larger_witness_limit(self):
+        from capital.store import InMemoryStorage
+        from scripts import seed_overlay_slices as seed
+
+        service = CapitalService()
+        seed.register(service, 'reason-slice', 100)
+        document = service.storage.load()
+        entries = document['overlay']['journal']
+        entries[-1]['payload']['policy']['bounds']['max_string_bytes'] = 200
+        document['overlay'] = overlay.build_section(entries)
+        service = CapitalService(InMemoryStorage.from_envelope(document))
+        self.assertEqual(service.workspace_status, 'ACTIVE')
+        before = service._frozen()
+        saved = service.storage.load()
+        with self.assertRaises(ApiError) as caught:
+            seed.open_slice(service, 'reason-slice', operator_reason='x' * 65)
+        self.assertEqual((caught.exception.status, caught.exception.code, caught.exception.detail),
+                         (409, 'SIMULATION_CAPACITY', {'scope': 'claim_slice_registry'}))
+        self.assertEqual(service._frozen(), before)
+        self.assertEqual(service.storage.load(), saved)
+        receipt = seed.open_slice(service, 'reason-slice', operator_reason='x' * 64)
+        self.assertEqual(receipt['operator_reason'], 'x' * 64)
+
+        # A tighter independently supplied bound must also win over the stamp.
+        policy = copy.deepcopy(service.slice_policy)
+        policy['bounds']['max_string_bytes'] = 63
+        restored = CapitalService(service.storage, slice_policy=policy)
+        self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+        pending = CapitalService(InMemoryStorage.from_envelope(saved), slice_policy=policy)
+        with self.assertRaisesRegex(ApiError, 'SIMULATION_CAPACITY'):
+            seed.open_slice(pending, 'reason-slice', operator_reason='x' * 64)
+
+    def test_slice_restore_needs_independent_bounds_only_for_operator_context(self):
+        from scripts import seed_overlay_slices as seed
+
+        service = CapitalService()
+        seed.register(service, 'reason-slice', 100)
+        self.assertEqual(CapitalService(service.storage, slice_policy=None).workspace_status, 'ACTIVE')
+        seed.open_slice(service, 'reason-slice', operator_reason='SIMULATED open')
+        for policy in (None, {'bounds': None}, {'bounds': {}}, {'bounds': {'max_string_bytes': True}}):
+            with self.subTest(policy=policy):
+                restored = CapitalService(service.storage, slice_policy=policy)
+                self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+                self.assertEqual(restored.overlay_entries, [])
+
     def test_slice_and_recovery_reasons_use_the_same_command_boundary(self):
         from unittest.mock import patch
         from scripts import seed_overlay_slices

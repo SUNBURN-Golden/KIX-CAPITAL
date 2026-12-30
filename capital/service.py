@@ -279,7 +279,8 @@ class CapitalService:
             self._validate_restored_repayments(entries, journal, receipts)
             try:
                 recovery.validate_links(entries, journal)
-                slices.validate_links(entries, journal, self.fixtures)
+                slices.validate_links(entries, journal, self.fixtures,
+                                      reason_bounds=self.slice_policy.get('bounds') if self.slice_policy else None)
                 observation_record.validate_links(entries, journal, self.fixtures)
             except ValueError as exc:
                 raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
@@ -2056,12 +2057,15 @@ class CapitalService:
                 self._overlay_check_entry_ids(self.overlay_entries, additions)
                 state = overlay.fold(self.overlay_entries + additions)
             payload = {**ident, 'command': command, 'policy': context['policy'], 'witness': context['witness']}
+            # A follow-up's context contains the proposal's stamped policy.
+            reason_bounds = self.slice_policy.get('bounds')
             if operator_reason is not None:
+                slices.check_reason_capacity(operator_reason, reason_bounds)
                 payload['operator_reason'] = operator_reason
             entry = slices.entry(body['operation_id'], kind, state, index, payload)
             candidate = self.overlay_entries + additions + [entry]
             overlay.fold(candidate, index)
-            slices.validate_links(candidate, self.machine.export_journal(), self.fixtures)
+            slices.validate_links(candidate, self.machine.export_journal(), self.fixtures, reason_bounds=reason_bounds)
             self._overlay_check_capacity(self.overlay_entries, additions + [entry], state['sim_day'],
                                          self._workspace_payload(self.producer, self.receipts, self.case_fixtures))
             try:
