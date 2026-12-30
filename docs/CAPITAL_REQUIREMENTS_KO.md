@@ -22,6 +22,14 @@ DEV_ONLY `--dev-keyset`은 로컬 shared-HMAC 다중 kid·명시적 retirement �
 `KEY_RETIRED`는 제공된 keyset snapshot 기준이며 운영 폐기 정책이 아닙니다.
 CAP-15 stage7 인증 export, external key, authentication은 계속 NOT_BOUND입니다.
 
+`python3 -m capital.signature_inventory --keyset-file SNAPSHOT.json A.json B.json`은
+명시한 export 목록을 한 번 읽은 DEV_ONLY keyset snapshot으로 오프라인 점검합니다.
+파일별 선언 digest·kid와 기존 verifier 결과를 순서대로 보고하며 retirement는
+그 snapshot 기준만 뜻합니다. 1–100개, 파일당 8 MiB, 합계 64 MiB, JSON 깊이
+128의 자원 한도를 적용하고 symlink·비정규 파일·부분 처리의 전체 성공을 거절합니다.
+keyset은 정확히 mode 0600이어야 하며 합성 fixture는 임시 복사본만 chmod합니다.
+서명·원본 수정·재서명·자동 rotation·운영 폐기 정책은 없습니다. CAP-15 인증 및
+source cut은 계속 NOT_BOUND이며 `funds_executed: false`입니다.
 ## draw-order-rehearsal
 
 범위 권위는 이 노드의 사용자 작업 지시(2026-11-03, KIX Capital program node
@@ -296,7 +304,9 @@ F04 노출 중복 합산·케이스 간 현금 상계·shortfall 중복 합산�
 
 이 기능은 `SIMULATED` / `READ_ONLY_RESIDUAL_REGISTER` 로컬 보고 확장이다. 면제,
 환불/현금 해제, 추심, 슬라이스 상각, 법적 회수 가능성, 회계 인식 또는 실제 지급을
-결정하지 않는다. 새 저장 형식·workspace 변경·명세서 재분류·HTTP/UI 변경도 없다.
+결정하지 않는다. 새 저장 형식·workspace 변경·명세서 재분류는 없다.
+HTTP route, application navigation, desk, served-UI 변경은 없으며 별도 read-only
+offline HTML renderer가 기존 보고서를 소비한다.
 Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계는 그대로다.
 검증 계약과 종료 코드는 [INTEGRATION.md](INTEGRATION.md#residual-obligations-report)에 있다.
 
@@ -309,6 +319,69 @@ result and case-scoped digest. `POST /api/agent/query_case` is a
 `CAPITAL_LOCAL_EXTENSION`, not a sixth covered upstream tool. No command
 permission, model integration or real authentication is created. Authentication
 and execution authority stay `NOT_BOUND`; production is `NOT_AUTHORIZED`.
+
+## 회수 순서 리허설 (SIMULATED)
+
+- **CAP-04**. 호출자가 지정한 순서마다 현재 견적과 기존 회수 명령을 적용한다. 미지정 1차 재원, 타 수익자 거절, 홀더 보호, 과거 소비, 상각 후 잔여 청구를 검증한다.
+- **CAP-11**. 한 번 읽고 오프라인 감사를 통과한 스냅샷을 시나리오별 독립 메모리에서 재생한다. 원본 receipt와 저널, 잠금 파일을 보존하고 재원별 보존식을 검증한다. 내구 거래는 `NOT_BOUND` 상태다.
+- **CAP-19**. 명령일과 선지급별 합산 승인 버킷, 합성 라벨, 정확한 재원과 후보액 바인딩을 검증한다. 이력이 불완전하면 `UNSUPPORTED`다. `executionAuthorized`는 `false`다.
+- **CAP-20**. CLI는 결정적 JSON으로 요청 순서별 회수·잔여액과 앞 순서에서 뒤 순서를 뺀 차이를 제시한다. `tests/test_recovery_compare.py`가 독립 계산 fixture 두 건을 대조한다.
+### CAP-01 / CAP-08 한정 확장: 오프라인 인출 전 검토 목록
+
+`python3 -m capital.origination --workspace DIR`은 캡처한 로컬 작업공간을
+먼저 감사한 뒤, 아직 인출하지 않았고 종료되지 않은 F04 건을 ID 순서로
+나열합니다. 기존 제안 단계는 `OFFERED`이며 각 행은 기존 F04 인출 미리보기와
+U1–U6 자문 심사 기록을 분리해서 보존합니다. 슬라이스의 차입기준액 차감과
+집중도 노출도 기존 규칙을 사용하며 새 금리·수수료·한도를 정하지 않습니다.
+
+라벨은 `SIMULATED`, 모드는 `READ_ONLY_ORIGINATION_REVIEW`입니다.
+`COMPLETE`는 목록의 완전성만 뜻합니다. 개별 미리보기의 수락은 동시 자금조달
+가능성을 보장하지 않으며 심사는 자문입니다. F04 미리보기에는 별도 슬라이스
+인출 가드를 포함한 모든 실시간 명령 가드가 들어 있지 않습니다. 인가·과거
+정책 출처는 `NOT_BOUND`이고, 정책 근거 누락은 `INCOMPLETE`와 기존
+`NOT_BOUND` 기록으로 남습니다. 감사 실패 시 `cases: null`, 종료 코드 1로
+검토 결론을 억제합니다. 정상 완전 목록은 0, 인자 오류는 2입니다.
+작업공간 잠금·수정·예약·영수증 생성이나 실제 자금 이동은 없고, 인출 순서
+최적화·입장 집행·신규 제안·만기 연장·라이브 화면 변경은 범위 밖입니다.
+이는 CAP-01/CAP-08의 제한된 로컬 검토 보조이며 운영 준비 완료를 뜻하지 않습니다.
+
+## residual-obligation-review-page — 오프라인 운영자 검토
+
+`python3 -m capital.residual_review --workspace DIR`는 기존 감사 보고서를 직접
+소비하여 self-contained HTML을 stdout에 출력한다. 원본 workspace 밖에 저장하고
+로컬 파일로 연다. native table 5개와 details로 종결 의무·원본 저널·감사·대사
+근거를 조회한다. 알려진 소계, 미확인 행 수, NOT_BOUND 금액, 0, 원 미만 분수를
+구분하며 범주 총합과 현금 상계는 없다. SIMULATED / READ_ONLY_RESIDUAL_REGISTER,
+인증·실제 지급·법적 회수 가능성 NOT_BOUND, funds_executed/workspace_mutated false를
+항상 표시한다. Hashes identify integrity, not authentication. COMPLETE는 선언된
+기록 모집단만 뜻한다. INCOMPLETE/AUDIT_FAILED는 사유와 종료 코드 1을 유지한다.
+HTTP route, application navigation, desk, served-UI 변경이나 추심·면제·현금 해제
+기능, PDF 의존성, 실시간 금융 계산은 없다.
+## repayment-schedule-comparison
+
+한 번 캡처하고 감사한 workspace의 동일한 DRAWN 비종결 advance에 대해,
+명시적 상환 일정 두 개를 독립적인 폐기용 메모리 서비스에서 실행한다.
+`python3 -m capital.repayment_compare --workspace DIR --schedule FILE`은
+`KIX_CAPITAL_REPAYMENT_SCHEDULES_V1` 입력과 공통 horizon을 사용한다.
+각 일정은 0–32개의 정수 sim-day/금액을 가지며 같은 날짜의 입력 순서를
+보존한다. 캡처 이전/기간 밖 날짜, 미지원 사례, 불용 정책 바인딩, 중복
+JSON 키와 알 수 없는 필드를 명시적으로 거부한다.
+
+기존 `advance_day`와 `post_repayment`만 배분·이자·원금·미배분 현금을
+결정한다. 보고서는 `SIMULATED_REPAYMENT_COMPARISON`이며 `SIMULATED`,
+`applied: false`, `workspace_mutated: false`, `funds_executed: false`이다.
+원본 해시, 감사, 로컬 정책 출처, 단계별 결과, 정확한 유리수 잔여,
+close advisory와 선택 advance의 residual 대사를 포함한다. 거부된 단계는
+숨기지 않고 이후 작업은 `NOT_ATTEMPTED`로 남긴다. 양쪽이 horizon에
+도달하고 금액 근거와 residual 대사가 완전할 때만 `COMPARABLE` 및
+B-minus-A 차이를 출력한다. 금액 근거 부재는 null/`NOT_BOUND`이다.
+
+이는 최적화·자금 예측이 아닌 명시적 반사실 비교다. 실제 결제·인증·과거
+정책 출처는 `NOT_BOUND`이다. live posting, 새 금융 조건, 만기 연장,
+면제 결정, policy capsule, 외부 현금 가정, 자동 close/default/recovery/
+write-off, HTTP/UI를 제외한다. claim slice는 선택 residual 범위 밖이며
+독립 residual 범주를 합산하지 않는다. 기존 portfolio-history-comparison의
+what-if 제외 범위는 그대로 유지한다. 원본 바이트·권한을 변경하지 않는다.
 ### interest-trace-desk
 
 `/#desk`의 `#desk-interest-trace` 읽기 전용 패널(`capital/static/index.html`,

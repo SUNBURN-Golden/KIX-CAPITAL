@@ -28,11 +28,13 @@
     ],
     "command": [
       "INVALID_COMMAND",
+      "INVALID_REASON",
       "SESSION_CHANGED",
       "ASSET_MISMATCH",
       "INVALID_OPERATION_ID",
       "IDEMPOTENCY_CONFLICT",
       "SIMULATION_CAPACITY",
+      "NOT_BOUND",
       "UNSUPPORTED_OPERATION",
       "SYNTHETIC_ID_REQUIRED",
       "INVALID_ARGUMENTS",
@@ -183,6 +185,10 @@
     },
     {
       "code": "INVALID_COMMAND",
+      "status": 400
+    },
+    {
+      "code": "INVALID_REASON",
       "status": 400
     },
     {
@@ -1517,11 +1523,13 @@
         "BODY_TOO_LARGE",
         "INVALID_JSON",
         "INVALID_COMMAND",
+        "INVALID_REASON",
         "SESSION_CHANGED",
         "ASSET_MISMATCH",
         "INVALID_OPERATION_ID",
         "IDEMPOTENCY_CONFLICT",
         "SIMULATION_CAPACITY",
+        "NOT_BOUND",
         "UNSUPPORTED_OPERATION",
         "SYNTHETIC_ID_REQUIRED",
         "INVALID_ARGUMENTS",
@@ -1589,6 +1597,10 @@
               },
               "asset": {
                 "$ref": "#/definitions/asset_spec"
+              },
+              "operator_reason": {
+                "type": "string",
+                "pattern": "[\\x20-\\x7E]{1,200}"
               }
             }
           },
@@ -1620,7 +1632,6 @@
                   "bind_settlement",
                   "draw",
                   "close",
-                  "default",
                   "reconcile"
                 ]
               },
@@ -1635,6 +1646,54 @@
               },
               "asset": {
                 "$ref": "#/definitions/asset_spec"
+              },
+              "operator_reason": {
+                "type": "string",
+                "pattern": "[\\x20-\\x7E]{1,200}"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "instance_id",
+              "operation_id",
+              "op",
+              "advance_id",
+              "args"
+            ],
+            "properties": {
+              "instance_id": {
+                "type": "string"
+              },
+              "operation_id": {
+                "type": "string"
+              },
+              "advance_id": {
+                "type": "string"
+              },
+              "op": {
+                "const": "default"
+              },
+              "args": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              },
+              "proposal_id": {
+                "type": "string"
+              },
+              "asset": {
+                "$ref": "#/definitions/asset_spec"
+              },
+              "operator_reason": {
+                "type": "string",
+                "pattern": "[\\x20-\\x7E]{1,200}"
+              },
+              "approvals": {
+                "$ref": "#/definitions/recovery_approvals"
               }
             }
           },
@@ -1682,6 +1741,10 @@
               },
               "asset": {
                 "$ref": "#/definitions/asset_spec"
+              },
+              "operator_reason": {
+                "type": "string",
+                "pattern": "[\\x20-\\x7E]{1,200}"
               }
             }
           }
@@ -1891,6 +1954,7 @@
         "BODY_TOO_LARGE",
         "INVALID_JSON",
         "INVALID_COMMAND",
+        "INVALID_REASON",
         "SESSION_CHANGED",
         "UNSUPPORTED_OPERATION",
         "INVALID_OPERATION_ID",
@@ -5717,6 +5781,10 @@
         },
         "effects_executed": {
           "const": false
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -5781,6 +5849,10 @@
         },
         "effects_executed": {
           "const": false
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -11105,6 +11177,10 @@
             },
             "asset": {
               "$ref": "#/definitions/asset_spec"
+            },
+            "operator_reason": {
+              "type": "string",
+              "pattern": "[\\x20-\\x7E]{1,200}"
             }
           }
         },
@@ -11136,7 +11212,6 @@
                 "bind_settlement",
                 "draw",
                 "close",
-                "default",
                 "reconcile"
               ]
             },
@@ -11151,6 +11226,54 @@
             },
             "asset": {
               "$ref": "#/definitions/asset_spec"
+            },
+            "operator_reason": {
+              "type": "string",
+              "pattern": "[\\x20-\\x7E]{1,200}"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "instance_id",
+            "operation_id",
+            "op",
+            "advance_id",
+            "args"
+          ],
+          "properties": {
+            "instance_id": {
+              "type": "string"
+            },
+            "operation_id": {
+              "type": "string"
+            },
+            "advance_id": {
+              "type": "string"
+            },
+            "op": {
+              "const": "default"
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            },
+            "proposal_id": {
+              "type": "string"
+            },
+            "asset": {
+              "$ref": "#/definitions/asset_spec"
+            },
+            "operator_reason": {
+              "type": "string",
+              "pattern": "[\\x20-\\x7E]{1,200}"
+            },
+            "approvals": {
+              "$ref": "#/definitions/recovery_approvals"
             }
           }
         },
@@ -11198,6 +11321,10 @@
             },
             "asset": {
               "$ref": "#/definitions/asset_spec"
+            },
+            "operator_reason": {
+              "type": "string",
+              "pattern": "[\\x20-\\x7E]{1,200}"
             }
           }
         }
@@ -12412,6 +12539,104 @@
         }
       }
     },
+  "overlay_command_counts": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "advance_day",
+      "post_repayment",
+      "post_recovery",
+      "post_writeoff",
+      "record_acceleration",
+      "register_slice",
+      "open_slice",
+      "impair_slice",
+      "post_slice_recourse",
+      "resolve_slice",
+      "void_slice",
+      "record_external_fact",
+      "other"
+    ],
+    "properties": {
+      "advance_day": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_repayment": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_recovery": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_writeoff": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "record_acceleration": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "register_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "open_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "impair_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "post_slice_recourse": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "resolve_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "void_slice": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "record_external_fact": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "other": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      }
+    }
+  },
+  "overlay_outcome_counts": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "NEW_SUCCESS",
+      "REPLAY",
+      "CONFLICT",
+      "REFUSAL",
+      "CAPACITY",
+      "PERSISTENCE_FAILURE"
+    ],
+    "properties": {
+      "NEW_SUCCESS": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "REPLAY": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "CONFLICT": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "REFUSAL": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "CAPACITY": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "PERSISTENCE_FAILURE": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
     "metrics": {
       "type": "object",
       "additionalProperties": false,
@@ -12454,6 +12679,7 @@
           "additionalProperties": false,
           "required": [
             "commands",
+            "overlay_commands",
             "rejections",
             "operation_lookups",
             "http_requests",
@@ -12511,6 +12737,9 @@
                   "$ref": "#/definitions/command_outcome_counts"
                 }
               }
+            },
+            "overlay_commands": {
+              "$ref": "#/definitions/overlay_command_counts"
             },
             "rejections": {
               "type": "object",
@@ -15164,6 +15393,10 @@
               "type": "string"
             }
           }
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15353,6 +15586,10 @@
         },
         "proposal_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15427,6 +15664,10 @@
         },
         "proposal_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15544,6 +15785,10 @@
         },
         "f04_journal_written": {
           "type": "boolean"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15591,6 +15836,10 @@
           "items": {
             "$ref": "#/definitions/overlay_posting"
           }
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15681,6 +15930,10 @@
         },
         "overlay_state_digest": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15764,6 +16017,10 @@
         },
         "quote_ref": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15801,6 +16058,10 @@
         },
         "setoff_declined_reason": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15842,6 +16103,10 @@
             "BENEFICIARY_INSOLVENCY_NOTICE",
             "EVIDENCE_FRAUD_FINDING"
           ]
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15887,6 +16152,10 @@
         "entry": {
           "type": "object",
           "additionalProperties": true
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -15967,6 +16236,10 @@
         },
         "overlay_state_digest": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16110,6 +16383,10 @@
         },
         "slice_face_krw": {
           "type": "integer"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16148,6 +16425,10 @@
         },
         "slice_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16186,6 +16467,10 @@
         },
         "slice_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16232,6 +16517,10 @@
         },
         "source_ref": {
           "$ref": "#/definitions/recovery_source_ref"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16270,6 +16559,10 @@
         },
         "slice_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16308,6 +16601,10 @@
         },
         "slice_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16412,6 +16709,10 @@
         },
         "workspace_mutated": {
           "const": false
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -16552,6 +16853,10 @@
         },
         "overlay_state_digest": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -19354,6 +19659,10 @@
         },
         "recorded_by_role": {
           "const": "organizer"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -19496,6 +19805,10 @@
         },
         "payload": {
           "$ref": "#/definitions/observation_payload"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -19559,6 +19872,10 @@
         },
         "transport_duplicate": {
           "type": "boolean"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -19632,6 +19949,10 @@
         },
         "transport_duplicate": {
           "type": "boolean"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },
@@ -21011,6 +21332,10 @@
         },
         "proposal_id": {
           "type": "string"
+        },
+        "operator_reason": {
+          "type": "string",
+          "pattern": "[\\x20-\\x7E]{1,200}"
         }
       }
     },

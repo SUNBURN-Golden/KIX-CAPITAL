@@ -15,6 +15,32 @@ DEV_KEYSET_ALG = 'DEV_KEYSET_HMAC_SHA256'
 _KEYSET_MAX = 65536
 
 
+def open_nofollow(path):
+    """Open a local input without following links in any path component."""
+    if (not all(hasattr(os, name) for name in ('O_NOFOLLOW', 'O_NONBLOCK', 'O_DIRECTORY'))
+            or os.open not in os.supports_dir_fd):
+        raise NotImplementedError
+    path = os.fsdecode(path)
+    # Preserve components such as symlink/.. so each directory is checked.
+    parts = path.split('/')
+    # Traversal only needs search permission. O_DIRECTORY also rejects symlinks
+    # when O_PATH would otherwise open the link itself with O_NOFOLLOW.
+    directory_access = getattr(os, 'O_SEARCH', getattr(os, 'O_PATH', os.O_RDONLY))
+    directory_flags = directory_access | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.open('/' if path.startswith('/') else '.', directory_flags)
+    try:
+        for component in parts[:-1]:
+            if not component:
+                continue
+            child = os.open(component, directory_flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                       dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
 def validate_dev_keyset(value):
     invalid = ExportError('SIGNATURE_KEYSET_INVALID')
     if type(value) is not dict or set(value) != {'format', 'label', 'active_kid', 'keys'}:
@@ -43,8 +69,8 @@ def validate_dev_keyset(value):
 
 
 def load_dev_keyset(path, *, create=False):
-    path = Path(path)
     if create:
+        path = Path(path)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
@@ -70,7 +96,10 @@ def load_dev_keyset(path, *, create=False):
             finally:
                 os.close(fd)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0))
+        if create:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0))
+        else:
+            fd = open_nofollow(path)
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
@@ -83,7 +112,7 @@ def load_dev_keyset(path, *, create=False):
                 raw.extend(part)
         finally:
             os.close(fd)
-    except OSError:
+    except (OSError, ValueError, NotImplementedError):
         raise ExportError('SIGNATURE_KEYSET_UNREADABLE') from None
     if len(raw) > _KEYSET_MAX:
         raise ExportError('SIGNATURE_KEYSET_INVALID')

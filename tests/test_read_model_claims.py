@@ -451,7 +451,10 @@ class AcceptanceStageTests(unittest.TestCase):
             evidence = Path(tmp) / 'acceptance-evidence.json'
             code = acceptance.execute_plan(
                 plan, root=ROOT, evidence_path=evidence, required=('upstream-claims',))
-            return code, json.loads(evidence.read_text(encoding='utf-8'))
+            data = json.loads(evidence.read_text(encoding='utf-8'))
+        # Preserve command exit codes and output tails when the temporary evidence is gone.
+        self.assertEqual(code, 0, json.dumps(data['stages'], indent=2))
+        return data
 
     def test_stage_runs_the_rows_skipped_without_a_protocol_dir(self):
         from capital.agent_claims import load_table as load_agent
@@ -461,8 +464,7 @@ class AcceptanceStageTests(unittest.TestCase):
         self.assertEqual(commands[0][1:], ['scripts/upstream_claims_check.py', '--execute'])
         self.assertEqual(commands[1][1:], ['scripts/agent_claims_check.py', '--execute'])
         self.assertEqual(commands[2][1:], ['scripts/read_model_claims_check.py'])
-        code, data = self.run_stage(acceptance, plan)
-        self.assertEqual(code, 0)
+        data = self.run_stage(acceptance, plan)
         stage = data['stages'][0]
         self.assertEqual(stage['status'], 'passed')
         self.assertEqual(stage['label'], 'CLAIM_CONFORMANCE')
@@ -485,8 +487,7 @@ class AcceptanceStageTests(unittest.TestCase):
             acceptance, plan = self.stage(tmp)
             self.assertEqual(plan[0]['commands'][2][1:], ['scripts/read_model_claims_check.py',
                                                           '--protocol-dir', tmp])
-            code, data = self.run_stage(acceptance, plan)
-        self.assertEqual(code, 0)
+            data = self.run_stage(acceptance, plan)
         stage = data['stages'][0]
         self.assertEqual(stage['skipped'], [])
         total = len(load_upstream()['claims']) + len(load_agent()['claims']) + _other_claim_total() + len(table['claims'])
