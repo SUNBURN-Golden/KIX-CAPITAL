@@ -139,6 +139,8 @@ for(const fault of ['empty','not-bound','capacity','malformed','malformed-quote'
  await expect(page.locator('#slices-quote')).toBeHidden();
  const expected={empty:'EMPTY', 'not-bound':'NOT_BOUND',capacity:'CAPACITY',session:'STALE_SESSION',malformed:'INVALID_SLICE_RESPONSE','malformed-quote':'INVALID_SLICE_RESPONSE','invalid-json':'UNAVAILABLE','execution-flag':'INVALID_SLICE_RESPONSE','missing-quote-amount':'INVALID_SLICE_RESPONSE'};
  await expect(page.locator('#slices-status')).toContainText(expected[fault]);await expect(page.locator('#slices-quote-source')).toBeEmpty();
+ if(fault==='session')await expect(page.locator('#desk-diag-label')).toContainText('사용할 수 없습니다');
+ else await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
  if(!['empty','not-bound'].includes(fault))await expect(page.locator('#slices-rows tr')).toHaveCount(0);
 });
 test('failed state refresh invalidates quote before state GET settles, and explicit recovery works',async({page})=>{
@@ -154,6 +156,27 @@ test('overlay changes between bracket reads discard registry and quote',async({p
  await open(page);await inspect(page);let count=0;
  await page.route('**/api/overlay',async route=>{const response=await route.fetch(),body=await response.json();if(++count===2)body.overlay_state_digest='SIMULATED_DIFFERENT_CUT';await route.fulfill({json:body});});
  await page.locator('#slices-inspect').click();await expect(page.locator('#slices-status')).toContainText('STALE_SNAPSHOT');await expect(page.locator('#slices-quote')).toBeHidden();await expect(page.locator('#slices-rows tr')).toHaveCount(0);
+});
+test('a stale token error from a superseded slice read cannot clear current diagnostics',async({page})=>{
+ await open(page);
+ let release;
+ const gate=new Promise(resolve=>release=resolve);
+ await page.route('**/api/overlay/slices',async route=>{
+  await gate;
+  await route.fulfill({status:403,json:{error:'LOCAL_TOKEN_REQUIRED'}});
+ },{times:1});
+ const pending=page.waitForRequest('**/api/overlay/slices');
+ const obsolete=page.waitForResponse(response=>response.url().endsWith('/api/overlay/slices')&&response.status()===403);
+ try{
+  await page.locator('#slices-refresh').click();
+  await pending;
+  await page.locator('#slices-refresh').click();
+  await expect(page.locator('#slices-status')).toContainText('CURRENT_READ');
+ }finally{release();}
+ await (await obsolete).finished();
+ await inspect(page);
+ await expect(page.locator('#slices-status')).toContainText('CURRENT_READ');
+ await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
 });
 test('delayed superseded quote cannot replace newer input or a newer quote',async({page})=>{
  await open(page);let release;const gate=new Promise(resolve=>release=resolve);let first=true,entered=false;
@@ -196,10 +219,15 @@ test('real disposable empty registry is explicit',async({page,request})=>{
 });
 test('real restart rejects an old local token and refresh requires fresh explicit inspection',async({page,request})=>{
  const seen=watch(page);await open(page);await inspect(page);
+ await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
  const before=await (await request.get(base+'/api/state')).json();
  await startRegistry();
  const after=await (await request.get(base+'/api/state')).json();expect(after.instance_id).not.toBe(before.instance_id);
  await page.locator('#slices-refresh').click();await expect(page.locator('#slices-status')).toContainText('STALE_SESSION');
+ await expect(page.locator('#desk-diag-health')).toHaveText('healthunavailable');
+ await expect(page.locator('#desk-diag-command-rows')).toHaveText('metricsunavailable');
+ await expect(page.locator('#desk-diag-capacity-rows')).toHaveText('capacityunavailable');
+ await expect(page.locator('#desk-diag-eventlog')).toHaveText('event_logunavailable');
  await expect(page.locator('#slices-quote')).toBeHidden();await expect(page.locator('#slices-rows tr')).toHaveCount(0);
  await page.locator('#desk-refresh').click();await expect(page.locator('#slices-status')).toContainText('STALE_SESSION');
  await page.locator('#slices-reload-session').click();await expect(page.locator('#role')).toBeEnabled();await expect(page.locator('#slices-status')).toContainText('CURRENT_READ');

@@ -249,7 +249,7 @@ CAP-02와 CAP-03의 잠정 값은 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`�
 
 | 이름 | 이 프로세스에서 의미하는 것 | 증명하지 않는 것 |
 |---|---|---|
-| `counters.commands.{op}.ACCEPTED` / `REJECTED` | 반환된 receipt의 op와 outcome. op는 고정 명령 목록이거나 `other`. | 저널의 서로 다른 명령 수, 내구성, 정확성, 실자금. transport duplicate도 반환될 때마다 다시 센다. 저장 후 파일 쓰기가 503이면 명령 outcome으로 세지 않는다. |
+| `counters.commands.{op}.ACCEPTED` / `REJECTED` | 반환된 receipt의 op와 outcome. 미지원 명령은 receipt 없이 HTTP 400을 반환해도 `other.REJECTED`에 센다. | 저널의 서로 다른 명령 수, 내구성, 정확성, 실자금. transport duplicate도 반환될 때마다 다시 센다. 저장 후 파일 쓰기가 503이면 명령 outcome으로 세지 않는다. |
 | `counters.overlay_commands.{op}.{outcome}` | 오버레이 서비스가 받은 시도당 한 건. 신규 저장 `NEW_SUCCESS`, 기존 receipt 반환 `REPLAY`, idempotency 충돌 `CONFLICT`, 시뮬레이션 용량 초과 `CAPACITY`, 저장 예외 `PERSISTENCE_FAILURE`, 그 외 실패 `REFUSAL`. | 서비스에 도달하지 못한 JSON 파싱·권한 오류는 HTTP 카운터에서 확인한다. |
 | `counters.rejections.{code}` | receipt에 담긴 도메인 거절 코드와 HTTP `ApiError` 코드. 코드 모양이 아니면 `other`. | 거절이 옳다는 것, 감사 로그, 금융 증거. |
 | `counters.operation_lookups.KNOWN` / `UNKNOWN` | `GET /api/operations/…`가 영수증을 찾았는지. | 재시도 허가. UNKNOWN은 retry를 허가하지 않는다. |
@@ -616,7 +616,7 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 - **조건 오버레이 원장**: `GET /api/overlay`의 `interest_due_krw`, `default_interest_due_krw`, `close_ready`.
 - **사례 타임라인**: 내보내기 매니페스트의 F04 저널과 오버레이 저널을 `after_journal_index` 기준으로 합친다. 같은 위치에서는 오버레이가 F04 행 앞에 온다. F04 행에는 sim_day를 만들어 붙이지 않는다. 시계와 조건 연결 행은 `오버레이 · 전역`으로 표시한다.
 
-역할별 모습은 다음과 같다. organizer는 전부 본다. auditor는 타일, 원장, 타임라인, 현금 사다리와 코버넌트 사유를 읽고 명령 조작은 숨겨지며 사유가 한 줄 나온다. observer는 `projection:read` 사유가 담긴 금지 안내만 보고 데스크용 요청을 보내지 않는다.
+역할별 모습은 다음과 같다. organizer는 전부 본다. auditor는 타일, 원장, 타임라인, 현금 사다리와 코버넌트 사유를 읽고 명령 조작은 숨겨지며 사유가 한 줄 나온다. observer는 `projection:read` 금지 사유와 `health:read`로 허용된 `GET /api/health`의 건강 정보를 본다. observer 화면은 metrics·overlay·포트폴리오 snapshot을 요청하지 않는다.
 
 키보드만으로 쓰려면 Tab 순서가 `데스크 새로고침` → `사례` → `진행 일수` → `sim_day 진행` → 다음 작업 버튼 → 오버레이 원장 → 타임라인이다. 일수를 넣고 `sim_day 진행`에서 Enter 또는 Space를 누른다. 완료 후 초점은 `sim_day 진행`에 남는다. 375px 폭에서 가로 넘침이 없고, 표는 자체 영역 안에서만 가로로 스크롤된다.
 
@@ -1054,9 +1054,11 @@ F04 replay·overlay fold·링크·내장 fixture를 검증한 뒤에만 `COMPLET
   라벨 열은 서버 값 `DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY`다.
   현재 상태 절단면과 일치하는 오버레이 응답의 용량은 포트폴리오 snapshot이
   `INCOMPLETE`여도 표시한다. 오버레이 조회가 실패하면 용량을 `unavailable`로 둔다.
-- `GET /api/metrics`의 `counters.commands`는 반환된 receipt마다 센
-  ACCEPTED/REJECTED를 op별로 그대로 보여 준다. transport duplicate 재반환도
-  ACCEPTED에 더해지며 이를 저널의 서로 다른 명령 수로 읽지 않는다.
+- `GET /api/metrics`의 `counters.commands`에서 op별 ACCEPTED/REJECTED를
+  그대로 보여 준다. 반환된 receipt의 결과에 따라 세므로 수락된 요청의
+  transport duplicate도 반환할 때마다 ACCEPTED에 더한다. 저널의 서로 다른
+  명령 수와 다를 수 있다. `other.REJECTED`에는 receipt 없이 HTTP 400을
+  반환하는 미지원 명령(`UNSUPPORTED_OPERATION`)도 포함된다.
   `rejections`, `operation_lookups`, `http_requests`(0이 아닌 경로만),
   `event_log`의 `enabled`·`written`·`errors`·`dropped`·`max_bytes`와
   `workspace`도 표시한다. 필수 카운터가 없거나 0 이상의 안전한 정수가
@@ -1075,10 +1077,12 @@ F04 replay·overlay fold·링크·내장 fixture를 검증한 뒤에만 `COMPLET
 시작하거나 서버의 instance_id가 바뀌면 이전 진단 값을 즉시 지운다.
 진단 새로고침의 선행 조회(`GET /api/state`·`GET /api/evidence`)가
 실패하면 이전에 성공한 값도 남기지 않고 건강·용량·카운터·이벤트 로그 칸
-전체를 `unavailable`로 바꾼다. 페이지를 떠나지 않은 서버 재시작(이전
-프로세스 토큰의 상태 조회 실패 포함)도 같은 경로로 지워진다. 조회 실패는
-재시도 없이 `unavailable`로 표시하고 복구·수리 조작이나 UNKNOWN 명령
-fencing 변경은 없다. metrics 조회만 실패하면 명령 카운터에 실패 사유를
+전체를 `unavailable`로 바꾼다. 현재 요청에서 세션 오류가 확인되면
+이미 읽어 둔 값까지 모두 지운다. metrics 조회가 성공한 뒤 서버가 재시작해
+overlay가 `403 LOCAL_TOKEN_REQUIRED`를 반환하거나 슬라이스만 새로고침해
+`STALE_SESSION`이 표시되는 경우도 같다. 이때는 페이지를 다시 열어 새
+로컬 세션을 조회한다. 자동 재시도나 복구·수리 조작은 없고 UNKNOWN 명령의
+쓰기 차단은 유지된다. 세션 오류 없이 metrics 조회만 실패하면 명령 카운터에 실패 사유를
 표시하고 이벤트 로그를 `unavailable`로 바꾼다. `health`의 `ok`는 대사
 일치·내구성·출시 준비를 뜻하지 않으며 금융 근거·감사 증거·SLO가 아니다.
 
@@ -1087,9 +1091,11 @@ Enter·Space로 다시 조회한다. 용량 칸은 `현재/최대`로 읽힌다.
 버튼이 비활성화되어 초점이 풀리므로 다시 Tab으로 버튼에 도달한다. 제어된
 선행 조회 실패(라우트 차단)에서는 Tab·Enter 한 번으로 실패 안내와 전체
 `unavailable` 표시를 확인하고, 차단 해제 뒤 Tab·Enter로 값을 되돌린다.
-페이지를 떠나지 않는 서버 재시작과 재시작 후 근거 조회 실패는 브라우저
-사양의 in-page 재시작 사례가 확인한다. 검증:
-`tests/test_health_desk.py`, `tests/browser/operator-health-desk.spec.cjs`.
+페이지를 열어 둔 채 로컬 서버를 재시작한 뒤 Tab으로 `등록부 새로고침 (GET)`에
+이동해 Enter를 누른다. `STALE_SESSION`과 진단 전체의 `unavailable`을 확인한다.
+재시작 시점별 동작은 `tests/test_health_desk.py`,
+`tests/browser/operator-health-desk.spec.cjs`와
+`tests/browser/slice-registry-desk.spec.cjs`에서 검사한다.
 <!-- /handbook-section -->
 
 ### repayment-recovery-journeys (SIMULATED)

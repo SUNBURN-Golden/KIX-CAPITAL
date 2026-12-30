@@ -51,7 +51,22 @@ function recoveryFence(){
  $('recovery-copy').textContent=copy;
 }
 function fence(){const blocked=busy||!!pending||writesBlocked();document.querySelectorAll('#offer-form button,#offer-form input,#offer-form select,#actions button,#repay,#repay-amount,#unbound-draw').forEach(b=>b.disabled=blocked);document.querySelectorAll('#refresh,#cases button').forEach(b=>b.disabled=busy);if($('role'))$('role').setAttribute('aria-disabled',String(busy&&!refreshInFlight));document.querySelectorAll('[data-op]').forEach(el=>applyRoleGate(el,`command:${el.dataset.op}`,blocked));document.querySelectorAll('[data-permission]').forEach(el=>applyRoleGate(el,el.dataset.permission,busy));recoveryFence();renderRoleBar();deskFence();comparisonControls();}
-async function request(path, options={}) {const headers=new Headers(options.headers||{});if(sessionToken&&!headers.has('X-Capital-Token'))headers.set('X-Capital-Token',sessionToken);const response=await fetch(path,{...options,headers,signal:AbortSignal.timeout(7000),cache:'no-store'});const body=await response.json();if(!response.ok)throw Object.assign(Error(body.error||'HTTP_ERROR'),{knownRejection:response.status>=400&&response.status<500&&typeof body.error==='string',detail:body});return body;}
+async function request(path,{current=()=>true,...options}={}){
+ const generation=refreshGeneration,headers=new Headers(options.headers||{});
+ if(sessionToken&&!headers.has('X-Capital-Token'))headers.set('X-Capital-Token',sessionToken);
+ const response=await fetch(path,{...options,headers,signal:AbortSignal.timeout(7000),cache:'no-store'});
+ const body=await response.json();
+ if(response.ok)return body;
+ const knownRejection=response.status>=400&&response.status<500&&typeof body.error==='string';
+ const sessionError=knownRejection&&['LOCAL_TOKEN_REQUIRED','SESSION_REQUIRED','ROLE_MISMATCH','SESSION_CHANGED'].includes(body.error);
+ const error=Object.assign(Error(body.error||'HTTP_ERROR'),{knownRejection,sessionError,detail:body});
+ if(sessionError&&generation===refreshGeneration&&headers.get('X-Capital-Token')===sessionToken&&current(body.error)){
+  // Optional reads catch their own failures. A stale session invalidates the whole refresh.
+  if(refreshInFlight)refreshSessionError??=error;
+  invalidateDeskDiag('세션이 바뀌어 이전 진단 값을 지웠습니다. 페이지를 다시 열어 로컬 세션을 조회하세요.');
+ }
+ throw error;
+}
 function validateState(next){const ws=next.workspace;if(next.mode!=='LOCAL_SIMULATION'||next.provenance!=='MOCK_CREDIT_F04_ONLY'||next.funds_executed!==false||!Array.isArray(next.cases)||!next.auth||next.auth.identity!=='NOT_BOUND'||next.auth.authentication!=='NOT_BOUND'||!syntheticRoles.includes(next.auth.role)||typeof next.local_token!=='string'||!next.local_token||!next.auth.permissions)throw Error('INVALID_STATE');if(!ws||(ws.kind!=='MEMORY'&&ws.kind!=='LOCAL_FILE_WORKSPACE')||typeof ws.status!=='string'||!(ws.path===null||typeof ws.path==='string'))throw Error('INVALID_STATE');if(ws.kind==='MEMORY'&&(next.durable!==false||ws.path!==null||ws.status!=='ACTIVE'))throw Error('INVALID_STATE');if(ws.kind==='LOCAL_FILE_WORKSPACE'&&(next.durable!=='LOCAL_FILE_WORKSPACE'||typeof ws.path!=='string'||!ws.path))throw Error('INVALID_STATE');}
 async function bindSession(role,current=()=>true){const opened=await request('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});if(opened.role!==role||opened.identity!=='NOT_BOUND'||opened.authentication!=='NOT_BOUND'||opened.role_provenance!=='SYNTHETIC_LOCAL_ROLE'||typeof opened.local_token!=='string'||!opened.local_token)throw Error('INVALID_SESSION');if(!current())throw Error('OBSOLETE_REFRESH');sessionToken=opened.local_token;return opened;}
 function projectionValid(projection,next){
@@ -153,17 +168,19 @@ function renderStatement(result){
  $('statement-refund-total').textContent=`환불 액면 ${number(refund.refund_face)} · 미이행 ${number(refund.refund_outstanding)} · READ_ONLY_FIXTURE`;
  $('statement-sales').replaceChildren(...data.not_bound.map(row=>{const li=document.createElement('li');li.textContent=`${row.id} · ${row.status} · ${row.meaning||''}`;return li;}),textElement('li','최초 판매와 리셀은 합산하지 않습니다. actual_paid는 NOT_BOUND입니다.'));
 }
-async function loadDiagnostics(next){
+async function loadDiagnostics(next,current){
  const reconDecision=next.auth.permissions['reconciliation:read'];
  const statementDecision=next.auth.permissions['statement:read'];
  let recon,statement;
  if(!reconDecision?.allowed)recon={error:reconDecision?.reason||`${next.auth.role} 역할은 reconciliation:read 권한이 없습니다.`};
  else{try{const body=await request('/api/reconciliation');recon=reconValid(body,next)?{report:body}:{error:'대사 예외 응답이 현재 절단면 또는 NOT_BOUND 표기와 맞지 않습니다. 숫자를 은행 대사로 표시하지 않습니다.'};}catch{recon={error:'대사 예외를 확인하지 못했습니다. 제안 상태는 유지하며 검사 결과를 표시하지 않습니다.'};}}
+ if(!current())return null;
  if(!statementDecision?.allowed)statement={error:statementDecision?.reason||`${next.auth.role} 역할은 statement:read 권한이 없습니다.`};
  else{try{const body=await request('/api/statement');statement=statementValid(body,next)?{statement:body}:{error:'명세서 응답이 현재 절단면 또는 NOT_BOUND 표기와 맞지 않습니다. 최초 판매와 리셀을 합산하지 않습니다.'};}catch{statement={error:'명세서를 확인하지 못했습니다. 제안 상태는 유지하며 금액을 표시하지 않습니다.'};}}
  return {recon,statement};
 }
 let refreshInFlight=false,refreshDone=Promise.resolve(),refreshGeneration=0,sessionGeneration=0;
+let refreshSessionError=null;
 function invalidateRefresh(){refreshGeneration++;deskEpoch++;}
 function refresh(){
  invalidatePaymentPreview();
@@ -174,10 +191,15 @@ function refresh(){
  deskEpoch++;
  const generation=++refreshGeneration,session=sessionGeneration,role=currentRole(),open=deskOpen();
  const current=()=>generation===refreshGeneration&&session===sessionGeneration&&role===currentRole()&&open===deskOpen();
+ refreshSessionError=null;
  refreshInFlight=true;
  fence();
  const task=(async()=>{
-  try{await refreshCore(current);return current();}
+  try{
+   await refreshCore(()=>current()&&!refreshSessionError);
+   if(current()&&refreshSessionError)throw refreshSessionError;
+   return current();
+  }
   catch(error){
    if(!current())return false;
    paymentNeedsRefresh=true;
@@ -220,9 +242,9 @@ async function refreshCore(current){
   projection=await loadProjection(next);
   if(!current())return;
  }
- const diagnostics=await loadDiagnostics(next);if(!current())return;
+ const diagnostics=await loadDiagnostics(next,current);if(!current())return;
  const terms=await loadTerms(next);if(!current())return;
- const policyView=await loadPolicy(next);if(!current())return;
+ const policyView=await loadPolicy(next,current);if(!current())return;
  const portfolio=await loadPortfolio(next);if(!current())return;
  const riskView=deskOpen()?null:await loadRisk(next);if(!current())return;
  const deskView=deskOpen()?await loadDesk(next,evidence,diagnostics.recon,current):null;
@@ -328,7 +350,7 @@ async function loadComparisonCatalogue(){
  const epoch=++comparison.epoch,role=currentRole(),instance=state.instance_id;
  const current=()=>epoch===comparison.epoch&&!comparison.suspended&&comparisonAllowed()&&currentRole()===role&&state.instance_id===instance;
  try{
-  const body=await request('/api/risk/scenarios');if(!current())return;
+  const body=await request('/api/risk/scenarios',{current});if(!current())return;
   if(!comparisonScenarioEnvelope(body,instance)||!Array.isArray(body.scenarios)||body.scenarios.map(row=>row.scenario_id).join(',')!==comparisonIds.join(',')
    ||body.scenarios.some(row=>typeof row.title!=='string'||typeof row.assumption!=='string'||row.applied!==false||row.enforced!==false))throw Error('INVALID_CATALOGUE');
   comparison.catalogue=body;
@@ -392,8 +414,8 @@ async function captureComparison(capture){
  comparisonClear('loading','SIMULATED_WHATIF · 읽기 전용 비교 조회 중');comparisonControls();
  try{
   let snapshot=comparison.snapshot;
-  if(capture){snapshot=await request(`/api/portfolio/snapshot?instance_id=${encodeURIComponent(instance)}`);if(!current())return;if(!comparisonSnapshotValid(snapshot,instance))throw Error('INVALID_SNAPSHOT');comparison.snapshot=snapshot;}
-  const scenario=await request(`/api/risk/scenarios/${encodeURIComponent(id)}`);if(!current())return;
+  if(capture){snapshot=await request(`/api/portfolio/snapshot?instance_id=${encodeURIComponent(instance)}`,{current});if(!current())return;if(!comparisonSnapshotValid(snapshot,instance))throw Error('INVALID_SNAPSHOT');comparison.snapshot=snapshot;}
+  const scenario=await request(`/api/risk/scenarios/${encodeURIComponent(id)}`,{current});if(!current())return;
   if(!comparisonScenarioEnvelope(scenario,instance)||scenario.scenario?.scenario_id!==id||typeof scenario.scenario.title!=='string'||typeof scenario.scenario.assumption!=='string'||typeof scenario.evaluated!=='boolean')throw Error('INVALID_SCENARIO');
   const metadata=()=>{$('risk-comparison-details').append(textElement('p',`${scenario.scenario.title} · ${scenario.scenario.assumption}`));};
   if(scenario.status==='NOT_BOUND'){
@@ -470,11 +492,12 @@ async function loadTerms(next){
 function policyEnvelopeOk(body, next){
  return body&&body.label===POLICY_LABEL&&body.mode==='SIMULATED_POLICY_APPLICATION'&&body.funds_executed===false&&body.workspace_mutated===false&&body.write_authorized===false&&body.instance_id===next.instance_id&&body.observed_state_digest===next.state_digest&&body.provisional===true;
 }
-async function loadPolicy(next){
+async function loadPolicy(next,current){
  const decision=next.auth.permissions['projection:read'];
  if(!decision?.allowed)return {error:decision?.reason||`${next.auth.role} 역할은 projection:read 권한이 없습니다.`};
  try{
   const status=await request('/api/policy');
+  if(!current())return null;
   const simulation=await request('/api/policy/simulation');
   if(!policyEnvelopeOk(status, next)||!policyEnvelopeOk(simulation, next))return {error:'정책 시뮬레이션 응답이 라벨 또는 절단면과 맞지 않습니다. 실행된 배분으로 표시하지 않습니다.'};
   if((simulation.unsupported||[]).some(item=>item.computed!==false||item.status!=='UNSUPPORTED_BY_PINNED_FSM'))return {error:'표현할 수 없는 정책 항목이 계산된 것처럼 보입니다. 숫자를 표시하지 않습니다.'};
@@ -606,7 +629,7 @@ async function loadCaseTerms(){
  if(!selectedCase){$('case-terms-label').textContent='';$('case-terms-facts').replaceChildren();error.hidden=true;return;}
  if(!can('projection:read')){error.hidden=false;error.textContent=permissionReason('projection:read');$('case-terms-label').textContent='';$('case-terms-facts').replaceChildren();return;}
  try{
-  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}?${termsQuery()}`);
+  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}?${termsQuery()}`,{current:()=>epoch===termsEpoch});
   if(epoch!==termsEpoch)return;
   if(body.label!==OVERLAY_LABEL||body.advance_id!==selectedCase.advance_id||body.funds_executed!==false||body.workspace_mutated!==false||body.write_authorized!==false||body.observed_state_digest!==state.state_digest)throw Error('INVALID_TERMS');
   error.hidden=true;$('case-terms-label').textContent=body.label;paintTermsFacts(body);
@@ -657,7 +680,7 @@ async function loadCaseSetoff(){
  if(!selectedCase){$('case-setoff-label').textContent='';$('case-setoff-facts').replaceChildren();paintSetoffLines([]);$('case-setoff-body').hidden=true;error.hidden=true;return;}
  if(!can('projection:read')){error.hidden=false;error.textContent=permissionReason('projection:read');$('case-setoff-label').textContent='';$('case-setoff-facts').replaceChildren();paintSetoffLines([]);$('case-setoff-body').hidden=true;return;}
  try{
-  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}/setoff?${termsQuery()}`);
+  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}/setoff?${termsQuery()}`,{current:()=>epoch===setoffEpoch});
   if(epoch!==setoffEpoch)return;
   if(body.label!==OVERLAY_LABEL||body.mode!=='SIMULATED_OVERLAY'||body.advance_id!==selectedCase.advance_id||body.proposal_only!==true||body.applied!==false||body.funds_executed!==false||body.workspace_mutated!==false||body.write_authorized!==false||body.observed_state_digest!==state.state_digest)throw Error('INVALID_SETOFF');
   error.hidden=true;$('case-setoff-label').textContent=body.label;$('case-setoff-body').hidden=false;
@@ -722,7 +745,7 @@ function paintUnderwrite(prefix,body){
 }
 async function runUnderwrite(prefix,isCurrent,advanceId,params,expected){
  try{
-  const body=await request(`/api/underwrite/${encodeURIComponent(advanceId)}?${params}`);
+  const body=await request(`/api/underwrite/${encodeURIComponent(advanceId)}?${params}`,{current:isCurrent});
   if(!isCurrent())return;
   if(!underwriteOk(body,expected))throw Error('INVALID_UNDERWRITE');
   paintUnderwrite(prefix,body);
@@ -1396,7 +1419,7 @@ $('desk-payment-preview').onclick=async()=>{
  paymentLoading=true;paymentFence();$('desk-payment-status').textContent='가정 배정 조회 중 · SIMULATED';
  try{
   const query=new URLSearchParams({instance_id:context.instance,draw_day:String(row.draw_day),as_of_day:String(overlay.sim_day),cash:$('desk-payment-amount').value});
-  const body=await request(`/api/terms/${encodeURIComponent(selected)}/allocation?${query}`);
+  const body=await request(`/api/terms/${encodeURIComponent(selected)}/allocation?${query}`,{current:()=>epoch===paymentEpoch&&identity===paymentIdentity()});
   if(epoch!==paymentEpoch||identity!==paymentIdentity())return;
   if(!paymentQuoteValid(body,context))throw Error('INVALID_ALLOCATION');
   paymentPreview={identity,body};
@@ -1459,7 +1482,7 @@ function invalidateDeskDiag(reason){
 function paintDeskDiag(){
  const label=$('desk-diag-label'),health=$('desk-diag-health'),capacity=$('desk-diag-capacity-rows'),commands=$('desk-diag-command-rows'),eventlog=$('desk-diag-eventlog'),gaps=$('desk-diag-gaps');
  health.replaceChildren();capacity.replaceChildren();commands.replaceChildren();eventlog.replaceChildren();gaps.replaceChildren();
- $('desk-diag-note').textContent='프로세스 로컬 카운터입니다. 서버 재시작 시 0부터 다시 셉니다. ACCEPTED·REJECTED는 반환된 receipt마다 세므로 transport duplicate 재반환도 ACCEPTED에 더해집니다. metrics 응답은 그 조회 요청 자신을 세지 않습니다. health ok는 대사 일치·내구성·출시 준비를 뜻하지 않습니다. 데스크를 열거나 역할을 바꾸거나 데스크를 새로고침하면 진단 값도 갱신됩니다. 자동 폴링·재시도·복구 조작은 없습니다. 조회 실패나 세션 변경 시 이전 값을 지우고 unavailable로 표시합니다.';
+ $('desk-diag-note').textContent='프로세스 로컬 카운터입니다. 서버 재시작 시 0부터 다시 셉니다. ACCEPTED와 REJECTED는 반환된 receipt의 결과에 따라 셉니다. 수락된 요청의 transport duplicate도 반환할 때마다 ACCEPTED에 더합니다. other.REJECTED에는 receipt 없이 HTTP 400으로 거절된 미지원 명령(UNSUPPORTED_OPERATION)도 포함됩니다. metrics 응답은 그 조회 요청 자신을 세지 않습니다. health ok는 대사 일치·내구성·출시 준비를 뜻하지 않습니다. 데스크를 열거나 역할을 바꾸거나 데스크를 새로고침하면 진단 값도 갱신됩니다. 자동 폴링·재시도·복구 조작은 없습니다. 조회 실패나 세션 변경 시 이전 값을 지우고 unavailable로 표시합니다.';
  const deniedRow=(name,text)=>{const tr=document.createElement('tr');tr.append(textElement('td',name));const cell=textElement('td',text,'unavailable');cell.colSpan=2;tr.append(cell);return tr;};
  const diagRow=(name,value,tag)=>{const tr=document.createElement('tr');for(const item of [name,value,tag])tr.append(textElement('td',item));return tr;};
  if(diagUnavailable){
@@ -1556,7 +1579,7 @@ async function loadDeskCase(){
  renderDeskActions();
  if(c.phase==='APPROVED'&&c.settlement_id){
   try{
-   const body=await request(`/api/preview/${encodeURIComponent(id)}?instance_id=${encodeURIComponent(instance)}`);
+   const body=await request(`/api/preview/${encodeURIComponent(id)}?instance_id=${encodeURIComponent(instance)}`,{current});
    if(!current())return;
    if(body.instance_id!==instance||body.advance_id!==id||body.workspace_mutated!==false||body.write_authorized!==false||body.observed_state_digest!==digest)throw Error('INVALID_PREVIEW');
    deskExtra.preview=body;
@@ -1565,7 +1588,7 @@ async function loadDeskCase(){
  if((c.phase==='OFFERED'||c.phase==='APPROVED')&&deskData.overlay){
   const day=deskData.overlay.sim_day;
   try{
-   const body=await request(`/api/underwrite/${encodeURIComponent(id)}?${new URLSearchParams({instance_id:instance,sim_day:String(day)})}`);
+   const body=await request(`/api/underwrite/${encodeURIComponent(id)}?${new URLSearchParams({instance_id:instance,sim_day:String(day)})}`,{current});
    if(!current())return;
    if(!underwriteOk(body,{advance_id:id,candidate:false,sim_day:day}))throw Error('INVALID_UNDERWRITE');
    deskExtra.underwrite=body;
@@ -1680,7 +1703,7 @@ function paintSlices(body){
 function sliceReadError(error){
  const code=error.message||'UNAVAILABLE';
  const detail=error.detail?.detail?` · ${JSON.stringify(error.detail.detail)}`:'';
- if(/SESSION|TOKEN|ROLE|INSTANCE/.test(code))return `STALE_SESSION · ${code} · 역할을 확인하고 페이지를 다시 열어 로컬 세션을 조회하세요.`;
+ if(error.sessionError)return `STALE_SESSION · ${code} · 역할을 확인하고 페이지를 다시 열어 로컬 세션을 조회하세요.`;
  if(/CAPACITY/.test(code))return `CAPACITY · ${code}${detail} · 서버 용량 응답; 새 한도를 추정하지 않습니다.`;
  return `UNAVAILABLE · ${code} · 이전 견적은 current가 아닙니다. 새로고침 후 다시 검사하세요.`;
 }
@@ -1698,10 +1721,10 @@ async function loadSlices(inspect=false){
  slicesRows=[];$('slices-rows').replaceChildren();$('slice-detail').hidden=true;$('slices-capacity').textContent='';$('slices-freshness').textContent='';
  $('slices-status').textContent='READING · 등록부 조회 중';$('slices-reload-session').hidden=true;
  try{
-  const before=await request('/api/overlay');if(!current())return;
+  const before=await request('/api/overlay',{current});if(!current())return;
   if(!overlayOk(before,captured)||typeof before.overlay_state_digest!=='string')throw Error('STALE_SNAPSHOT');
-  const body=await request('/api/overlay/slices'+query);if(!current())return;
-  const after=await request('/api/overlay');if(!current())return;
+  const body=await request('/api/overlay/slices'+query,{current});if(!current())return;
+  const after=await request('/api/overlay',{current});if(!current())return;
   if(!overlayOk(after,captured)||before.overlay_state_digest!==after.overlay_state_digest||before.sim_day!==after.sim_day||body.status==='BOUND'&&body.sim_day!==after.sim_day)throw Error('STALE_SNAPSHOT');
   if(!slicesValid(body)||inspect&&body.status==='BOUND'&&!sliceQuoteValid(body.quote))throw Error('INVALID_SLICE_RESPONSE');
   paintSlices(body);
@@ -2132,7 +2155,7 @@ async function loadInterestTrace(){
  traceSetState('loading',`${id} · SIMULATED 이자 설명을 조회하는 중입니다…`);
  updateTraceControls();
  try{
-  const body=await request(`/api/cases/${encodeURIComponent(id)}/interest-trace?instance_id=${encodeURIComponent(capturedState.instance_id)}`);
+  const body=await request(`/api/cases/${encodeURIComponent(id)}/interest-trace?instance_id=${encodeURIComponent(capturedState.instance_id)}`,{current});
   if(!current())return;
   const snapReasons=Array.isArray(capturedDesk.snapshot?.completeness?.reasons)?capturedDesk.snapshot.completeness.reasons:[];
   const termsUnavailable=capturedState.terms?.status==='NOT_BOUND'||capturedDesk.snapshot?.completeness?.terms==='NOT_BOUND'||snapReasons.includes('TERMS_NOT_BOUND')||snapReasons.includes('DRAW_RECEIPT_GATE_MISSING');
@@ -2226,7 +2249,9 @@ $('recover').onclick=()=>pendingAction(async original=>{
     notice('SIMULATED · 원 오버레이 요청이 서버에 반영되어 있습니다.');
    }
   }else{
-   const receipt=await request(`/api/operations/${encodeURIComponent(original.operation_id)}?instance_id=${encodeURIComponent(original.instance_id)}`);
+   // Looking up a pending command from an older instance can legitimately return SESSION_CHANGED.
+   const current=code=>code!=='SESSION_CHANGED'||original.instance_id===state.instance_id;
+   const receipt=await request(`/api/operations/${encodeURIComponent(original.operation_id)}?instance_id=${encodeURIComponent(original.instance_id)}`,{current});
    validateReceipt(receipt,original);clearMatching(original);showReceipt(receipt);
   }
   return true;
@@ -2280,14 +2305,14 @@ $('scenario-select').onchange=async()=>{
  const id=$('scenario-select').value,epoch=++scenarioEpoch;$('scenario-detail').hidden=true;$('scenario-comparison').replaceChildren();
  if(!id){$('scenario-description').textContent='';return;}
  try{
-  const response=await request(`/api/scenarios/${encodeURIComponent(id)}`);
+  const response=await request(`/api/scenarios/${encodeURIComponent(id)}`,{current:()=>epoch===scenarioEpoch});
   if(epoch!==scenarioEpoch)return;
   if(response.instance_id!==state.instance_id||response.source_commit!==state.source_commit||response.scenario?.id!==id||response.scenario.workspace_mutated!==false||response.scenario.funds_executed!==false)throw Error('INVALID_SCENARIO');
   scenarioData=response;const sc=response.scenario;$('scenario-description').textContent=sc.description;
   $('scenario-steps').replaceChildren(...['청구 인식',...sc.steps.map(s=>s.label)].map((label,i)=>{const li=document.createElement('li'),b=textElement('button',`${i}. ${label}`);b.onclick=()=>renderScenarioStep(i);li.append(b);return li;}));
   $('scenario-detail').hidden=false;renderScenarioStep(sc.steps.length);
   if(id.startsWith('shortfall-')){
-   const otherId=id==='shortfall-platform'?'shortfall-organizer':'shortfall-platform';const other=await request(`/api/scenarios/${otherId}`);
+   const otherId=id==='shortfall-platform'?'shortfall-organizer':'shortfall-platform';const other=await request(`/api/scenarios/${otherId}`,{current:()=>epoch===scenarioEpoch});
    if(epoch!==scenarioEpoch)return;
    if(other.instance_id!==response.instance_id||other.source_commit!==response.source_commit||other.scenario?.id!==otherId)throw Error('INVALID_COMPARISON');
    const table=document.createElement('table');table.className='comparison-table';table.append(textElement('caption','고정 시험 순서 비교 · 어느 쪽도 운영 기본 정책이 아닙니다. 잔여 의무 KRW 합성 단위'));
@@ -2301,7 +2326,7 @@ $('preview-draw').onclick=async()=>{
  if(!originalCase)return;
  if(!can('projection:read')){notice(`역할 경계: ${permissionReason('projection:read')}`,true);return;}
  $('preview-draw').disabled=true;
- try{const r=await request(`/api/preview/${encodeURIComponent(originalCase)}?instance_id=${encodeURIComponent(instance)}`);
+ try{const r=await request(`/api/preview/${encodeURIComponent(originalCase)}?instance_id=${encodeURIComponent(instance)}`,{current:()=>selected===originalCase});
   if(selected!==originalCase||state.instance_id!==instance)return;
   if(r.instance_id!==instance||r.advance_id!==originalCase||r.workspace_mutated!==false||r.write_authorized!==false)throw Error('INVALID_PREVIEW');
   if(r.observed_state_digest!==digest||state.state_digest!==digest){$('preview-result').textContent='조회 중 상태가 바뀌었습니다. 최신 상태를 확인한 뒤 다시 점검하세요. 새 실행을 허용하지 않습니다.';return;}

@@ -18,6 +18,15 @@ function watch(page) {
 const commandPosts = seen => seen.posts.filter(post => post.url !== '/api/session');
 const metricsGets = seen => seen.gets.filter(item => item === '/api/metrics');
 
+async function expectDiagnosticsCleared(page) {
+  await expect(page.locator('#desk-diag-label')).toContainText('사용할 수 없습니다');
+  await expect(page.locator('#desk-diag-health')).toHaveText('healthunavailable');
+  await expect(page.locator('#desk-diag-capacity-rows')).toHaveText('capacityunavailable');
+  await expect(page.locator('#desk-diag-command-rows')).toHaveText('metricsunavailable');
+  await expect(page.locator('#desk-diag-eventlog')).toHaveText('event_logunavailable');
+  await expect(page.locator('#desk-diag-gaps')).not.toContainText('external_exporters');
+}
+
 test('a restart on an occupied port fails before requesting any state or sending commands', async () => {
   const requests = [];
   const listener = http.createServer((request, response) => {
@@ -82,6 +91,12 @@ test('organizer sees health, capacity and counters that match the APIs, refreshe
       data: {instance_id: state.instance_id, operation_id: 'diag-offer-1', op: 'offer', advance_id: 'sim-diag-offer', args: {fixture_id: 'sim-committed', amount: 1000}},
     });
     expect(posted.ok()).toBeTruthy();
+    const unsupported = await page.request.post(`${base}/api/commands`, {
+      headers: {'X-Capital-Token': state.local_token},
+      data: {instance_id: state.instance_id, operation_id: 'diag-unsupported', op: 'unsupported', advance_id: 'sim-diag-offer', args: {}},
+    });
+    expect(unsupported.status()).toBe(400);
+    expect((await unsupported.json()).error).toBe('UNSUPPORTED_OPERATION');
     const before = metricsGets(seen).length;
     await expect(page.locator('#notice')).toContainText('합성 데이터로 시작하세요');
     await page.locator('#desk-diag-refresh').click();
@@ -89,6 +104,10 @@ test('organizer sees health, capacity and counters that match the APIs, refreshe
     const after = (await getJson(base, '/api/metrics')).body;
     const offer = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(offer.locator('td').nth(1)).toHaveText(won(after.counters.commands.offer.ACCEPTED));
+    const other = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'other', exact: true})});
+    await expect(other.locator('td').nth(2)).toHaveText('1');
+    await expect(page.locator('#desk-diag-note')).toContainText('other.REJECTED에는 receipt 없이 HTTP 400');
+    await expect(page.locator('#desk-diag caption').last()).toContainText('receipt 없는 미지원 명령');
     expect(metricsGets(seen).length).toBe(before + 1);
     expect(commandPosts(seen)).toEqual([]);
     expect(seen.errors).toEqual([]);
@@ -362,6 +381,85 @@ test('an in-page server restart clears stale diagnostics without navigating away
     const fresh = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(fresh.locator('td').nth(1)).toHaveText('0');
     await expect(page.locator('#desk-diag-label')).toContainText('LOCAL_OBSERVABILITY');
+  });
+});
+
+test('a restart after successful metrics and before overlay discards the entire refresh', async ({page}) => {
+  await withDesk(async (base, first, restart) => {
+    const pending = {instance_id: first.instance_id, operation_id: 'sim-unknown', op: 'offer',
+      advance_id: 'sim-unknown', args: {fixture_id: 'sim-committed', amount: 1000}};
+    await page.addInitScript(original => {
+      if (!sessionStorage.getItem('sim-unknown-seeded')) {
+        localStorage.setItem('kix-capital-pending-v1', JSON.stringify(original));
+        sessionStorage.setItem('sim-unknown-seeded', '1');
+      }
+    }, pending);
+    const readPending = () => page.evaluate(() => JSON.parse(localStorage.getItem('kix-capital-pending-v1')));
+    await page.goto(`${base}/#desk`);
+    await expect(page.locator('#recover')).toBeEnabled();
+    await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
+    const seen = watch(page);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/overlay', async route => {
+      await gate;
+      await route.continue();
+    }, {times: 1});
+    const metrics = page.waitForResponse('**/api/metrics');
+    const overlay = page.waitForRequest('**/api/overlay');
+    const rejection = page.waitForResponse('**/api/overlay');
+    try {
+      await page.locator('#desk-diag-refresh').click();
+      expect((await (await metrics).json()).instance_id).toBe(first.instance_id);
+      expect((await overlay).headers()['x-capital-token']).toBe(first.local_token);
+      expect((await restart()).instance_id).not.toBe(first.instance_id);
+    } finally {
+      release();
+    }
+    const response = await rejection;
+    expect(response.status()).toBe(403);
+    expect((await response.json()).error).toBe('LOCAL_TOKEN_REQUIRED');
+    await expect(page.locator('#desk-diag-refresh')).toBeEnabled();
+    await expectDiagnosticsCleared(page);
+    await expect(page.locator('#notice')).toContainText('진단 조회에 실패했습니다');
+    expect(metricsGets(seen)).toHaveLength(1);
+    expect(seen.gets.filter(path => path === '/api/overlay')).toHaveLength(1);
+    expect(seen.posts).toEqual([]);
+    expect(await readPending()).toEqual(pending);
+    await expect(page.locator('#desk-advance')).toBeDisabled();
+    await page.reload();
+    await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
+    // The previous instance's receipt is unknown, but the new session is valid.
+    const lookup = page.waitForResponse('**/api/operations/sim-unknown?**');
+    await page.locator('#recover').click();
+    expect((await (await lookup).json()).error).toBe('SESSION_CHANGED');
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
+    expect(await readPending()).toEqual(pending);
+    expect(seen.posts).toEqual([]);
+  });
+});
+
+test('session errors on optional reads clear diagnostics even when the other endpoints still work', async ({page}) => {
+  await withDesk(async base => {
+    await page.goto(`${base}/#desk`);
+    const refresh = page.locator('#desk-diag-refresh');
+    await expect(refresh).toBeEnabled();
+    for (const [path, status, error] of [
+      ['health', 403, 'LOCAL_TOKEN_REQUIRED'], ['metrics', 403, 'SESSION_REQUIRED'],
+      ['portfolio/snapshot?**', 409, 'SESSION_CHANGED'], ['export/manifest', 403, 'LOCAL_TOKEN_REQUIRED'],
+      ['overlay/slices', 403, 'LOCAL_TOKEN_REQUIRED'],
+    ]) {
+      await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
+      await page.route('**/api/' + path, route => route.fulfill({status, json: {error}}), {times: 1});
+      await refresh.click();
+      await expect(refresh).toBeEnabled();
+      await expectDiagnosticsCleared(page);
+      await expect(page.locator('#notice')).toContainText('진단 조회에 실패했습니다');
+      await refresh.click();
+      await expect(refresh).toBeEnabled();
+      await expect(page.locator('#desk-diag-label')).toContainText('LOCAL_OBSERVABILITY');
+    }
   });
 });
 

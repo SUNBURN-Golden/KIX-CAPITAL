@@ -138,7 +138,7 @@ python3 -m capital.verify /path/to/saved-manifest.json</pre></details>
 <div class="desk-bar"><button id="desk-diag-refresh" type="button" class="quiet">진단 새로고침</button><p id="desk-diag-label" class="muted" role="status"></p></div>
 <dl id="desk-diag-health"></dl>
 <div class="table-wrap"><table><caption class="sr-only">명령과 오버레이의 현재·최대 용량</caption><thead><tr><th scope="col">구분</th><th scope="col">현재/최대</th><th scope="col">라벨</th></tr></thead><tbody id="desk-diag-capacity-rows"></tbody></table></div>
-<div class="table-wrap"><table><caption class="sr-only">op별 반환된 receipt 수</caption><thead><tr><th scope="col">op</th><th scope="col">ACCEPTED</th><th scope="col">REJECTED</th></tr></thead><tbody id="desk-diag-command-rows"></tbody></table></div>
+<div class="table-wrap"><table><caption class="sr-only">op별 수락·거절 횟수 (other.REJECTED에는 receipt 없는 미지원 명령도 포함)</caption><thead><tr><th scope="col">op</th><th scope="col">ACCEPTED</th><th scope="col">REJECTED</th></tr></thead><tbody id="desk-diag-command-rows"></tbody></table></div>
 <dl id="desk-diag-eventlog"></dl>
 <ul id="desk-diag-gaps"></ul>
 <p id="desk-diag-note" class="muted"></p>
