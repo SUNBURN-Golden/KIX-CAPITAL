@@ -393,8 +393,17 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
-    def test_ownership_claims_report_the_original_pointer_even_on_failed_restore(self):
-        for flag in ('ownership_mutated', 'ticket_ownership_authoritative'):
+    def test_detached_repayment_effect_retains_the_field_pointer_on_failed_restore(self):
+        document = scene('lifecycle')
+        document['payload']['receipts']['a-final']['receipt']['result']['effect']['repay_id'] = 'other'
+        result = trace_workspace_bytes(rehash(document))
+        self.assertEqual(result['audit']['failed_check'], 'service_restore')
+        self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
+        self.assertEqual(result['detail']['pointer'], '/a-final/receipt/result/effect/repay_id')
+
+    def test_credit_claims_report_the_original_pointer_even_on_failed_restore(self):
+        for flag in ('ownership_mutated', 'ticket_ownership_authoritative', 'collateral_perfected',
+                     'legal_debtor_bound', 'revenue_assigned', 'external_pledge_complete'):
             with self.subTest(flag=flag):
                 document = scene('lifecycle')
                 credit = document['payload']['receipts']['sim-a-draw']['receipt']['result']['credit']

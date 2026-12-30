@@ -10,6 +10,7 @@ import hashlib
 import json
 
 from capital import audit, evidence
+from capital.overlay_replay import repayment_effect_violation
 from capital.producer import DEMO_BOOK_PROFILE
 from capital.protocol import CreditMachine, receipt_violation
 from capital.service import MAX_OPERATIONS, digest
@@ -318,14 +319,20 @@ def trace_workspace_bytes(raw: bytes | None) -> dict:
               'failed_check': audited['failed_check'], 'audit': audited,
               'statement': None, 'provenance': None, 'funds_executed': False, 'workspace_mutated': False}
     if not audited['ok']:
-        # Restore now rejects false simulation claims before historical replay.
+        # Restore rejects false simulation claims and detached repayment effects before historical replay.
         # Keep the precise receipt diagnostic without restoring a rejected book.
         if audited['failed_check'] == 'service_restore':
             payload = loads(raw)['payload']  # Shape, checksum and journal replay already passed.
             positions = {row['idempotency_key']: i for i, row in enumerate(payload['journal'])}
             for key, stored in payload['receipts'].items():
                 receipt = stored.get('receipt') if type(stored) is dict else None
-                violation = receipt_violation(receipt) if type(receipt) is dict else None
+                if type(receipt) is not dict:
+                    continue
+                violation = receipt_violation(receipt)
+                if not violation and key in positions:
+                    entry = payload['journal'][positions[key]]
+                    if entry['op'] == 'repay':
+                        violation = repayment_effect_violation(entry, receipt)
                 if violation:
                     report.update(reason='RECEIPT_RESULT_MISMATCH', failed_check='statement_trace',
                                   detail={'operation_id': key, 'journal_index': positions.get(key),

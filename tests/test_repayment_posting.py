@@ -175,6 +175,50 @@ class F04CouplingTests(unittest.TestCase):
         service.overlay_entries[-1]['payload']['f04_receipt_ref'] = 'unrelated'
         self.assert_invalid_link(service)
 
+    def test_resealed_principal_receipt_must_match_the_journal_and_posting(self):
+        service = drawn()
+        key = pay(service, 'p-1', 5000)['f04']['operation_id']
+        original = service.export_manifest()
+        self.assertEqual(original['status'], 'COMPLETE')
+        self.assertEqual(original['format'], export.FORMAT_V3)
+        for field, corrupt in (
+            ('repay_id', lambda result: result['effect'].update(repay_id='unrelated')),
+            ('missing', lambda result: result['effect'].pop('repay_id')),
+            ('effect', lambda result: result.update(effect=[])),
+            ('sequence', lambda result: result['effect'].update(sequence=True)),
+            ('amount', lambda result: result['effect'].update(amount=1)),
+            ('credit', lambda result: result['credit']['repayments'][-1].update(repay_id='unrelated')),
+        ):
+            with self.subTest(field=field):
+                # Change just the stored outcome. Both journals and the request fingerprint stay intact.
+                manifest = copy.deepcopy(original)
+                section = manifest['sections']['receipts']
+                stored = section['body']['receipts'][key]
+                corrupt(stored['receipt']['result'])
+                section['sha256'] = export.sha256_hex(section['body'])
+                manifest['content_digest'] = export.content_digest(manifest)
+                service.receipts[key] = copy.deepcopy(stored)
+                service._persist()
+                report = service.reconciliation()
+                self.assertEqual(report['status'], 'RECON_MISMATCH')
+                self.assertEqual(report['checks'][-1]['detail'], 'repayment_link')
+                self.assertEqual(service.export_manifest()['status'], 'INCOMPLETE')
+                self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+                self.assertEqual(verify.verify_manifest(manifest)['reason'], 'OVERLAY_FOLD_MISMATCH')
+
+    def test_direct_repayment_cannot_reconcile_a_different_receipt_reference(self):
+        service = CapitalService()
+        draw_book(service)
+        run(service, 'repay', 'sim-a', 'direct', amount=100, sequence=1)
+        service.receipts['direct']['receipt']['result']['effect']['repay_id'] = 'another'
+        service._persist()
+        self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+        self.assertEqual(service.reconciliation()['status'], 'RECON_MISMATCH')
+        manifest = service.export_manifest()
+        self.assertEqual(manifest['format'], export.FORMAT)
+        self.assertEqual(manifest['status'], 'INCOMPLETE')
+        self.assertEqual(verify.verify_manifest(manifest)['reason'], 'RECEIPT_MISMATCH')
+
     def test_principal_id_must_derive_from_this_posting_even_when_hashes_match(self):
         service = drawn()
         pay(service, 'p-1', 5000)

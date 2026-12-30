@@ -161,6 +161,18 @@ class VerifierTests(unittest.TestCase):
                 self.assertEqual(report['reason'], 'OVERLAY_FOLD_MISMATCH')
                 self.assertEqual(report['signature'], 'NOT_CHECKED')
 
+    def test_resealed_credit_claims_fail_verification_in_both_formats(self):
+        for original in (self.v2, self.v3):
+            with self.subTest(format=original['format']):
+                doc = copy.deepcopy(original)
+                key = doc['sections']['journal']['body']['entries'][0]['idempotency_key']
+                section = doc['sections']['receipts']
+                section['body']['receipts'][key]['receipt']['result']['credit']['legal_debtor_bound'] = True
+                section['sha256'] = export.sha256_hex(section['body'])
+                report = verify.verify_manifest(resealed(doc))
+                self.assertEqual(report['reason'], 'RECEIPT_MISMATCH')
+                self.assertEqual(report['content_digest'], 'MATCHED')
+
     def test_signature_fields_outside_the_digest_are_checked(self):
         for field in ('purpose', 'label'):
             doc = copy.deepcopy(self.v2)

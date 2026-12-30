@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from capital import audit, forecast, overlay, portfolio_snapshot, recovery, resources, shadow, slices, strict_json
-from capital.overlay_replay import f04_repayment_operation_id, journal_day
+from capital.overlay_replay import journal_day, validate_repayment_links
 from capital.evidence import offline_service
 from capital.policy import DecisionNoteSettlementPolicy
 from capital.store import FILE_NAME, read_regular_bytes
@@ -652,14 +652,10 @@ def _verify_recorded_history(capture, ref, terms, draw_index, draw_day):
     history = capture.interest_history[ref]
     # Only a recorded overlay link establishes coupling. A direct F04 repay
     # can use the same ID format and reduces principal on its journal day.
-    linked = {}
-    for entry in history:
-        if entry['kind'] != overlay.KIND_REPAYMENT or entry['payload']['f04_operation_id'] is None:
-            continue
-        f04_id = entry['payload']['f04_operation_id']
-        if f04_id != f04_repayment_operation_id(entry['overlay_id']):
-            raise NotBound('RECORDED_REPAYMENT_F04_ID_MISMATCH')
-        linked[f04_id] = entry
+    try:
+        linked = validate_repayment_links(history, capture.journal, receipts=capture.receipts)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise NotBound('RECORDED_REPAYMENT_F04_ID_MISMATCH') from exc
     moves = iter(repayments)
     previous, following = None, next(moves, None)
     for entry in history:

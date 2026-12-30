@@ -11,6 +11,7 @@ from fractions import Fraction
 
 from capital import overlay, recovery
 from capital.export import sha256_hex, strip_volatile
+from capital.overlay_replay import validate_repayment_links
 
 FORMAT = 'KIX_CAPITAL_INTEREST_TRACE_V1'
 
@@ -47,7 +48,9 @@ def build(service, instance_id, advance_id):
         if entry['overlay_id'] not in seen:
             seen.add(entry['overlay_id'])
             effective.append((index, entry))
-    recovery.validate_links([entry for _, entry in effective], journal)
+    entries = [entry for _, entry in effective]
+    validate_repayment_links(entries, journal, receipts=service.receipts)
+    recovery.validate_links(entries, journal)
     case = service.machine.view(advance_id)
     drawn = any(r['op'] == 'draw' and r['advance_id'] == advance_id for r in journal)
     diagnostics = []

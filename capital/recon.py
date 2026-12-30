@@ -13,7 +13,7 @@ import json
 from capital import coa
 from capital.projection import ProjectionError
 from capital import overlay as overlay_ledger
-from capital.overlay_replay import validate_repayment_links
+from capital.overlay_replay import repayment_receipt_matches, validate_repayment_links
 from capital.protocol import CreditError, CreditMachine, matches_workspace_state_digest, simulated_receipt
 from capital.store import canonical_bytes
 
@@ -181,7 +181,7 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
     if overlay_entries:
         if overlay_ok:
             try:
-                validate_repayment_links(overlay_entries, journal)
+                validate_repayment_links(overlay_entries, journal, receipts=receipts)
             except (ValueError, KeyError, TypeError):
                 overlay_ok, overlay_detail = False, 'repayment_link'
         if overlay_ok:
@@ -540,16 +540,7 @@ def _receipt_amounts(journal, receipts, views):
             continue
         if entry.get('idempotency_key') not in receipts:
             continue
-        credit = _credit(receipts.get(entry.get('idempotency_key')))
-        body = _as_dict(entry.get('body')) or {}
-        if credit is None or type(body.get('amount')) is not int:
-            return False
-        repayments = credit.get('repayments')
-        if type(repayments) is not list:
-            return False
-        matched = [row for row in repayments if type(row) is dict and row.get('amount') == body.get('amount')
-                   and row.get('sequence') == body.get('sequence')]
-        if len(matched) != 1:
+        if not repayment_receipt_matches(entry, receipts[entry['idempotency_key']]):
             return False
     return True
 

@@ -21,7 +21,9 @@ from capital.auth import (
     ROLES, UNLABELED, Principal, require, LocalRoleAuthorizer,
 )
 from capital.observability import OVERLAY_OPERATIONS, Observability
-from capital.overlay_replay import f04_repayment_operation_id, journal_day, restore_entries, validate_repayment_links
+from capital.overlay_replay import (
+    f04_repayment_operation_id, journal_day, repayment_effect_violation, restore_entries, validate_repayment_links,
+)
 from capital.decisions import DecisionIndex
 from capital.export import VOLATILE_KEYS, UnsignedSigner, build_manifest, manifest_status
 from capital.gate_producer import GateProtocolError, TransportLost
@@ -268,6 +270,8 @@ class CapitalService:
                 stored = receipts.get(entry['idempotency_key'])
                 if stored is None or stored['receipt'].get('outcome') != 'ACCEPTED':
                     raise WorkspaceError('WORKSPACE_UNREADABLE')
+                if entry['op'] == 'repay' and repayment_effect_violation(entry, stored['receipt']):
+                    raise WorkspaceError('WORKSPACE_UNREADABLE')
             labeled = self._label_restored_receipts(receipts)
             mapping_copy = copy.deepcopy(mapping)
             entries = self._restore_overlay(document, len(journal))
@@ -281,8 +285,7 @@ class CapitalService:
                    for entry in entries):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
             try:
-                # The journal's accepted receipts have already been checked above.
-                validate_repayment_links(entries, journal)
+                validate_repayment_links(entries, journal, receipts=receipts)
                 recovery.validate_links(entries, journal)
                 slices.validate_links(entries, journal, self.fixtures,
                                       reason_bounds=self.slice_policy.get('bounds') if self.slice_policy else None)

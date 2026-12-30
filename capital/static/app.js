@@ -848,7 +848,9 @@ function validateReceipt(receipt,body){
  const r=receipt.result,c=r?.credit;
  if(!r||r.provenance!=='MOCK_CREDIT_F04_ONLY'||r.applied!==body.op||r.lifecycle_authority!=='IN_MEMORY_FSM'||!c||c.advance_id!==body.advance_id||c.provenance!=='MOCK_CREDIT_F04_ONLY'||!Object.hasOwn(phaseNames,c.phase))throw Error('INVALID_RECEIPT');
  for(const flag of ['funds_executed','economic_finality_claimed','bank_debit_observed','repayment_observed','interest_defined','underwriting_executed','kyc_executed'])if(r[flag]!==false||c[flag]!==false)throw Error('INVALID_RECEIPT');
- if(c.ownership_mutated!==false||c.ticket_ownership_authoritative!==false||c.durable!==false)throw Error('INVALID_RECEIPT');
+ for(const flag of ['ownership_mutated','ticket_ownership_authoritative','durable','license_granted','regulated_product',
+  'collateral_perfected','priority_bound','disposal_controlled','revenue_assigned','admission_granted','legal_debtor_bound',
+  'external_pledge_complete'])if(c[flag]!==false||(Object.hasOwn(r,flag)&&r[flag]!==false))throw Error('INVALID_RECEIPT');
  if(body.op==='default')validateDefaultEvidence(receipt,body,c);
  if(body.op==='reconcile'&&(r.matched!==true||typeof r.state_digest!=='string'||!Number.isSafeInteger(r.entry_count)))throw Error('INVALID_RECEIPT');
 }

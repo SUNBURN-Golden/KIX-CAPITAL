@@ -547,7 +547,8 @@ def verify_raw_pages(raw_pages, *, limits=None):
     except (ValueError, KeyError, TypeError, ArithmeticError):
         return report('OVERLAY_FOLD_MISMATCH')
     try:
-        validate_repayment_links(entries, journal)
+        # Fact pages contain the two journals only, without facade receipts.
+        validate_repayment_links(entries, journal, receipts=None)
         recovery.validate_links(entries, journal)
         slices.validate_links(entries, journal, fixtures.rows)
         from capital.observation_record import validate_links as validate_observations

@@ -524,6 +524,24 @@ class FundingGapTests(unittest.TestCase):
         )
         self.assert_mislinked_repayment_refused(envelope, [*entries, posting])
 
+    def test_detached_repayment_receipt_must_still_match_after_audit(self):
+        service = vectors.book()
+        vectors.draw(service)
+        tick(service, 0, 17)
+        payment = overlay_action(service, 'post_repayment', 'partial-pay', amount_krw=333)
+        original = funding_gap.Capture
+
+        def changed_receipt(service, workspace_id):
+            capture = original(service, workspace_id)
+            stored = capture.receipts[payment['f04']['operation_id']]
+            stored['receipt']['result']['effect']['repay_id'] = 'unrelated'
+            return capture
+
+        with patch.object(funding_gap, 'Capture', changed_receipt):
+            report = self.report(vectors.document(service), sources=[])
+        self.assertTrue(report['audit']['ok'], report['audit'])
+        self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_REPAYMENT_F04_ID_MISMATCH')
+
     def test_coupled_id_shape_alone_cannot_prove_interest_was_paid(self):
         service = vectors.book()
         vectors.draw(service)

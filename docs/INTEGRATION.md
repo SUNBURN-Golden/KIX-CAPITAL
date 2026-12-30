@@ -665,9 +665,17 @@ rotation, repair, network access or input mutation.
   Workspace restore, reconciliation, V3 manifest verification and paginated
   facts verification recompute the principal repayment ID from the posting's
   `overlay_id`. A link to a different F04 operation fails even when its case,
-  journal position, amount and receipt reference match. Offline workspace
-  audit stops at `service_restore` with `WORKSPACE_UNREADABLE`. Direct F04
-  repayments remain valid without an overlay posting.
+  journal position, amount and receipt reference match. Fact pages carry
+  only the journals. Readers with receipts also check that the accepted
+  operation's `result.effect.repay_id` and the matching credit repayment
+  agree with the journal's `body.repay_id` and the posting's `f04_receipt_ref`.
+  The amount and sequence must match as integers. A mismatch makes the
+  manifest `INCOMPLETE` and fails V3 verification with `OVERLAY_FOLD_MISMATCH`.
+  Offline workspace audit stops at `service_restore` with `WORKSPACE_UNREADABLE`.
+  Direct F04 repayments remain valid without an overlay posting. For a
+  direct repayment, the manifest verifier compares the receipt reference
+  when both records are present. The independent SQL audit still checks
+  journal identity, sequence and cumulative principal.
 
   The same route also takes the `overlay-recovery-writeoff` commands (`docs/decisions/CAPITAL_DEFAULT_RECOVERY.md`, human operator only — an agent role gets `403 RECOVERY_AGENT_FORBIDDEN` before any receipt lookup): `post_recovery` `{instance_id, operation_id, op, advance_ref, at_sim_day, amount_krw, source_ref{claim_id,payee_label,source_cut}, quote_ref, approvals?, proposal_id?}` applies observed set-off cash through the decided waterfall (default interest then interest then principal) only under a live quote. Secondary-source recovery is refused with `409 RECOVERY_WATERFALL_ORDER` while any bound-claim source has unconsumed cash; the operator must exhaust primary sources first. This applies before and after write-off. Entries stamp the observed source quotes so replay enforces the same order. `post_writeoff` `{instance_id, operation_id, op, advance_ref, at_sim_day, approvals?, proposal_id?, setoff_declined_reason?}` records the platform write-off (`409 WRITEOFF_NOT_ELIGIBLE` before `default_sim_day + writeoff_days_after_default`, `409 WRITEOFF_SETOFF_AVAILABLE` when observed unconsumed set-off sources remain without `setoff_declined_reason`, `409 DEFAULT_DAY_UNKNOWN` for an unanchored historical default), and `record_acceleration` `{instance_id, operation_id, op, advance_ref, at_sim_day, event, approvals?, proposal_id?}` records a non-margin acceleration event (`BENEFICIARY_INSOLVENCY_NOTICE` or `EVIDENCE_FRAUD_FINDING`). `advance_day` additionally accepts an atomic `writeoff` directive (its own `operation_id`, `advance_ref`, `at_sim_day == to_sim_day`) folded inside the same save. Above `underwriting_depth.two_person_threshold_krw` (default amount basis: FSM outstanding principal; recovery: `amount_krw`; write-off: `writeoff_principal_krw`; recoveries on the same advance and `sim_day` are summed) two distinct `approver_label` values are required, else `409 TWO_PERSON_REQUIRED`. Other refusal codes: `409 RECOVERY_NOT_DEFAULTED`, `RECOVERY_EXCEEDS_CLAIM`, `RECOVERY_SOURCE_EXCEEDED`, `RECOVERY_QUOTE_STALE`. All entries are `SIMULATED` overlay-journal memos; the F04 journal and `state_digest` are untouched and a DEFAULTED case is never revived.
 
@@ -1197,8 +1205,12 @@ The stdout envelope is `KIX_CAPITAL_STATEMENT_TRACE_V1` with `label: SIMULATED`,
 Failures have null statement/provenance and a non-success diagnostic. Historical
 receipt contradictions use `RECEIPT_RESULT_MISMATCH` with operation ID, zero-based
 journal index and persisted receipt pointer. The journal index is null for an
-unlinked receipt's simulation flag failure. Contradictory simulation flags
-fail the audit at `service_restore`. The trace retains the field pointer from
+unlinked receipt's simulation flag failure. Current F04 credit views require
+boolean `false` for every mock disclaimer, including collateral, priority,
+licensing, legal debtor and assignment claims. Legacy partial views without
+credit provenance are checked for each flag present. Contradictory flags
+fail the audit at `service_restore` and V2 or V3 manifest verification with
+`RECEIPT_MISMATCH`. The trace retains the field pointer from
 the captured payload and returns no statement or provenance. The strict JSON audit rejects
 non-finite values, including exponent overflow inside receipt extensions. Exit
 codes are 0 success, 1 capture, audit or consistency failure, 2 argument misuse.

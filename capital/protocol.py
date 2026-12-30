@@ -23,12 +23,14 @@ from settlement_variance import VarianceObservationError, observe_settlement_var
 from shared_exposure import SharedExposureError, observe_shared_exposure
 
 PROVENANCE = 'MOCK_CREDIT_F04_ONLY'
-_OWNERSHIP_FLAGS = ('ownership_mutated', 'ticket_ownership_authoritative')
-_FALSE_FLAGS = (
+_CREDIT_FALSE_FLAGS = (
     'funds_executed', 'economic_finality_claimed', 'bank_debit_observed', 'repayment_observed',
-    'underwriting_executed', 'kyc_executed', 'effects_executed', 'interest_defined', 'durable',
-    *_OWNERSHIP_FLAGS,
+    'underwriting_executed', 'kyc_executed', 'interest_defined', 'durable',
+    'ownership_mutated', 'ticket_ownership_authoritative', 'license_granted', 'regulated_product',
+    'collateral_perfected', 'priority_bound', 'disposal_controlled', 'revenue_assigned',
+    'admission_granted', 'legal_debtor_bound', 'external_pledge_complete',
 )
+_FALSE_FLAGS = (*_CREDIT_FALSE_FLAGS, 'effects_executed')
 
 
 def receipt_violation(receipt):
@@ -43,10 +45,10 @@ def receipt_violation(receipt):
         for flag in _FALSE_FLAGS:
             if row.get(flag, False) is not False:
                 return (*path, flag)
-    # Current F04 credit views carry both explicit ownership disclaimers.
-    # A legacy partial view may lack the credit provenance and these fields.
+    # Current F04 views carry explicit disclaimers. Legacy partial views
+    # without credit provenance still have to honor every flag they include.
     if type(credit) is dict and credit.get('provenance') == PROVENANCE:
-        for flag in _OWNERSHIP_FLAGS:
+        for flag in _CREDIT_FALSE_FLAGS:
             if flag not in credit:
                 return ('result', 'credit', flag)
     return None

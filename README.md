@@ -656,8 +656,10 @@ payee labels are synthetic roles. Historical receipt results are checked against
 the immediate journal prefix, including shared reservations. When present,
 `receipt.funds_executed` and `receipt.result.funds_executed` must both be the
 boolean `false`, even for receipts without a journal entry. Current F04 credit
-views must explicitly set `ownership_mutated` and `ticket_ownership_authoritative`
-to `false`. Contradictory flags fail the workspace audit at restore. The trace
+views must explicitly set all F04 simulation flags to `false`. These include
+`ownership_mutated`, `ticket_ownership_authoritative`, `collateral_perfected`,
+`legal_debtor_bound`, `revenue_assigned` and `external_pledge_complete`.
+Contradictory flags fail the workspace audit at restore. The trace
 still identifies the affected receipt and field. Journal-linked
 receipts also record replay references for these checks. Optional missing fields
 remain `NOT_BOUND`. Unknown extensions and other facade metadata are unvalidated. The

@@ -111,6 +111,15 @@ class InterestTraceTests(unittest.TestCase):
         self.assertEqual(body['totals']['posted_krw']['contract'], formula(90000 * 3 + principal * 6, 700))
         self.assertEqual(first['recorded_payload']['principal'], 90000)
 
+    def test_trace_refuses_a_detached_principal_receipt(self):
+        service = CapitalService()
+        draw_book(service)
+        tick(service, 'first', 0, 3)
+        key = pay(service, 'partial', 5000)['f04']['operation_id']
+        service.receipts[key]['receipt']['result']['effect']['repay_id'] = 'unrelated'
+        with self.assertRaisesRegex(overlay.OverlayError, 'repayment link'):
+            read(service)
+
     def test_same_day_empty_history_and_interest_only_payments(self):
         s = CapitalService(); tick(s, 'bind-before-draw', 0, 1); draw_book(s)
         body = self.check_fold(s)
