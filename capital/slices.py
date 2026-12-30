@@ -1,7 +1,7 @@
 """Provisional SIMULATED claim slices in the overlay; never title or funds.
 
-Pure replay uses stamped observations and policy. Current notes are read only by
-load_policy; settlement observations are bounded witnesses, not an FSM journal.
+Pure replay uses stamped observations and policy. Link validation also checks
+operator context against the independently adopted registry capacity.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from capital.terms import read_decision_block
 from capital.underwriting import BPS_SCALE
 
 NOTE = 'CAPITAL_CLAIM_SLICE_REGISTRY.md'
+_LOAD_BOUNDS = object()
 KINDS = ('SLICE_PROPOSE', 'SLICE_OPEN', 'SLICE_IMPAIR', 'SLICE_RECOURSE', 'SLICE_RESOLVE', 'SLICE_VOID')
 COMMANDS = dict(zip(('register_slice', 'open_slice', 'impair_slice', 'post_slice_recourse', 'resolve_slice', 'void_slice'), KINDS))
 ITEMS = ('registry_storage_location', 'uniqueness_and_open_slice_rule', 'shared_cap_accounting',
@@ -254,11 +255,21 @@ def registry_check(context, face_max):
             'capacity': capacity(state, policy)}
 
 
-def check_capacity(state, kind, ident, policy):
+def check_reason_capacity(reason, bounds):
+    limit = bounds.get('max_string_bytes') if type(bounds) is dict else None
+    if type(limit) is not int or limit < 1:
+        raise SliceError('NOT_BOUND', 400)
+    if len(reason.encode('utf-8')) > limit:
+        raise SliceError('SIMULATION_CAPACITY', detail={'scope': 'claim_slice_registry'})
+
+
+def check_capacity(state, kind, ident, policy, operator_reason=None):
     c = capacity(state, policy)
     b = policy['bounds']
     rows = list(registry(state).values())
     fail = c['entries'] >= b['max_registry_entries']
+    if operator_reason is not None:
+        check_reason_capacity(operator_reason, b)
     if kind == 'SLICE_PROPOSE':
         fail |= c['slices'] >= b['max_slices_total'] or c['non_terminal'] >= b['max_non_terminal_slices']
         fail |= sum(r['beneficiary_role'] == ident['beneficiary_role'] and r['status'] not in TERMINAL for r in rows) >= b['max_non_terminal_per_beneficiary']
@@ -302,7 +313,7 @@ def plan_payload(state, e):
             raise SliceError('NOT_BOUND')
         if command['slice_id'] != sid:
             raise SliceError('INVALID_COMMAND', 400)
-    check_capacity(state, kind, ident, policy)
+    check_capacity(state, kind, ident, policy, p.get('operator_reason'))
     face = ident['slice_face_krw']
     base = {**ident, **labels(), 'command': copy.deepcopy(command), 'policy': copy.deepcopy(policy), 'witness': copy.deepcopy(witness)}
     amount = face
@@ -360,6 +371,8 @@ def plan_payload(state, e):
             base['reason'] = command['reason']
     amount = authority_amount(state, (ident['claim_id'], ident['payee_label']), e['sim_day'], kind, amount, sid)
     base['authority'] = authorize(command, amount, policy)
+    if 'operator_reason' in p:
+        base['operator_reason'] = p['operator_reason']
     return base
 
 
@@ -400,8 +413,10 @@ def entry(operation_id, kind, state, index, payload):
 
 
 def receipt(e):
-    return {'operation_id': e['overlay_id'], 'op': e['payload']['command']['op'], 'outcome': 'APPLIED',
-            'sim_day': e['sim_day'], 'entry': copy.deepcopy(e['payload']), **labels()}
+    payload = e['payload']
+    return {'operation_id': e['overlay_id'], 'op': payload['command']['op'], 'outcome': 'APPLIED',
+            'sim_day': e['sim_day'], 'entry': copy.deepcopy(payload), **labels(),
+            **({'operator_reason': payload['operator_reason']} if 'operator_reason' in payload else {})}
 
 
 def validate_command(command):
@@ -436,6 +451,7 @@ def validate_entry(e):
             elif type(v) is str:
                 if len(v.encode()) > p['policy']['bounds']['max_string_bytes']: raise ValueError('string bound')
             elif type(v) not in (int, bool, type(None)) or (type(v) is int and v < 0): raise ValueError('value')
+        overlay._validate_operator_reason(p)
         walk(p)
         for obs in p['witness']['observations'].values():
             if type(obs['fixture_reclassified']) is not bool or not re.fullmatch(r'[0-9a-f]{64}', obs['claim_view_sha']):
@@ -471,7 +487,7 @@ def fold_entry(state, e):
             reg['sources'][key] = reg['sources'].get(key, 0) + p['amount_krw']
         elif kind == 'SLICE_RESOLVE': row.update(status='RESOLVED', served_krw=p['served_krw'], resolution=p['resolution'])
         elif kind == 'SLICE_VOID': row['status'] = 'VOID'
-        reg['entries'].append(copy.deepcopy(e))
+        reg['entries'].append(copy.deepcopy({**e, 'payload': {key: value for key, value in p.items() if key != 'operator_reason'}}))
     except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
         raise overlay.OverlayError('claim slice semantic fold') from exc
 
@@ -481,7 +497,7 @@ def advance_witness(producer, journal):
             for a in sorted({e['advance_id'] for e in journal})}
 
 
-def validate_links(entries, journal, fixtures=None):
+def validate_links(entries, journal, fixtures=None, *, reason_bounds=_LOAD_BOUNDS):
     """Bind admission to the exact F04 prefix and bounded settlement observations.
 
     A changed settlement cut cannot be replayed from F04. Face and monotonic
@@ -502,6 +518,14 @@ def validate_links(entries, journal, fixtures=None):
         seen.add(e['overlay_id'])
         try:
             p, w = e['payload'], e['payload']['witness']
+            # A proposal stamps the policy reused by every later command. A
+            # consistent fold alone cannot authorize a larger operator note.
+            if 'operator_reason' in p:
+                overlay._validate_operator_reason(p)
+                if reason_bounds is _LOAD_BOUNDS:
+                    # Standalone readers have no service policy. Read the decision once.
+                    reason_bounds = overlay._adopted(read_decision_block(note_path(NOTE)), 'capacity_bounds')
+                check_reason_capacity(p['operator_reason'], reason_bounds)
             if plan_payload(overlay.fold(entries[:position]), e) != p:
                 raise ValueError('claim slice witness')
             prefix = journal[:e['after_journal_index']]

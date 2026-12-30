@@ -76,7 +76,7 @@ Python 3.10 이상. 패키지 설치와 DB는 없다. 저장소 루트에서 실
 
 1. 화면의 기본 역할로 결합 여정(제안, 승인, 정산 결합, 인출, 상환, 종결)을 끝까지 진행하고 export 재생이 맞는지 본다. 금액은 합성 fixture다. 검증: tests/browser/journey.spec.cjs::complete bound lifecycle, repayment and export
 2. 같은 여정이 API에서 액면 예약과 상환 순서를 지키는지 확인한다. 검증: tests/test_capital.py::DomainTests.test_full_journey_and_read_only_settlement
-3. 운영 데스크(#desk) 진단 구역이 건강·workspace 상태·명령/오버레이 용량·op별 receipt 카운터·event_log written/errors/dropped를 `진단 새로고침` 수동 조회로만 서버 값 그대로 보여 주는지 본다. 검증: tests/browser/operator-health-desk.spec.cjs::organizer sees health, capacity and counters that match the APIs, refreshed only on demand
+3. 운영 데스크(#desk) 진단 구역이 건강·workspace 상태·명령/오버레이 용량·op별 receipt 카운터·event_log written/errors/dropped를 데스크 진입·역할 전환·데스크 새로고침 시 권한 범위에서 서버 값 그대로 보여 주는지 본다. `진단 새로고침`으로도 값을 다시 조회할 수 있는지 확인한다. 검증: tests/browser/operator-health-desk.spec.cjs::organizer sees health, capacity and counters that match the APIs, refreshed only on demand
 4. 키보드만으로 `진단 새로고침`에 도달해 Enter로 다시 조회하고 용량 표기가 `현재/최대`로 읽히는지 본다. 검증: tests/browser/operator-health-desk.spec.cjs::keyboard walkthrough reaches the diagnostics refresh and capacity labels stay readable
 5. 조회 실패 시 재시도·복구 조작 없이 unavailable로만 표시되는지 본다. 검증: tests/browser/operator-health-desk.spec.cjs::a failed metrics read shows an unavailable state once, with no retry or repair controls
 6. 서버 재시작 뒤 이전 프로세스의 진단 값이 남지 않고 새 프로세스 카운터만 표시되는지 본다. 검증: tests/browser/operator-health-desk.spec.cjs::a restarted session clears stale diagnostic values back to the new process counters

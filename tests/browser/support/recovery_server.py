@@ -64,6 +64,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     server = build_server(args.port, args.scenario)
     try:
+        print(f'KIX Capital simulation: http://127.0.0.1:{server.server_port}', flush=True)
         server.serve_forever()
     finally:
         server.server_close()

@@ -1,74 +1,8 @@
 const {test, expect} = require('@playwright/test');
-const {spawn, spawnSync} = require('child_process');
-const fs = require('fs');
-const http = require('http');
-const os = require('os');
-const path = require('path');
+const {getJson, startDesk, startServer, withDesk} = require('./helpers/capital-server.cjs');
+const http = require('node:http');
 
-const root = path.resolve(__dirname, '../..');
 const won = value => new Intl.NumberFormat('ko-KR').format(value);
-
-function startServer(port) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-diag-'));
-  const workspace = path.join(directory, 'workspace');
-  const seeded = spawnSync('python3', ['scripts/seed_demo.py', '--workspace', workspace], {cwd: root, encoding: 'utf8'});
-  expect(seeded.status, seeded.stderr).toBe(0);
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), '--workspace', workspace], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return {child, directory};
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function getJson(port, pathname, token) {
-  return new Promise((resolve, reject) => {
-    const headers = token ? {'X-Capital-Token': token} : {};
-    const req = http.get({hostname: '127.0.0.1', port, path: pathname, headers, timeout: 2000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve({status: response.statusCode, body: JSON.parse(data), headers: response.headers}); }
-        catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady(port) {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await getJson(port, '/api/state');
-      if (last.status === 200 && last.body.instance_id) return last.body;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
-}
-
-async function withServer(port, run) {
-  const started = startServer(port);
-  try {
-    await waitReady(port);
-    return await run(`http://127.0.0.1:${port}`);
-  } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
-  }
-}
 
 function watch(page) {
   const seen = {errors: [], posts: [], gets: []};
@@ -84,16 +18,41 @@ function watch(page) {
 const commandPosts = seen => seen.posts.filter(post => post.url !== '/api/session');
 const metricsGets = seen => seen.gets.filter(item => item === '/api/metrics');
 
+test('a restart on an occupied port fails before requesting any state or sending commands', async () => {
+  const requests = [];
+  const listener = http.createServer((request, response) => {
+    requests.push(request.method + ' ' + request.url);
+    response.end(JSON.stringify({instance_id: 'unrelated', local_token: 'SIMULATED'}));
+  });
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  try {
+    await expect(startDesk({port: listener.address().port, seed: false})).rejects.toThrow('Capital fixture exited');
+    expect(requests).toEqual([]);
+  } finally {
+    await new Promise(resolve => listener.close(resolve));
+  }
+});
+
+test('a live child serving a different temporary workspace is rejected', async ({}, testInfo) => {
+  // Override the requested workspace to simulate an otherwise healthy, misconfigured child.
+  const other = testInfo.outputPath('other');
+  const unexpected = startServer({workspace: testInfo.outputDir, args: ['--workspace', other]});
+  try {
+    await expect(unexpected).rejects.toThrow('unexpected workspace');
+  } finally {
+    await unexpected.then(server => server.stop(), () => {});
+  }
+});
+
 test('organizer sees health, capacity and counters that match the APIs, refreshed only on demand', async ({page}) => {
-  await withServer(8961, async base => {
+  await withDesk(async (base, state) => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/#desk`);
     await expect(page.locator('#desk-diag')).toBeVisible();
-    const health = (await getJson(8961, '/api/health')).body;
-    const metrics = (await getJson(8961, '/api/metrics')).body;
-    const state = (await getJson(8961, '/api/state')).body;
-    const overlay = (await getJson(8961, '/api/overlay')).body;
+    const health = (await getJson(base, '/api/health')).body;
+    const metrics = (await getJson(base, '/api/metrics')).body;
+    const overlay = (await getJson(base, '/api/overlay')).body;
     await expect(page.locator('#desk-diag-label')).toContainText('LOCAL_OBSERVABILITY');
     await expect(page.locator('#desk-diag-health')).toContainText('health_status');
     await expect(page.locator('#desk-diag-health')).toContainText(health.status);
@@ -127,7 +86,7 @@ test('organizer sees health, capacity and counters that match the APIs, refreshe
     await expect(page.locator('#notice')).toContainText('합성 데이터로 시작하세요');
     await page.locator('#desk-diag-refresh').click();
     await expect(page.locator('#notice')).toContainText('진단 값을 다시 조회했습니다');
-    const after = (await getJson(8961, '/api/metrics')).body;
+    const after = (await getJson(base, '/api/metrics')).body;
     const offer = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(offer.locator('td').nth(1)).toHaveText(won(after.counters.commands.offer.ACCEPTED));
     expect(metricsGets(seen).length).toBe(before + 1);
@@ -137,7 +96,7 @@ test('organizer sees health, capacity and counters that match the APIs, refreshe
 });
 
 test('auditor gets the same permitted diagnostics; observer gets health only with the server denial shown', async ({page}) => {
-  await withServer(8962, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/#desk`);
@@ -168,7 +127,7 @@ test('auditor gets the same permitted diagnostics; observer gets health only wit
     }
     expect((await observerSwitch).ok()).toBeTruthy();
     await expect(page.locator('#role-status')).toContainText('observer');
-    const health = (await getJson(8962, '/api/health')).body;
+    const health = (await getJson(base, '/api/health')).body;
     await expect(page.locator('#desk-diag-health')).toContainText(health.workspace_status);
     await expect(page.locator('#desk-diag-health')).toContainText('LOCAL_OBSERVABILITY');
     await expect(page.locator('#desk-diag-capacity-rows')).toContainText('metrics:read');
@@ -185,12 +144,12 @@ test('auditor gets the same permitted diagnostics; observer gets health only wit
 });
 
 test('a failed metrics read shows an unavailable state once, with no retry or repair controls', async ({page}) => {
-  await withServer(8963, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     let calls = 0;
     await page.goto(`${base}/#desk`);
     await expect(page.locator('#desk-diag')).toBeVisible();
-    const health = (await getJson(8963, '/api/health')).body;
+    const health = (await getJson(base, '/api/health')).body;
     await expect(page.locator('#desk-diag-health')).toContainText(health.workspace_status);
     await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
     await expect(page.locator('#notice')).toContainText('합성 데이터로 시작하세요');
@@ -214,9 +173,78 @@ test('a failed metrics read shows an unavailable state once, with no retry or re
   });
 });
 
+test('malformed counters clear metrics without hiding valid health or capacity', async ({page}) => {
+  await withDesk(async base => {
+    const seen = watch(page);
+    await page.goto(`${base}/#desk`);
+    const refresh = page.locator('#desk-diag-refresh');
+    const log = page.locator('#desk-diag-eventlog');
+    await expect(log).toContainText('event_log.written');
+    await expect(refresh).toBeEnabled();
+    for (const corrupt of [
+      c => { c.commands.offer = null; },
+      c => { delete c.commands.offer.REJECTED; },
+      c => { c.commands.offer.ACCEPTED = -1; },
+      c => { c.event_log.written = '0'; },
+      c => { c.event_log.dropped = Number.MAX_SAFE_INTEGER + 1; },
+      c => { delete c.event_log.errors; },
+      c => { c.operation_lookups.UNKNOWN = 0.5; },
+      c => { c.rejections.INVALID = false; },
+      c => { c.http_requests.other = null; },
+    ]) {
+      const before = metricsGets(seen).length;
+      await page.route('**/api/metrics', async route => {
+        const body = await (await route.fetch()).json();
+        corrupt(body.counters);
+        await route.fulfill({json: body});
+      }, {times: 1});
+      await refresh.click();
+      await expect(refresh).toBeEnabled();
+      await expect(page.locator('#desk-diag-command-rows')).toContainText('카운터를 표시하지 않습니다');
+      await expect(log).toHaveText('event_logunavailable');
+      await expect(page.locator('#desk-diag-health')).toContainText('LOCAL_OBSERVABILITY');
+      await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.entries');
+      await expect(page.locator('#desk-diag')).not.toContainText(/NaN|undefined/);
+      expect(metricsGets(seen).length).toBe(before + 1);
+    }
+    await refresh.click();
+    await expect(log).toContainText('event_log.written');
+    expect(commandPosts(seen)).toEqual([]);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
+test('malformed uptime and capacity fields leave valid metrics readable', async ({page}) => {
+  await withDesk(async base => {
+    const seen = watch(page);
+    await page.goto(`${base}/#desk`);
+    await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.entries');
+    for (const [routeName, corrupt] of [
+      ['health', body => { body.uptime_seconds = -1; }],
+      ['state', body => { delete body.operation_count; }],
+      ['overlay', body => { body.capacity.entries.max = null; }],
+    ]) {
+      await page.route('**/api/' + routeName, async route => {
+        const body = await (await route.fetch()).json();
+        corrupt(body);
+        await route.fulfill({json: body});
+      }, {times: 1});
+    }
+    await page.locator('#desk-diag-refresh').click();
+    await expect(page.locator('#desk-diag-health .unavailable')).toBeVisible();
+    await expect(page.locator('#desk-diag-capacity-rows .unavailable')).toHaveCount(2);
+    await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
+    await expect(page.locator('#desk-diag')).not.toContainText(/NaN|undefined/);
+    await page.locator('#desk-diag-refresh').click();
+    await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.entries');
+    await expect(page.locator('#desk-diag-health')).toContainText('LOCAL_OBSERVABILITY');
+    expect(commandPosts(seen)).toEqual([]);
+    expect(seen.errors).toEqual([]);
+  });
+});
+
 test('a restarted session clears stale diagnostic values back to the new process counters', async ({page}) => {
-  await withServer(8964, async base => {
-    const state = await waitReady(8964);
+  await withDesk(async (base, state, restart) => {
     const posted = await page.request.post(`${base}/api/commands`, {
       headers: {'X-Capital-Token': state.local_token},
       data: {instance_id: state.instance_id, operation_id: 'diag-stale-1', op: 'offer', advance_id: 'sim-diag-stale', args: {fixture_id: 'sim-committed', amount: 1000}},
@@ -225,14 +253,13 @@ test('a restarted session clears stale diagnostic values back to the new process
     await page.goto(`${base}/#desk`);
     const row = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(row.locator('td').nth(1)).toHaveText('1');
-  });
-  await withServer(8964, async base => {
+    const second = await restart();
+    expect(second.instance_id).not.toBe(state.instance_id);
     const seen = watch(page);
     await page.goto('about:blank');
     await page.goto(`${base}/#desk`);
-    const row = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(row.locator('td').nth(1)).toHaveText('0');
-    const health = (await getJson(8964, '/api/health')).body;
+    const health = (await getJson(base, '/api/health')).body;
     await expect(page.locator('#desk-diag-health')).toContainText(health.workspace_status);
     await expect(page.locator('#desk-diag-label')).toContainText('LOCAL_OBSERVABILITY');
     expect(commandPosts(seen)).toEqual([]);
@@ -241,7 +268,7 @@ test('a restarted session clears stale diagnostic values back to the new process
 });
 
 test('a failed state prerequisite during refresh clears loaded diagnostics in place', async ({page}) => {
-  await withServer(8966, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/#desk`);
@@ -273,7 +300,7 @@ test('a failed state prerequisite during refresh clears loaded diagnostics in pl
 });
 
 test('a failed evidence prerequisite during refresh clears loaded diagnostics in place', async ({page}) => {
-  await withServer(8967, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/#desk`);
@@ -302,10 +329,7 @@ test('a failed evidence prerequisite during refresh clears loaded diagnostics in
 });
 
 test('an in-page server restart clears stale diagnostics without navigating away', async ({page}) => {
-  let started = startServer(8968);
-  try {
-    const base = 'http://127.0.0.1:8968';
-    const first = await waitReady(8968);
+  await withDesk(async (base, first, restart) => {
     const posted = await page.request.post(`${base}/api/commands`, {
       headers: {'X-Capital-Token': first.local_token},
       data: {instance_id: first.instance_id, operation_id: 'diag-inpage-1', op: 'offer', advance_id: 'sim-diag-inpage', args: {fixture_id: 'sim-committed', amount: 1000}},
@@ -317,10 +341,7 @@ test('an in-page server restart clears stale diagnostics without navigating away
     const row = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(row.locator('td').nth(1)).toHaveText('1');
     // Restart on the same port while the page keeps its old token and DOM.
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
-    started = startServer(8968);
-    const second = await waitReady(8968);
+    const second = await restart();
     expect(second.instance_id).not.toBe(first.instance_id);
     await page.locator('#desk-diag-refresh').click();
     await expect(page.locator('#notice')).toContainText('진단 조회에 실패했습니다');
@@ -341,17 +362,11 @@ test('an in-page server restart clears stale diagnostics without navigating away
     const fresh = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(fresh.locator('td').nth(1)).toHaveText('0');
     await expect(page.locator('#desk-diag-label')).toContainText('LOCAL_OBSERVABILITY');
-  } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
-  }
+  });
 });
 
 test('a changed instance with a failing evidence read clears the previous session diagnostics', async ({page}) => {
-  let started = startServer(8969);
-  try {
-    const base = 'http://127.0.0.1:8969';
-    const first = await waitReady(8969);
+  await withDesk(async (base, first, restart) => {
     const posted = await page.request.post(`${base}/api/commands`, {
       headers: {'X-Capital-Token': first.local_token},
       data: {instance_id: first.instance_id, operation_id: 'diag-restart-evidence-1', op: 'offer', advance_id: 'sim-diag-restart-evidence', args: {fixture_id: 'sim-committed', amount: 1000}},
@@ -362,17 +377,13 @@ test('a changed instance with a failing evidence read clears the previous sessio
     await page.goto(`${base}/#desk`);
     const row = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(row.locator('td').nth(1)).toHaveText('1');
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
-    started = startServer(8969);
-    const second = await waitReady(8969);
+    const second = await restart();
     expect(second.instance_id).not.toBe(first.instance_id);
     // Controlled prerequisite failure: let /api/state return the restarted
     // process's real snapshot (the page's old token would otherwise 403),
     // then fail /api/evidence so the new state never reaches the commit.
     await page.route('**/api/state', async route => {
-      const snapshot = await getJson(8969, '/api/state');
-      await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(snapshot.body)});
+      await route.fulfill({status: 200, json: second});
     });
     let failEvidence;
     const evidenceFailure = new Promise(resolve => { failEvidence = resolve; });
@@ -400,17 +411,14 @@ test('a changed instance with a failing evidence read clears the previous sessio
     await expect(page.locator('#desk-diag-label')).toContainText('LOCAL_OBSERVABILITY');
     const fresh = page.locator('#desk-diag-command-rows tr').filter({has: page.getByRole('cell', {name: 'offer', exact: true})});
     await expect(fresh.locator('td').nth(1)).toHaveText('0');
-    const health = (await getJson(8969, '/api/health')).body;
+    const health = (await getJson(base, '/api/health')).body;
     await expect(page.locator('#desk-diag-health')).toContainText(health.workspace_status);
     expect(commandPosts(seen)).toEqual([]);
-  } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
-  }
+  });
 });
 
 test('keyboard walkthrough reaches the diagnostics refresh and capacity labels stay readable', async ({page}) => {
-  await withServer(8965, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.goto(`${base}/#desk`);
     await expect(page.locator('#desk-diag')).toBeVisible();

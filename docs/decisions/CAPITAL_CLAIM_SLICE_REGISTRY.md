@@ -119,7 +119,8 @@
 - **소비.** `claim-slice-registry`가 명령·거절 코드·`/api/overlay` 조회를 구현한다. 새 `typing.Protocol`은 만들지 않는다. 그래서 `docs/SEAMS.md`의 행 추가 의무가 생기지 않고 ShadowPolicyPort 행의 설명만 갱신한다.
 
 ### 3.9 capacity_bounds — ADOPTED
-- **값.** 레지스트리 엔트리 ≤ 256, 슬라이스(전 상태) ≤ 64, 비종결 ≤ 24, 수익자당 비종결 ≤ 3, 슬라이스당 `SLICE_RECOURSE` ≤ 8, 문자열 필드 ≤ 64바이트, 자유 텍스트 없음(`reason`은 열거형이라 개인정보가 들어갈 자리가 없다). 초과는 409 `SIMULATION_CAPACITY`이며 `scope: claim_slice_registry`를 담는다. 축출·자동 VOID는 없다(A-4). 전체 오버레이 상한이 더 낮으면 그것이 이긴다. 서비스가 오버레이 명령을 `MAX_OPERATIONS 500`에 센다면 레지스트리 시연 스크립트 예산은 ≤ 40 operation이다(데모 북 예산 300 안에 든다).
+- **값.** 레지스트리 엔트리 ≤ 256, 슬라이스(전 상태) ≤ 64, 비종결 ≤ 24, 수익자당 비종결 ≤ 3, 슬라이스당 `SLICE_RECOURSE` ≤ 8, 문자열 필드 ≤ 64바이트. 손상·무효 처리의 `reason`은 열거형이다. 초과는 409 `SIMULATION_CAPACITY`이며 `scope: claim_slice_registry`를 담는다. 축출·자동 VOID는 없다(A-4). 전체 오버레이 상한이 더 낮으면 그것이 이긴다. 서비스가 오버레이 명령을 `MAX_OPERATIONS 500`에 센다면 레지스트리 시연 스크립트 예산은 ≤ 40 operation이다(데모 북 예산 300 안에 든다).
+- **운영자 메모(2026-12-30, command-reason-trail).** 아래 `value.free_text` 제한은 슬라이스 업무 필드에 적용한다. 엔트리 payload의 별도 선택 필드 `operator_reason`에는 운영자가 명령의 맥락을 자유롭게 적을 수 있다. JSON 이스케이프 전 출력 가능한 ASCII 1–64바이트만 허용한다. 개인정보를 적지 않는다. 인증이나 승인 증거로 쓰지 않으며 레지스트리 폴드에서 제외한다.
 - **근거.** 줄당 비종결 1개이므로 비종결 수는 어차피 줄 수 이하다. 데모 북은 청구 10건이라 24가 충분하다. 계정·좌석 식별자가 아니라 줄이 키이므로 좌석 규모(RS)와 무관하다.
 
 ### 3.10 export_and_digest_effect — ADOPTED
@@ -343,6 +344,7 @@
     },
     "capacity_bounds": {
       "status": "ADOPTED",
+      "free_text_scope": "value.free_text covers slice domain fields only, including the enumerated impairment and void reasons. The entry payload may also carry operator_reason as free-form operator context (1–64 printable ASCII bytes before JSON escaping). No personal data. It provides no authentication or approval evidence.",
       "value": {
         "max_registry_entries": 256,
         "max_slices_total": 64,

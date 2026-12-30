@@ -409,7 +409,7 @@ class FacadeContractTests(unittest.TestCase):
         routed = self.route('POST', '/api/commands')['request']
         defined = self.doc['definitions']['command_request']
         self.assertEqual(routed, defined)
-        self.assertEqual(len(defined['anyOf']), 3)
+        self.assertEqual(len(defined['anyOf']), 4)
         for branch in defined['anyOf']:
             self.assertEqual(branch['properties']['asset'], {'$ref': '#/definitions/asset_spec'})
             self.assertNotIn('asset', branch['required'])
@@ -417,6 +417,7 @@ class FacadeContractTests(unittest.TestCase):
         shapes = [
             ('offer', {'fixture_id': 'sim-committed', 'amount': 1}),
             ('approve', {}),
+            ('default', {}),
             ('repay', {'amount': 1, 'sequence': 1}),
         ]
         for op, args in shapes:

@@ -103,7 +103,9 @@ authenticated ownership are inferred.
 
 `#desk-diag` is a new sub-section inside `#desk` (outside `#desk-body`) that
 renders existing `GET /api/health`, `GET /api/state`, `GET /api/overlay` and
-`GET /api/metrics` responses verbatim on a manual `진단 새로고침` only: health
+`GET /api/metrics` responses according to the active role. Diagnostics load on
+desk entry and update on role changes and desk refreshes, including the
+dedicated `진단 새로고침` button. The panel displays health
 status/workspace_status, command `operation_count/operation_capacity`, overlay
 `capacity` (`DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY`), per-op
 ACCEPTED/REJECTED receipt counters (transport-duplicate re-returns are counted,
@@ -9199,6 +9201,120 @@ The measured package SHA256 is
 The merge remains staged and uncommitted for the supervisor. No commit, push,
 abort, rebase, reset, external post, real provider call, financial execution,
 real credential use, deployment, upstream modification or protected-path edit occurred.
+
+## command-reason-trail — builder verification (2026-11-10)
+
+Optional `operator_reason` (printable ASCII 0x20–0x7E, 1–200 characters) on
+organizer `POST /api/commands` and all `POST /api/overlay/commands` operations.
+Invalid values return 400 `INVALID_REASON` before idempotency or any apply;
+agents are denied before validation. F04 receipts carry it outside the journal
+fingerprint. Overlay entries and reconstructed receipts carry it as an optional
+key. The capacity check includes the complete serialized envelope, and overlay
+entries also count it toward their applicable entry limit. An over-limit
+command leaves the live producer and persisted workspace untouched. Reason-free
+commands produce byte-identical receipts and entries; `tests/golden/demo.json`,
+`capital/export.py`, the five SHA256-locked vendor files and `.aiops/` are
+unchanged. Both desks render it via text nodes only; the agent lane cannot set
+it. Offline audit reports an `operator_reasons` count/digest block when reasons
+exist and the evidence pack covers reasons through verbatim manifest sections.
+
+Two adopted decision notes carry the supervisor-authorized dated amendments:
+`CAPITAL_REPAYMENT_POSTING.md` (optional command/entry field) and
+`CAPITAL_ACCOUNTS_TAX_LEGAL.md` (`operator_reason` named under the existing
+rule-bound reason-label PII posture; no personal data in free text).
+`tests/test_coa_candidate.py` was repinned in the scoped way the supervisor
+directed: only the two note hashes and the `capital/overlay.py` reviewed
+baseline moved; export, vendor, golden and all fold guards are unchanged.
+The original builder comparison for `tests/vectors/finance_vectors.json` was
+`da3b209` against its main parent `3c2cfaf`. That diff covers
+`facade_read_model`. The later merge `3edb067` also refreshed
+`closeout_digest`. The original comparison of the nine pack vectors covered two
+amended `note_sha256` rows, the decisions-section hash and `content_digest`.
+
+All results are local SIMULATED fixtures on loopback only; `funds_executed=false`.
+No commit, push, PR, issue, comment, external post, real provider call,
+credential, deployment or Protocol/Commerce change occurred.
+
+| Verification actually run | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all 1,492 tests passed in 466.631 s, including the new operator-reason cases in `test_capital.py`, `test_overlay.py`, `test_repayment_posting.py`, `test_workspace_audit.py`, `test_evidence_pack.py` and `test_operator_desk.py`. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven tests passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 37 routes, 276 artifacts, 9 stages. |
+| `python3 scripts/decision_ledger.py` | Exit 0. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; regenerated container matches at the original builder revision `da3b209`. |
+| `python3 scripts/pack_vectors.py --check`; `python3 scripts/workspace_vectors.py --check`; `python3 scripts/manifest_vectors.py --check` | All exit 0; pack drift is only the two amended note SHA256 rows, the decisions-section hash and `content_digest`. |
+| `npm ci --prefer-offline` | Exit 0; restored the pinned `@playwright/test` 1.58.2 dev dependency in this fresh worktree. No lockfile change. |
+| `npm run test:browser` (first attempt) | Failed before tests: port 8765 was already bound by an unrelated long-running process outside this worktree. Not retried on the shared loopback. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; all 78 Chromium tests passed in 1.8 min inside an isolated loopback namespace, including the two new literal-reason specs. No server left running. |
+| `git diff --stat origin/main -- capital/vendor capital/export.py .aiops tests/golden` | Empty; all byte-guarded surfaces identical to main. |
+
+The worktree began with an earlier interrupted attempt; its implementation was
+reviewed against the node plan, kept, and completed here. The full suite was
+run once to green after review; no test, guard or CI assertion was weakened.
+
+### command-reason-trail review round 5 (2026-12-29 KST)
+
+Local SIMULATED checks used the working tree based on `0ac31dc`, Python 3.12.15,
+Node 24.24.0, Playwright 1.58.2 and cached Chromium 156 on isolated loopback.
+The adopted 64-byte string limits apply to external facts and claim slices.
+New commands with 65 or 200 printable characters returned scoped 409
+`SIMULATION_CAPACITY` without changing storage. A 201-character reason returned
+400 `INVALID_REASON`. Both paths accepted 64 bytes of text even when JSON
+escaping increased the size of the serialized entry.
+Offline audit rejected a resealed 65-byte reason on each path.
+
+The browser exercised a rejected command with no cases, successful `reconcile`,
+case switching and auditor receipt lookup. Both reasons stayed literal text
+outside the ordered journal. The facade and service accepted `approvals` with
+`operator_reason` on `default` and rejected `approvals` on draw and reconcile.
+The default receipt passed the offline journal fingerprint check.
+
+All nine stages of `python3 scripts/acceptance.py` passed twice. The first run
+skipped one directory-permission test under the isolated namespace. After
+dropping the extra privileges, all 2,194 unit tests passed without skips on
+the second run. Both runs passed 191 browser tests and eight vendor tests.
+The separate read-only Protocol check verified 113 citations with two
+documented divergences and zero failures. The closeout and finance vector
+generators updated the package hash, test counts and facade contract digest.
+Both runs reproduced the same 8,097-byte closeout digest. The vendor tree
+and goldens match `origin/main` at `288e2c2`.
+
+### command-reason-trail review round 7 (2026-12-30 KST)
+
+On the SIMULATED clock fixture, both `4242df6` and the working tree accepted
+4,194,304 canonical bytes. After extending one `operator_reason` by a single
+ASCII character and recomputing the section checksum, the file occupied
+2,289,665 bytes in UTF-8 and 4,194,305 bytes in canonical JSON. The original
+CLI audit reported `MATCHED` and the pack reported `COMPLETE`. With the fix,
+both commands exited 1. The audit reported `WORKSPACE_UNREADABLE` at
+`service_restore` and the pack reported `INCOMPLETE`. Both left the input intact.
+The same checks cover 4,096 versus 4,097 bytes for a recovery entry and
+1,024 versus 1,025 bytes for both forms of repayment.
+
+The observation and slice capacity notes now distinguish domain codes from
+optional operator context. The slice clarification sits beside `value` because
+`slices.load_policy` hashes that object into the recorded policy. This keeps
+existing slice receipts and goldens byte-identical. Compared with `4242df6`,
+only the two note hashes, decisions section hash and content digest changed
+in the clean pack vector.
+
+### command-reason-trail review round 8 (2026-12-30 KST)
+
+For each SIMULATED fixture, I raised the stored slice policy's
+`max_string_bytes` to 200 and rebuilt the folded state, digest and section
+checksum. I put the operator reason on `SLICE_PROPOSE` in one fixture and on
+the subsequent `SLICE_OPEN` in the other. The workspace audit and evidence
+pack CLIs read the same files before and after the fix.
+
+| Unescaped reason | Audit and pack at `980f2ed` | Audit and pack with the fix |
+| --- | --- | --- |
+| 64 ASCII bytes | `MATCHED`, `COMPLETE` | `MATCHED`, `COMPLETE` |
+| 65 ASCII bytes | `MATCHED`, `COMPLETE` | `WORKSPACE_UNREADABLE` at `service_restore`, `INCOMPLETE` |
+
+Both commands exited 1 for the oversized fixtures with the fix and 0 for
+the other cases. The workspace bytes stayed unchanged in every run.
 
 ## SQL projection cross-check — conflict-fix round 1 (2026-11-10)
 

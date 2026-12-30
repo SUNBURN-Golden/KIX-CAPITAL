@@ -762,7 +762,8 @@ function paintStorage(){const ws=state.workspace,label=$('storage-label'),note=$
 function render(){
  paintStorage();
  if(reconcileCase!==selected){$('reconcile-result').textContent='';reconcileCase=selected;}
- $('session').textContent=`SESSION ${state.instance_id.slice(0,8)} · ${state.operation_count}/${state.operation_capacity}`;
+ const capacity=diagCounts(state,['operation_count','operation_capacity'])?`${state.operation_count}/${state.operation_capacity}`:'unavailable';
+ $('session').textContent=`SESSION ${state.instance_id.slice(0,8)} · ${capacity}`;
  $('source').textContent=`Protocol ${state.source_commit.slice(0,12)}`;
  $('active-count').textContent=number(state.cases.filter(c=>!c.terminal).length);
  $('exposure').textContent=number(state.cases.reduce((sum,c)=>sum+BigInt(c.outstanding_exposure),0n));
@@ -858,8 +859,27 @@ function resetDeskView(){
  paintDeskDiag();
 }
 function overlayOk(body,next){return !!body&&body.mode==='SIMULATED_OVERLAY'&&body.label===MEMO_LABEL&&body.funds_executed===false&&body.workspace_mutated===false&&body.write_authorized===false&&body.f04_journal_written===false&&body.instance_id===next.instance_id&&body.observed_state_digest===next.state_digest&&Number.isSafeInteger(body.sim_day)&&Array.isArray(body.advances)&&!!body.margin;}
-function healthOk(body){return !!body&&body.mode==='LOCAL_OBSERVABILITY'&&(body.status==='ok'||body.status==='degraded')&&Number.isSafeInteger(body.uptime_seconds)&&typeof body.workspace_status==='string';}
-function metricsOk(body,next){return !!body&&body.mode==='LOCAL_OBSERVABILITY'&&body.label==='SIMULATED'&&body.instance_id===next.instance_id&&Number.isSafeInteger(body.uptime_seconds)&&body.funds_executed===false&&body.external_exporters==='NOT_BOUND'&&body.tracing==='NOT_BOUND'&&body.alerting==='NOT_BOUND'&&body.network_sinks==='NOT_BOUND'&&!!body.workspace&&typeof body.workspace.kind==='string'&&typeof body.workspace.status==='string'&&!!body.counters&&!!body.counters.commands&&!!body.counters.event_log;}
+function healthOk(body){return !!body&&body.mode==='LOCAL_OBSERVABILITY'&&(body.status==='ok'||body.status==='degraded')&&diagCount(body.uptime_seconds)&&typeof body.workspace_status==='string';}
+const diagCount=value=>Number.isSafeInteger(value)&&value>=0;
+const diagRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const diagCounts=(row,keys)=>diagRecord(row)&&keys.every(key=>diagCount(row[key]));
+function metricsOk(body,next){
+ if(!body||body.mode!=='LOCAL_OBSERVABILITY'||body.label!=='SIMULATED'||body.instance_id!==next.instance_id||
+    !diagCount(body.uptime_seconds)||body.funds_executed!==false||body.external_exporters!=='NOT_BOUND'||
+    body.tracing!=='NOT_BOUND'||body.alerting!=='NOT_BOUND'||body.network_sinks!=='NOT_BOUND'||
+    typeof body.workspace?.kind!=='string'||typeof body.workspace.status!=='string'||!diagRecord(body.counters))return false;
+ const {commands,event_log,operation_lookups,rejections,http_requests}=body.counters;
+ const rowsOk=(rows,keys)=>diagRecord(rows)&&Object.hasOwn(rows,'other')&&Object.values(rows).every(row=>diagCounts(row,keys));
+ return rowsOk(commands,['ACCEPTED','REJECTED'])&&rowsOk(http_requests,['2xx','4xx','5xx'])&&
+  diagCounts(operation_lookups,['KNOWN','UNKNOWN'])&&diagRecord(rejections)&&Object.values(rejections).every(diagCount)&&
+  diagCounts(event_log,['written','errors','dropped','max_bytes'])&&typeof event_log.enabled==='boolean';
+}
+const capacityLabel='DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY';
+const capacityGroups=['entries','decision_records','agent_proposals'];
+const capacityBounds=['entry_max_bytes','sim_day_max','max_step_days','envelope_max_bytes'];
+function overlayCapacityOk(cap){
+ return cap?.label===capacityLabel&&diagCounts(cap,capacityBounds)&&capacityGroups.every(key=>diagCounts(cap[key],['current','max']));
+}
 async function loadDeskDiagnostics(next,current){
  const diag={instance_id:next.instance_id};
  const healthDecision=next.auth.permissions['health:read'];
@@ -1002,7 +1022,7 @@ function deskAdvanceState(){
  if(!overlay)return {enabled:false,reason:deskData?.overlayError||'오버레이를 불러오는 중입니다.'};
  if(overlay.status!=='BOUND')return {enabled:false,reason:overlay.reason?`${overlay.status} · ${overlay.reason}`:overlay.status};
  if(overlay.workspace_status!=='ACTIVE')return {enabled:false,reason:`workspace_status=${overlay.workspace_status}`};
- const step=typeof overlay.capacity==='object'?` · max_step_days=${overlay.capacity.max_step_days}`:'';
+ const step=diagCount(overlay.capacity?.max_step_days)?` · max_step_days=${overlay.capacity.max_step_days}`:'';
  return {enabled:true,reason:`${state.auth.permissions['overlay:command'].reason}${step}`};
 }
 function deskKey(c){return `${state.instance_id}:${state.state_digest}:${c.advance_id}:${deskData?.cashflow?.snapshot_digest}:${sessionGeneration}`;}
@@ -1210,37 +1230,56 @@ function paintDeskOverlay(){
   return tr;
  }));
 }
-function timelineRows(manifest,c){
+function timelineRows(manifest,c,cases){
  const rows=[];
  manifest.sections.journal.body.entries.forEach((entry,index)=>{
-  if(entry.advance_id===c.advance_id)rows.push({key:[index,1,index],cells:[`#${index}`,'F04 저널','—',entry.op,entry.idempotency_key],journalIndex:index,operationId:entry.idempotency_key});
+  if(!c||entry.advance_id!==c.advance_id)return;
+  const reason=manifest.sections.receipts?.body.receipts[entry.idempotency_key]?.receipt?.operator_reason;
+  rows.push({key:[index,1,index],cells:[`#${index}`,'F04 저널','—',entry.op,entry.idempotency_key,typeof reason==='string'?reason:'—'],journalIndex:index,operationId:entry.idempotency_key});
  });
  const overlay=manifest.sections.overlay?manifest.sections.overlay.body.journal:[];
  overlay.forEach((entry,n)=>{
   const payload=entry.payload||{};
-  const ref=Object.hasOwn(payload,'advance_id')?payload.advance_id:payload.advance_ref;
-  const own=ref===c.advance_id,global=entry.kind==='clock'||entry.kind==='terms_binding';
+  const reason=typeof payload.operator_reason==='string'?payload.operator_reason:null;
+  const advance=Object.hasOwn(payload,'advance_id')?payload.advance_id:payload.advance_ref;
+  const claimContext=advance===undefined&&reason!==null&&typeof payload.claim_id==='string';
+  const matchesClaim=item=>payload.claim_id===item.claim_id||payload.claim_id===item.settlement_id;
+  const own=c&&(advance===c.advance_id||(claimContext&&matchesClaim(c)));
+  const global=entry.kind==='clock'||entry.kind==='terms_binding'||(claimContext&&!cases.some(matchesClaim));
   if(!own&&!global)return;
-  const detail=`operation_id=${entry.overlay_id} · `+Object.entries(payload).filter(([key,value])=>key!=='advance_id'&&key!=='advance_ref'&&['string','number','boolean'].includes(typeof value)).map(([key,value])=>`${key}=${value}`).join(' · ')+(payload.allocation?` · recorded allocation=${JSON.stringify(payload.allocation)}`:'');
-  rows.push({key:[entry.after_journal_index,0,n],cells:[`@${entry.after_journal_index}`,own?'오버레이':'오버레이 · 전역',String(entry.sim_day),entry.kind,detail],overlayIndex:n,overlayId:entry.overlay_id});
+  const detail=`operation_id=${entry.overlay_id} · `+Object.entries(payload).filter(([key,value])=>key!=='advance_id'&&key!=='advance_ref'&&key!=='operator_reason'&&['string','number','boolean'].includes(typeof value)).map(([key,value])=>`${key}=${value}`).join(' · ')+(payload.allocation?` · recorded allocation=${JSON.stringify(payload.allocation)}`:'');
+  rows.push({key:[entry.after_journal_index,0,n],cells:[`@${entry.after_journal_index}`,own?'오버레이':'오버레이 · 전역',String(entry.sim_day),entry.kind,detail,reason??'—'],overlayIndex:n,overlayId:entry.overlay_id});
  });
  rows.sort((a,b)=>a.key[0]-b.key[0]||a.key[1]-b.key[1]||a.key[2]-b.key[2]);
  return rows;
 }
+function timelineRowElement(row){
+ const tr=document.createElement('tr');
+ tr.tabIndex=-1;
+ tr.dataset.source=row.cells[1];
+ if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
+ if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
+ for(const value of row.cells)tr.append(textElement('td',value));
+ return tr;
+}
+function receiptsWithoutJournalRows(manifest){
+ const keys=new Set(manifest.sections.journal.body.entries.map(entry=>entry.idempotency_key));
+ return Object.entries(manifest.sections.receipts.body.receipts).filter(([key])=>!keys.has(key));
+}
 function paintDeskTimeline(c){
  const body=$('desk-timeline-rows'),note=$('desk-timeline-note');
- if(!c||!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
- const rows=timelineRows(deskData.manifest,c);
- note.textContent=`${c.advance_id} · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
- body.replaceChildren(...rows.map(row=>{
-  const tr=document.createElement('tr');
-  tr.tabIndex=-1;
-  tr.dataset.source=row.cells[1];
-  if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
-  if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
-  for(const value of row.cells)tr.append(textElement('td',value));
-  return tr;
+ const reasons=deskData.manifest?receiptsWithoutJournalRows(deskData.manifest)
+  .filter(([,value])=>typeof value?.receipt?.operator_reason==='string'):[];
+ $('desk-workspace-reasons').hidden=!reasons.length;
+ $('desk-workspace-receipts').replaceChildren(...reasons.map(([key,{receipt}])=>{
+  const item=textElement('li',`${key} · ${receipt.outcome} · `);
+  item.append(textElement('span',receipt.operator_reason));
+  return item;
  }));
+ if(!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
+ const rows=timelineRows(deskData.manifest,c,state.cases);
+ note.textContent=`${c?c.advance_id+' 및 ':''}작업공간 이벤트 · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
+ body.replaceChildren(...rows.map(timelineRowElement));
 }
 
 // Repayment desk: server values only. No quote is treated as a posting promise.
@@ -1396,22 +1435,18 @@ function paintDeskAudit(c){
  $('desk-audit-content').hidden=!compatible;
  if(!compatible)return;
  $('desk-audit-scope').textContent=`${manifest.label} · ${manifest.status} · cut=${report.cut} · overlay_state_digest=${overlay?.overlay_state_digest??'—'} · bank_reconciliation=${report.bank_reconciliation}`;
+ $('desk-audit-chain').replaceChildren(...timelineRows(manifest,c,state.cases).map(row=>{
+  const tr=timelineRowElement(row);
+  const entry=row.cells[1]==='F04 저널'?entries[row.key[0]]:null;
+  const receipt=entry?receipts[entry.idempotency_key]?.receipt:null;
+  tr.append(textElement('td',receipt?JSON.stringify(receipt):'—'));
+  return tr;
+ }));
  if(c){
-  $('desk-audit-chain').replaceChildren(...timelineRows(manifest,c).map(row=>{
-   const tr=document.createElement('tr');
-   tr.tabIndex=-1;
-   if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
-   if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
-   const entry=row.cells[1]==='F04 저널'?entries[row.key[0]]:null;
-   const receipt=entry?receipts[entry.idempotency_key]?.receipt:null;
-   for(const value of [...row.cells,receipt?JSON.stringify(receipt):'—'])tr.append(textElement('td',value));
-   return tr;
-  }));
   const fixture=audit.evidence.rows.filter(row=>typeof c.claim_id==='string'&&row.claim_id===c.claim_id||typeof c.settlement_id==='string'&&row.claim_id===c.settlement_id);
   $('desk-audit-fixture').textContent=fixture.length?JSON.stringify(fixture,null,2):'READ_ONLY_FIXTURE · 선택 사례의 서버 식별자와 연결된 근거 없음';
  }
- const keys=new Set(entries.map(entry=>entry.idempotency_key));
- $('desk-audit-receipts').replaceChildren(...Object.entries(receipts).filter(([key])=>!keys.has(key)).map(([key,value])=>textElement('li',`${key} · no F04 journal row · ${JSON.stringify(value.receipt)}`)));
+ $('desk-audit-receipts').replaceChildren(...receiptsWithoutJournalRows(manifest).map(([key,value])=>textElement('li',`${key} · no F04 journal row · ${JSON.stringify(value.receipt)}`)));
  $('desk-audit-checks').replaceChildren(...report.checks.map(check=>{const tr=document.createElement('tr');for(const value of [check.id,check.status,check.detail??'—'])tr.append(textElement('td',value));return tr;}));
  $('desk-audit-gaps').replaceChildren(...report.not_bound.map(row=>textElement('li',`${row.id} · ${row.status} · ${row.meaning??'—'}`)));
  $('desk-audit-unknown').textContent=JSON.stringify({unknown_policy:report.unknown_policy,unknown_unresolved:report.unknown_unresolved},null,2);
@@ -1424,7 +1459,7 @@ function invalidateDeskDiag(reason){
 function paintDeskDiag(){
  const label=$('desk-diag-label'),health=$('desk-diag-health'),capacity=$('desk-diag-capacity-rows'),commands=$('desk-diag-command-rows'),eventlog=$('desk-diag-eventlog'),gaps=$('desk-diag-gaps');
  health.replaceChildren();capacity.replaceChildren();commands.replaceChildren();eventlog.replaceChildren();gaps.replaceChildren();
- $('desk-diag-note').textContent='프로세스 로컬 카운터입니다. 서버 재시작 시 0부터 다시 셉니다. ACCEPTED·REJECTED는 반환된 receipt마다 세므로 transport duplicate 재반환도 ACCEPTED에 더해집니다. metrics 응답은 그 조회 요청 자신을 세지 않습니다. health ok는 대사 일치·내구성·출시 준비를 뜻하지 않습니다. 수동 새로고침만 있고 자동 폴링·재시도·복구 조작은 없습니다. 조회 실패나 세션 변경 시 이전 값을 지우고 unavailable로 표시합니다.';
+ $('desk-diag-note').textContent='프로세스 로컬 카운터입니다. 서버 재시작 시 0부터 다시 셉니다. ACCEPTED·REJECTED는 반환된 receipt마다 세므로 transport duplicate 재반환도 ACCEPTED에 더해집니다. metrics 응답은 그 조회 요청 자신을 세지 않습니다. health ok는 대사 일치·내구성·출시 준비를 뜻하지 않습니다. 데스크를 열거나 역할을 바꾸거나 데스크를 새로고침하면 진단 값도 갱신됩니다. 자동 폴링·재시도·복구 조작은 없습니다. 조회 실패나 세션 변경 시 이전 값을 지우고 unavailable로 표시합니다.';
  const deniedRow=(name,text)=>{const tr=document.createElement('tr');tr.append(textElement('td',name));const cell=textElement('td',text,'unavailable');cell.colSpan=2;tr.append(cell);return tr;};
  const diagRow=(name,value,tag)=>{const tr=document.createElement('tr');for(const item of [name,value,tag])tr.append(textElement('td',item));return tr;};
  if(diagUnavailable){
@@ -1439,7 +1474,7 @@ function paintDeskDiag(){
  const diag=deskData?.diag;
  if(!diag){label.textContent='진단을 불러오는 중입니다.';return;}
  if(diag.instance_id!==state?.instance_id){label.textContent='세션이 바뀌어 이전 진단 값을 지웠습니다. 진단 새로고침으로 다시 조회하세요.';return;}
- label.textContent='마지막 수동 조회 시점의 프로세스 진단입니다. LOCAL_OBSERVABILITY · SIMULATED.';
+ label.textContent='마지막 조회 시점의 프로세스 진단입니다. LOCAL_OBSERVABILITY · SIMULATED.';
  const h=diag.health;
  if(h)for(const [name,value] of [['health_status',h.status],['workspace_status',h.workspace_status],['uptime_seconds',h.uptime_seconds],['mode',h.mode]])health.append(textElement('dt',name),textElement('dd',String(value)));
  else health.append(textElement('dt','health'),textElement('dd',diag.healthError||'unavailable','unavailable'));
@@ -1449,11 +1484,12 @@ function paintDeskDiag(){
   commands.append(deniedRow('metrics',reason));
   return;
  }
- capacity.append(diagRow('commands.receipts',`${number(state.operation_count)}/${number(state.operation_capacity)}`,'DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY'));
+ if(diagCounts(state,['operation_count','operation_capacity']))capacity.append(diagRow('commands.receipts',`${number(state.operation_count)}/${number(state.operation_capacity)}`,capacityLabel));
+ else capacity.append(deniedRow('commands.receipts','unavailable'));
  const cap=diag.overlayCapacity;
- if(cap&&typeof cap==='object'){
-  for(const [name,item] of [['overlay.entries',cap.entries],['overlay.decision_records',cap.decision_records],['overlay.agent_proposals',cap.agent_proposals]])if(item)capacity.append(diagRow(name,`${number(item.current)}/${number(item.max)}`,cap.label));
-  for(const name of ['entry_max_bytes','sim_day_max','max_step_days','envelope_max_bytes'])if(typeof cap[name]==='number')capacity.append(diagRow(`overlay.${name}`,number(cap[name]),cap.label));
+ if(overlayCapacityOk(cap)){
+  for(const name of capacityGroups)capacity.append(diagRow(`overlay.${name}`,`${number(cap[name].current)}/${number(cap[name].max)}`,cap.label));
+  for(const name of capacityBounds)capacity.append(diagRow(`overlay.${name}`,number(cap[name]),cap.label));
  }else if(cap==='NOT_BOUND')capacity.append(diagRow('overlay.capacity','NOT_BOUND','NOT_BOUND'));
  else capacity.append(deniedRow('overlay.capacity','unavailable'));
  const m=diag.metrics;
@@ -1465,10 +1501,10 @@ function paintDeskDiag(){
  }
  for(const [op,counts] of Object.entries(m.counters.commands)){const tr=document.createElement('tr');for(const value of [op,number(counts.ACCEPTED),number(counts.REJECTED)])tr.append(textElement('td',value));commands.append(tr);}
  const el=m.counters.event_log;
- const lookups=m.counters.operation_lookups||{};
- const rejections=Object.entries(m.counters.rejections||{}).map(([code,count])=>`${code} ${count}`).join(' · ')||'없음';
+ const lookups=m.counters.operation_lookups;
+ const rejections=Object.entries(m.counters.rejections).map(([code,count])=>`${code} ${count}`).join(' · ')||'없음';
  for(const [name,value] of [['workspace',`${m.workspace.kind} · ${m.workspace.status}`],['event_log.enabled',el.enabled],['event_log.written',el.written],['event_log.errors',el.errors],['event_log.dropped',el.dropped],['event_log.max_bytes',el.max_bytes],['rejections',rejections],['operation_lookups',`KNOWN ${lookups.KNOWN} · UNKNOWN ${lookups.UNKNOWN}`]])eventlog.append(textElement('dt',name),textElement('dd',typeof value==='number'?number(value):String(value)));
- const http=Object.entries(m.counters.http_requests||{}).filter(([,classes])=>classes['2xx']+classes['4xx']+classes['5xx']>0).map(([route,classes])=>`${route} 2xx ${classes['2xx']} · 4xx ${classes['4xx']} · 5xx ${classes['5xx']}`).join('\n');
+ const http=Object.entries(m.counters.http_requests).filter(([,classes])=>classes['2xx']||classes['4xx']||classes['5xx']).map(([route,classes])=>`${route} 2xx ${classes['2xx']} · 4xx ${classes['4xx']} · 5xx ${classes['5xx']}`).join('\n');
  if(http)eventlog.append(textElement('dt','http_requests'),textElement('dd',http));
  for(const name of ['external_exporters','tracing','alerting','network_sinks'])gaps.append(textElement('li',`${name} · ${m[name]}`));
 }

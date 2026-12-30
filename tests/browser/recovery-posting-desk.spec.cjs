@@ -1,45 +1,22 @@
 const {test, expect} = require('@playwright/test');
-const {spawn} = require('child_process');
+const {startServer, getJson} = require('./helpers/capital-server.cjs');
 const fs = require('fs');
-const http = require('http');
-const os = require('os');
 const path = require('path');
 
 const root = path.resolve(__dirname, '../..');
 const storageKey = 'kix-capital-pending-v1';
-const port = 8951;
-const base = `http://127.0.0.1:${port}`;
-
-function getState() {
-  return new Promise((resolve, reject) => {
-    const req = http.get(`${base}/api/state`, {timeout: 500}, response => {
-      let body = '';
-      response.on('data', chunk => body += chunk);
-      response.on('end', () => {try {resolve(JSON.parse(body));} catch (error) {reject(error);}});
-    });
-    req.on('error', reject);
-    req.on('timeout', () => req.destroy(Error('timeout')));
-  });
-}
+let base;
+const getState = async () => (await getJson(base, '/api/state')).body;
 
 async function withServer(scenario, run) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-recovery-desk-'));
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['tests/browser/support/recovery_server.py', '--port', String(port), '--scenario', scenario], {cwd: root, stdio: ['ignore', log, log]});
-  fs.closeSync(log);
+  const server = await startServer({
+    command: ['tests/browser/support/recovery_server.py'], args: ['--scenario', scenario],
+  });
   try {
-    await expect.poll(async () => {
-      if (child.exitCode !== null) throw Error(fs.readFileSync(path.join(directory, 'server.log'), 'utf8'));
-      try {return !!(await getState()).instance_id;} catch {return false;}
-    }, {timeout: 8000}).toBe(true);
+    base = server.base;
     await run();
   } finally {
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise(resolve => child.once('exit', resolve));
-      child.kill('SIGTERM');
-      await exited;
-    }
-    fs.rmSync(directory, {recursive: true, force: true});
+    await server.stop();
   }
 }
 

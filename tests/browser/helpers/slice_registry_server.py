@@ -66,7 +66,7 @@ def main():
         if args.shadow_not_bound:
             # Fault setup uses the real missing-note evaluator, not invented fields.
             server.service.shadow = DecisionNoteShadow(ROOT / 'tests' / '__SIMULATED_missing_shadow_note__.md')
-        print('SIMULATED_DISPOSABLE_BOOK loopback ready', flush=True)
+        print(f'KIX Capital simulation: http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

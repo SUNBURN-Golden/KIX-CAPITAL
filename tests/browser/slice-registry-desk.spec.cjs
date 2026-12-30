@@ -1,20 +1,14 @@
 const {test,expect}=require('@playwright/test');
-const {spawn}=require('child_process');
-const path=require('path');
-const root=path.resolve(__dirname,'../..');
-const base='http://127.0.0.1:8951';
-let child,serverLog,allCommandPosts;
-async function startServer(request,empty=false,shadowNotBound=false){
- serverLog='';
- child=spawn('python3',['tests/browser/helpers/slice_registry_server.py','--port','8951',...(empty?['--empty']:[]),...(shadowNotBound?['--shadow-not-bound']:[])],{cwd:root,stdio:['ignore','pipe','pipe']});
- child.stdout.on('data',data=>serverLog+=data);child.stderr.on('data',data=>serverLog+=data);
- await expect.poll(async()=>{try{return (await request.get(base+'/api/state')).status();}catch{return 0;}},{message:'SIMULATED fixture server: '+serverLog}).toBe(200);
+const {startServer} = require('./helpers/capital-server.cjs');
+let server, base, allCommandPosts;
+async function startRegistry(args = []) {
+ const port = server?.port;
+ await server?.stop();
+ server = await startServer({port, command: ['tests/browser/helpers/slice_registry_server.py'], args});
+ base = server.base;
 }
-async function stopServer(){
- if(child&&child.exitCode===null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill('SIGTERM');await exited;}
-}
-test.beforeEach(async({request,page})=>{allCommandPosts=[];page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname!=='/api/session')allCommandPosts.push(r.url());});await startServer(request);});
-test.afterEach(async()=>{try{expect(allCommandPosts).toEqual([]);}finally{await stopServer();}});
+test.beforeEach(async({page})=>{allCommandPosts=[];page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname!=='/api/session')allCommandPosts.push(r.url());});await startRegistry();});
+test.afterEach(async()=>{try{expect(allCommandPosts).toEqual([]);}finally{await server?.stop();server=null;}});
 async function open(page,role='organizer'){
  await page.addInitScript(role=>{if(!sessionStorage.getItem('kix-capital-role'))sessionStorage.setItem('kix-capital-role',role);},role);
  await page.goto(base+'/#desk');
@@ -194,7 +188,7 @@ test('role transition and desk exit synchronously retire current quotes',async({
 });
 
 test('real disposable empty registry is explicit',async({page,request})=>{
- await stopServer();await startServer(request,true);
+ await startRegistry(['--empty']);
  await page.goto(base+'/#desk');await expect(page.locator('#slices-status')).toContainText('EMPTY');
  await expect(page.locator('#slices-rows tr')).toHaveCount(0);await expect(page.locator('#slices-quote')).toBeHidden();
  const listing=await (await request.get(base+'/api/overlay/slices')).json();
@@ -203,7 +197,7 @@ test('real disposable empty registry is explicit',async({page,request})=>{
 test('real restart rejects an old local token and refresh requires fresh explicit inspection',async({page,request})=>{
  const seen=watch(page);await open(page);await inspect(page);
  const before=await (await request.get(base+'/api/state')).json();
- await stopServer();await startServer(request);
+ await startRegistry();
  const after=await (await request.get(base+'/api/state')).json();expect(after.instance_id).not.toBe(before.instance_id);
  await page.locator('#slices-refresh').click();await expect(page.locator('#slices-status')).toContainText('STALE_SESSION');
  await expect(page.locator('#slices-quote')).toBeHidden();await expect(page.locator('#slices-rows tr')).toHaveCount(0);
@@ -214,7 +208,7 @@ test('real restart rejects an old local token and refresh requires fresh explici
 });
 
 test('real missing-shadow-note quote envelope remains explicitly SHADOW_NOT_BOUND',async({page,request})=>{
- await stopServer();await startServer(request,false,true);await open(page);
+ await startRegistry(['--shadow-not-bound']);await open(page);
  const {body}=await inspect(page);expect(body.quote.status).toBe('SHADOW_NOT_BOUND');
  expect(body.quote.missing_inputs).toBeUndefined();expect(body.quote.input_source).toBeUndefined();
  await expect(page.locator('#slices-quote-status')).toContainText('SHADOW_NOT_BOUND');

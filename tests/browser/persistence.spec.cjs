@@ -1,64 +1,16 @@
 const {test, expect} = require('@playwright/test');
-const {spawn} = require('child_process');
+const {startServer, getJson} = require('./helpers/capital-server.cjs');
 const fs = require('fs');
-const http = require('http');
 const os = require('os');
 const path = require('path');
 
-const PORT = 8871;
-const root = path.resolve(__dirname, '../..');
-
-function startServer(directory) {
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(PORT), '--workspace', directory], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return child;
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function readState() {
-  return new Promise((resolve, reject) => {
-    const req = http.get({hostname: '127.0.0.1', port: PORT, path: '/api/state', timeout: 1000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve(JSON.parse(data)); } catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady() {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await readState();
-      if (last && last.instance_id && last.workspace && last.workspace.status === 'ACTIVE' && last.workspace.kind === 'LOCAL_FILE_WORKSPACE') return last;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
-}
-
 test('stale tab acknowledges a restarted file workspace and does not resend', async ({page}) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-ws-'));
-  let child = startServer(directory);
+  let server;
   try {
-    const first = await waitReady();
-    await page.goto(`http://127.0.0.1:${PORT}/`);
+    server = await startServer({workspace: directory});
+    const {base, port, state: first} = server;
+    await page.goto(`${base}/`);
     await expect(page.locator('#notice')).toContainText('합성 데이터');
     await expect(page.locator('#storage-label')).toHaveText('로컬 파일 작업공간');
     await expect(page.locator('#storage-note')).toContainText('stage5');
@@ -74,11 +26,11 @@ test('stale tab acknowledges a restarted file workspace and does not resend', as
     const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('kix-capital-pending-v1')));
     expect(pending.instance_id).toBe(first.instance_id);
     expect(pending.op).toBe('approve');
-    const digest = (await readState()).state_digest;
+    const digest = (await getJson(base, '/api/state')).body.state_digest;
 
-    await stopServer(child);
-    child = startServer(directory);
-    const second = await waitReady();
+    await server?.stop();
+    server = await startServer({workspace: directory, port});
+    const second = server.state;
     expect(second.instance_id).not.toBe(first.instance_id);
     expect(second.state_digest).toBe(digest);
     expect(second.cases.map(item => item.advance_id)).toContain(advanceId);
@@ -104,13 +56,13 @@ test('stale tab acknowledges a restarted file workspace and does not resend', as
     expect(posts).toBe(0);
     await expect(page.locator('#phase')).toHaveText('제안됨 · OFFERED');
     await expect(page.locator('#case-title')).toHaveText(advanceId);
-    const restored = await (await page.request.get(`http://127.0.0.1:${PORT}/api/operations/${encodeURIComponent(offer.operation_id)}?instance_id=${encodeURIComponent(second.instance_id)}`)).json();
+    const restored = await (await page.request.get(`${base}/api/operations/${encodeURIComponent(offer.operation_id)}?instance_id=${encodeURIComponent(second.instance_id)}`)).json();
     expect(restored.outcome).toBe('ACCEPTED');
     expect(restored.operation_id).toBe(offer.operation_id);
     expect(restored.instance_id).toBe(first.instance_id);
     expect(restored.instance_id).not.toBe(second.instance_id);
   } finally {
-    await stopServer(child);
+    await server?.stop();
     fs.rmSync(directory, {recursive: true, force: true});
   }
 });
