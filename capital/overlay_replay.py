@@ -1,6 +1,13 @@
 """Cross-journal checks on folded simulation entries. Never issue a command."""
 
+import hashlib
+
 from capital import overlay
+
+
+def f04_repayment_operation_id(operation_id):
+    """Derive the F04 principal repay ID for an overlay command per the repayment decision."""
+    return 'rp-' + hashlib.sha256(f'KIX_CAPITAL_REPAY_F04_V1|{operation_id}'.encode()).hexdigest()[:32]
 
 
 def restore_entries(section, journal_length):
@@ -37,7 +44,8 @@ def validate_repayment_links(entries, journal):
         if not 0 <= index < len(journal):
             raise overlay.OverlayError('repayment position')
         row = journal[index]
-        if (row['op'] != 'repay' or row['idempotency_key'] != key
+        if (key != f04_repayment_operation_id(entry['overlay_id'])
+                or row['op'] != 'repay' or row['idempotency_key'] != key
                 or row['advance_id'] != payload['advance_ref']
                 or type(row['body']['amount']) is not int
                 or row['body']['amount'] != payload['allocation']['principal_krw']

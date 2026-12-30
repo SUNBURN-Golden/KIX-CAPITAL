@@ -9,10 +9,9 @@ from collections import defaultdict
 from pathlib import Path
 
 from capital import audit, forecast, overlay, portfolio_snapshot, recovery, resources, shadow, slices, strict_json
-from capital.overlay_replay import journal_day
+from capital.overlay_replay import f04_repayment_operation_id, journal_day
 from capital.evidence import offline_service
 from capital.policy import DecisionNoteSettlementPolicy
-from capital.service import f04_repayment_operation_id
 from capital.store import FILE_NAME, read_regular_bytes
 
 SCHEDULE_MAX_BYTES = 1024 * 1024

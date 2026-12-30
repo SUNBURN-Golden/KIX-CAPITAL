@@ -166,7 +166,7 @@ def start(host=LOOPBACK, port=0, fault_delay=1.0):
     fake.port = bound_port
     fake.url = f'http://{bound_host}:{bound_port}'
     fake.thread = threading.Thread(
-        target=httpd.serve_forever, name='local-fake-observation', daemon=True)
+        target=httpd.serve_forever, kwargs={'poll_interval': 0.02}, name='local-fake-observation', daemon=True)
     fake.thread.start()
     try:
         fake.wait_ready()

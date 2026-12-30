@@ -134,7 +134,7 @@ class AcceptanceTests(unittest.TestCase):
         stage = next(s for s in acceptance.build_plan(ROOT) if s['id'] == 'unit')
         stage['timeout'] = 0.1
         stage['commands'] = [
-            [sys.executable, '-c', 'import time; time.sleep(60)'],
+            [sys.executable, '-c', 'import time; print("seed demo ok SIMULATED", flush=True); time.sleep(60)'],
             [sys.executable, '-c', 'print("must not run after timeout")'],
         ]
         with tempfile.TemporaryDirectory() as tmp:
@@ -148,6 +148,8 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(unit['status'], 'failed')
         self.assertEqual(unit['exit_code'], 124)
         self.assertEqual(len(unit['commands']), 1)
+        self.assertIsNone(unit['test_count'])
+        self.assertIsNone(unit['commands'][0]['test_count'])
         self.assertIn('stage timed out', unit['commands'][0]['output_tail'])
 
     def test_missing_stage_is_unrun_and_fails(self):

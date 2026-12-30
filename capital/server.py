@@ -107,6 +107,11 @@ class CapitalHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def serve_forever(self, poll_interval=0.02):
+        # Short-lived loopback servers otherwise spend up to 0.5s each
+        # waiting for shutdown. This does not change request timeouts.
+        super().serve_forever(poll_interval=poll_interval)
+
     def server_close(self):
         try:
             super().server_close()

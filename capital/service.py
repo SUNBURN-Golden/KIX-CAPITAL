@@ -21,7 +21,7 @@ from capital.auth import (
     ROLES, UNLABELED, Principal, require, LocalRoleAuthorizer,
 )
 from capital.observability import OVERLAY_OPERATIONS, Observability
-from capital.overlay_replay import journal_day, restore_entries, validate_repayment_links
+from capital.overlay_replay import f04_repayment_operation_id, journal_day, restore_entries, validate_repayment_links
 from capital.decisions import DecisionIndex
 from capital.export import VOLATILE_KEYS, UnsignedSigner, build_manifest, manifest_status
 from capital.gate_producer import GateProtocolError, TransportLost
@@ -77,11 +77,6 @@ def _operator_reason(body):
     if type(reason) is not str or overlay.OPERATOR_REASON.fullmatch(reason) is None:
         raise ApiError('INVALID_REASON')
     return reason
-
-
-def f04_repayment_operation_id(operation_id):
-    """Derive the F04 principal repay ID for an overlay command per the repayment decision."""
-    return 'rp-' + hashlib.sha256(f'KIX_CAPITAL_REPAY_F04_V1|{operation_id}'.encode()).hexdigest()[:32]
 
 
 def _release_producer(producer):

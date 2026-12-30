@@ -15,7 +15,7 @@ import stat
 import sys
 
 from capital import audit, overlay, recovery, residuals, store
-from capital.overlay_replay import journal_day
+from capital.overlay_replay import f04_repayment_operation_id, journal_day
 from capital.producer import PinnedFsmProducer
 from capital.resources import note_path, resource_source
 from capital.service import ApiError, CapitalService
@@ -244,7 +244,7 @@ def _reserve_ids(plans, service):
             # Reserve even conditional outputs, so no simulated command can
             # alias a restored identity or any other planned derived identity.
             ids = [op, op + ':terms', *(op + ':interest:' + ref for ref in drawn),
-                   'rp-' + hashlib.sha256(('KIX_CAPITAL_REPAY_F04_V1|' + op).encode()).hexdigest()[:32]]
+                   f04_repayment_operation_id(op)]
             for ident in ids:
                 if ident in occupied or ident in generated:
                     collisions.add(ident)

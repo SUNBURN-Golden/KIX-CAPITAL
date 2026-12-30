@@ -157,18 +157,30 @@ def formula_due(person_days, bps):
 
 
 class F04CouplingTests(unittest.TestCase):
-    def test_detached_repayment_reference_fails_even_when_hashes_match(self):
-        service = drawn()
-        pay(service, 'p-1', 5000)
-        service.overlay_entries[-1]['payload']['f04_receipt_ref'] = 'unrelated'
+    def assert_invalid_link(self, service):
         service._persist()
-        self.assertEqual(service.reconciliation()['status'], 'RECON_MISMATCH')
+        report = service.reconciliation()
+        self.assertEqual(report['status'], 'RECON_MISMATCH')
+        self.assertEqual(report['checks'][-1]['detail'], 'repayment_link')
         manifest = service.export_manifest()
         self.assertEqual(verify.verify_manifest(manifest)['reason'], 'OVERLAY_FOLD_MISMATCH')
         page = service.export_facts('instance_id=' + service.instance_id)
         report = facts.verify_raw_pages([('page-1.json', canonical_bytes(page))])
         self.assertEqual(report['reason'], 'OVERLAY_LINK_MISMATCH')
         self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+
+    def test_detached_repayment_reference_fails_even_when_hashes_match(self):
+        service = drawn()
+        pay(service, 'p-1', 5000)
+        service.overlay_entries[-1]['payload']['f04_receipt_ref'] = 'unrelated'
+        self.assert_invalid_link(service)
+
+    def test_principal_id_must_derive_from_this_posting_even_when_hashes_match(self):
+        service = drawn()
+        pay(service, 'p-1', 5000)
+        # Keep the genuine rp- ID, receipt, amount, advance and index intact.
+        service.overlay_entries[-1]['overlay_id'] = 'p-2'
+        self.assert_invalid_link(service)
 
     def test_one_repay_cannot_back_two_distinct_overlay_postings(self):
         service = drawn()

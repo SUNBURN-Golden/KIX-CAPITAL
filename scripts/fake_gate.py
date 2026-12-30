@@ -361,7 +361,8 @@ def start(host=LOOPBACK, port=0, fault_delay=1.0):
     gate.host = bound_host
     gate.port = bound_port
     gate.url = _http_url(bound_host, bound_port)
-    gate.thread = threading.Thread(target=httpd.serve_forever, name='local-fake-gate', daemon=True)
+    gate.thread = threading.Thread(
+        target=httpd.serve_forever, kwargs={'poll_interval': 0.02}, name='local-fake-gate', daemon=True)
     gate.thread.start()
     try:
         gate.wait_ready()

@@ -285,7 +285,9 @@ def _command_record(argv, exit_code, out, err):
     record = {
         'argv': list(argv),
         'exit_code': exit_code,
-        'test_count': parse_test_count(combined),
+        # A timeout can leave only fixture output (e.g. "seed demo ok")
+        # before unittest prints its summary. Keep the log, omit the count.
+        'test_count': None if exit_code == 124 else parse_test_count(combined),
         # A SKIPPED command ran no check. It adds no count and is not a pass.
         'skipped': exit_code == 0 and first == 'SKIPPED',
         'output_tail': _tail(combined),
