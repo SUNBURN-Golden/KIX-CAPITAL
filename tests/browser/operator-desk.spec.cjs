@@ -1,77 +1,12 @@
 const {test, expect} = require('@playwright/test');
-const {spawn, spawnSync} = require('child_process');
+const {getJson, withDesk} = require('./helpers/capital-server.cjs');
 const fs = require('fs');
-const http = require('http');
-const os = require('os');
 const path = require('path');
 
 const root = path.resolve(__dirname, '../..');
 const SHOTS = path.join(root, 'test-results', 'operator-desk');
 const CSP = "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const won = value => new Intl.NumberFormat('ko-KR').format(value);
-
-function startServer(port, seed) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-desk-'));
-  const workspace = path.join(directory, 'workspace');
-  if (seed) {
-    const seeded = spawnSync('python3', ['scripts/seed_demo.py', '--workspace', workspace], {cwd: root, encoding: 'utf8'});
-    expect(seeded.status, seeded.stderr).toBe(0);
-  }
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), '--workspace', workspace], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return {child, directory};
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function getJson(port, pathname) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({hostname: '127.0.0.1', port, path: pathname, timeout: 2000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve({status: response.statusCode, body: JSON.parse(data), headers: response.headers}); }
-        catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady(port) {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await getJson(port, '/api/state');
-      if (last.status === 200 && last.body.instance_id) return last.body;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
-}
-
-async function withServer(port, run, {seed = true} = {}) {
-  const started = startServer(port, seed);
-  try {
-    await waitReady(port);
-    return await run(`http://127.0.0.1:${port}`);
-  } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
-  }
-}
 
 function watch(page) {
   const seen = {errors: [], posts: [], gets: []};
@@ -116,13 +51,13 @@ async function cellTexts(page, rows, advanceId) {
 }
 
 test('organizer advances sim_day by 1 and by 30 and interest_due matches GET /api/overlay', async ({page}) => {
-  await withServer(8911, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/?case=sim-unbound#desk`);
     await expect(page.locator('#desk')).toBeVisible();
     await expect(page.locator('#desk-clock')).toContainText('sim_day 0');
-    const risk = (await getJson(8911, '/api/risk')).body;
+    const risk = (await getJson(base, '/api/risk')).body;
     await expect(page.locator('[data-tile="outstanding"] strong')).toHaveText(won(risk.totals.outstanding_krw));
     await expect(page.locator('[data-tile="hhi"] strong')).toContainText(`${risk.concentration.hhi_permille}‰`);
     await expect(page.locator('[data-tile="reserve"] strong')).toHaveText(won(risk.reserve.requirement_krw));
@@ -133,7 +68,7 @@ test('organizer advances sim_day by 1 and by 30 and interest_due matches GET /ap
       const response = page.waitForResponse(item => item.url().endsWith('/api/overlay/commands') && item.request().method() === 'POST');
       await page.locator('#desk-advance').click();
       expect((await response).ok()).toBeTruthy();
-      const overlay = (await getJson(8911, '/api/overlay')).body;
+      const overlay = (await getJson(base, '/api/overlay')).body;
       expect(overlay.sim_day).toBe(prior + days);
       await expect(page.locator('#desk-clock')).toContainText(`sim_day ${overlay.sim_day}`);
       expect(overlay.advances.length).toBeGreaterThan(0);
@@ -153,7 +88,7 @@ test('organizer advances sim_day by 1 and by 30 and interest_due matches GET /ap
       prior = overlay.sim_day;
       await expect(page.locator('#notice')).toContainText(`sim_day ${body.from_sim_day} → ${body.to_sim_day}`);
     }
-    const final = (await getJson(8911, '/api/overlay')).body;
+    const final = (await getJson(base, '/api/overlay')).body;
     expect(final.advances.some(row => row.interest_due_krw > 0)).toBe(true);
     expect(commandPosts(seen).map(post => post.url)).toEqual(['/api/overlay/commands', '/api/overlay/commands']);
     // the F04 journal is untouched by advance_day
@@ -165,10 +100,10 @@ test('organizer advances sim_day by 1 and by 30 and interest_due matches GET /ap
 });
 
 test('disabled actions show a server reason and a click sends zero POSTs', async ({page, request}) => {
-  await withServer(8912, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.goto(`${base}/?case=sim-unbound#desk`);
-    const overlay = (await getJson(8912, '/api/overlay')).body;
+    const overlay = (await getJson(base, '/api/overlay')).body;
     const row = overlay.advances.find(item => item.advance_id === 'sim-unbound');
     expect(row.close_ready).toBe(false);
     const close = page.locator('#desk-act-close');
@@ -188,7 +123,7 @@ test('disabled actions show a server reason and a click sends zero POSTs', async
     expect(seen.posts).toEqual([]);
 
     await page.locator('#desk-case').selectOption('sim-pending-settlement');
-    const preview = (await getJson(8912, `/api/preview/sim-pending-settlement?instance_id=${(await getJson(8912, '/api/state')).body.instance_id}`)).body;
+    const preview = (await getJson(base, `/api/preview/sim-pending-settlement?instance_id=${(await getJson(base, '/api/state')).body.instance_id}`)).body;
     expect(preview.outcome).toBe('WOULD_REJECT');
     await expect(page.locator('#desk-act-draw')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('#desk-reason-draw')).toHaveText(preview.reason);
@@ -197,14 +132,14 @@ test('disabled actions show a server reason and a click sends zero POSTs', async
     expect(seen.posts).toEqual([]);
 
     // an OFFERED case: approve stays enabled, the underwrite record is advisory text from the server
-    const state = (await getJson(8912, '/api/state')).body;
+    const state = (await getJson(base, '/api/state')).body;
     const offered = await request.post(`${base}/api/commands`, {
       headers: {'X-Capital-Token': state.local_token},
       data: {instance_id: state.instance_id, operation_id: 'desk-offer-1', op: 'offer', advance_id: 'sim-desk-offer', args: {fixture_id: 'sim-pending', amount: 10000}},
     });
     expect(offered.ok()).toBeTruthy();
     await page.goto(`${base}/?case=sim-desk-offer#desk`);
-    const record = (await getJson(8912, `/api/underwrite/sim-desk-offer?instance_id=${state.instance_id}&sim_day=0`)).body;
+    const record = (await getJson(base, `/api/underwrite/sim-desk-offer?instance_id=${state.instance_id}&sim_day=0`)).body;
     await expect(page.locator('#desk-act-approve')).not.toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('#desk-reason-approve')).toContainText(`proposal=${record.proposal}`);
     if (record.failed_check) await expect(page.locator('#desk-reason-approve')).toContainText(`failed_check=${record.failed_check}`);
@@ -214,7 +149,7 @@ test('disabled actions show a server reason and a click sends zero POSTs', async
 });
 
 test('auditor sees timeline and tiles with no command controls; observer sees a forbidden notice', async ({page}) => {
-  await withServer(8913, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/#desk`);
@@ -244,7 +179,7 @@ test('auditor sees timeline and tiles with no command controls; observer sees a 
 });
 
 test('observer from the first load has no desk fetches and no console errors', async ({page}) => {
-  await withServer(8914, async base => {
+  await withDesk(async base => {
     await page.addInitScript(() => sessionStorage.setItem('kix-capital-role', 'observer'));
     const seen = watch(page);
     await page.goto(`${base}/#desk`);
@@ -259,7 +194,7 @@ test('observer from the first load has no desk fetches and no console errors', a
 });
 
 test('keyboard-only path completes advance_day with a tested focus order', async ({page}) => {
-  await withServer(8915, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.goto(`${base}/?case=sim-unbound#desk`);
     await expect(page.locator('#desk-clock')).toContainText('sim_day 0');
@@ -297,14 +232,14 @@ test('keyboard-only path completes advance_day with a tested focus order', async
     await page.keyboard.press('Space');
     expect((await second).ok()).toBeTruthy();
     await expect(page.locator('#desk-clock')).toContainText('sim_day 3');
-    expect((await getJson(8915, '/api/overlay')).body.sim_day).toBe(3);
+    expect((await getJson(base, '/api/overlay')).body.sim_day).toBe(3);
     expect(commandPosts(seen).length).toBe(2);
     expect(seen.errors).toEqual([]);
   });
 });
 
 test('375px has no horizontal overflow and screenshots are saved', async ({page}) => {
-  await withServer(8916, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await page.goto(`${base}/?case=sim-unbound#desk`);
@@ -340,7 +275,7 @@ test('375px has no horizontal overflow and screenshots are saved', async ({page}
 });
 
 test('CSP header is unchanged and the page keeps the desk hidden outside #desk', async ({page}) => {
-  await withServer(8917, async base => {
+  await withDesk(async base => {
     await page.goto(`${base}/`);
     await expect(page.locator('#desk')).toBeHidden();
     await expect(page.getByRole('button', {name: '데스크 새로고침'})).toHaveCount(0);
@@ -360,7 +295,7 @@ test('CSP header is unchanged and the page keeps the desk hidden outside #desk',
 });
 
 test('a lost advance_day response stays UNKNOWN and recovery never re-POSTs', async ({page}) => {
-  await withServer(8918, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.route('**/api/overlay/commands', route => route.abort('failed'));
     await page.goto(`${base}/#desk`);
@@ -374,13 +309,13 @@ test('a lost advance_day response stays UNKNOWN and recovery never re-POSTs', as
     await expect(page.locator('#notice')).toContainText('UNKNOWN');
     await expect(page.locator('#recovery')).toBeVisible();
     expect(commandPosts(seen).length).toBe(1);
-    expect((await getJson(8918, '/api/overlay')).body.sim_day).toBe(0);
+    expect((await getJson(base, '/api/overlay')).body.sim_day).toBe(0);
     expect(seen.gets.filter(item => item === '/api/overlay').length).toBeGreaterThan(1);
   });
 });
 
 test('when the server applied the advance but the response was lost, recovery finds it by operation_id', async ({page}) => {
-  await withServer(8919, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     await page.route('**/api/overlay/commands', async route => { await route.fetch(); await route.abort('failed'); });
     await page.goto(`${base}/#desk`);
@@ -393,13 +328,13 @@ test('when the server applied the advance but the response was lost, recovery fi
     await expect(page.locator('#desk-clock')).toContainText('sim_day 1');
     expect(await page.evaluate(() => localStorage.getItem('kix-capital-pending-v1'))).toBeNull();
     expect(commandPosts(seen).length).toBe(1);
-    expect((await getJson(8919, '/api/overlay')).body.sim_day).toBe(1);
+    expect((await getJson(base, '/api/overlay')).body.sim_day).toBe(1);
     await expect(page.locator('#desk-advance')).toBeEnabled();
   });
 });
 
 test('busy fence: a second advance is blocked while the first is in flight', async ({page}) => {
-  await withServer(8920, async base => {
+  await withDesk(async base => {
     const seen = watch(page);
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -418,7 +353,7 @@ test('busy fence: a second advance is blocked while the first is in flight', asy
 });
 
 test('a stale preview response for a case the operator left is dropped', async ({page}) => {
-  await withServer(8921, async base => {
+  await withDesk(async base => {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     await page.route('**/api/preview/sim-pending-settlement**', async route => { await gate; await route.continue(); });
@@ -436,7 +371,7 @@ test('a stale preview response for a case the operator left is dropped', async (
 });
 
 test('operator reasons from F04, clock, repayment and external facts render as text in the timeline', async ({page, request}) => {
-  await withServer(8922, async base => {
+  await withDesk(async base => {
     const state = await (await request.get(base + '/api/state')).json();
     const headers = {'X-Capital-Token': state.local_token};
     const operator_reason = '<b>x</b>';
@@ -465,7 +400,7 @@ test('operator reasons from F04, clock, repayment and external facts render as t
 });
 
 test('rejection and reconcile reasons stay workspace-wide without journal positions', async ({page, request}) => {
-  await withServer(8924, async base => {
+  await withDesk(async base => {
     const state = await (await request.get(base + '/api/state')).json();
     const send = async (operation_id, op, advance_id, args, operator_reason, outcome) => {
       const response = await request.post(base + '/api/commands', {
@@ -508,7 +443,7 @@ test('rejection and reconcile reasons stay workspace-wide without journal positi
 });
 
 test('both desks show clock and unmatched fixture reasons with an empty workspace or an unrelated case', async ({page, request}) => {
-  await withServer(8923, async base => {
+  await withDesk(async base => {
     const state = await (await request.get(base + '/api/state')).json();
     expect(state.cases).toEqual([]);
     const headers = {'X-Capital-Token': state.local_token};

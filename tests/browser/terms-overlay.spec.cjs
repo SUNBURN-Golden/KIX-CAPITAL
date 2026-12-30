@@ -1,11 +1,8 @@
 const {test, expect} = require('@playwright/test');
-const {spawn} = require('child_process');
-const fs = require('fs');
-const http = require('http');
+const {getJson, startServer} = require('./helpers/capital-server.cjs');
 const os = require('os');
 const path = require('path');
 
-const root = path.resolve(__dirname, '../..');
 const LABEL = 'simulated overlay — not vendor FSM arithmetic, not an offer';
 
 function hasNumber(value) {
@@ -16,63 +13,15 @@ function hasNumber(value) {
   return false;
 }
 
-function startServer(port, extra) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-terms-'));
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), ...extra], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return {child, directory};
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function getJson(port, pathname) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({hostname: '127.0.0.1', port, path: pathname, timeout: 2000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve({status: response.statusCode, body: JSON.parse(data)}); }
-        catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady(port) {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await getJson(port, '/api/state');
-      if (last.status === 200 && last.body.instance_id) return last.body;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
-}
-
 test('bound overlay shows the label and API values and does not POST', async ({page}) => {
-  const port = 8891;
-  const started = startServer(port, []);
+  const started = await startServer();
   try {
-    const state = await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base, state} = started;
+    await page.goto(`${base}/`);
     await expect(page.locator('#terms-label')).toHaveText(LABEL);
     await expect(page.locator('#terms-status')).toContainText('BOUND');
     await expect(page.locator('#terms-version')).toHaveText(state.terms.terms_version);
-    const policy = await getJson(port, '/api/terms');
+    const policy = await getJson(base, '/api/terms');
     expect(policy.body.label).toBe(LABEL);
     expect(policy.body.mode).toBe('SIMULATED_OVERLAY');
     expect(policy.body.funds_executed).toBe(false);
@@ -89,8 +38,8 @@ test('bound overlay shows the label and API values and does not POST', async ({p
       expect((await (await pending).json()).outcome).toBe('ACCEPTED');
       await expect(page.locator('#phase')).toContainText(phase);
     }
-    const live = await getJson(port, '/api/state');
-    const overlay = await getJson(port, `/api/terms/${encodeURIComponent(advanceId)}?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
+    const live = await getJson(base, '/api/state');
+    const overlay = await getJson(base, `/api/terms/${encodeURIComponent(advanceId)}?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
     expect(overlay.status).toBe(200);
     expect(overlay.body.label).toBe(LABEL);
     await expect(page.locator('#case-terms-label')).toHaveText(LABEL);
@@ -106,9 +55,9 @@ test('bound overlay shows the label and API values and does not POST', async ({p
     await page.locator('#terms-as-of-day').blur();
     await refreshed;
     expect(posts).toBe(0);
-    const next = await getJson(port, `/api/terms/${encodeURIComponent(advanceId)}?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=1`);
+    const next = await getJson(base, `/api/terms/${encodeURIComponent(advanceId)}?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=1`);
     await expect(page.locator('#case-terms-facts')).toContainText(next.body.accrual.exact);
-    const after = await getJson(port, '/api/state');
+    const after = await getJson(base, '/api/state');
     expect(after.body.operation_count).toBe(live.body.operation_count);
     expect(after.body.state_digest).toBe(live.body.state_digest);
     await page.setViewportSize({width: 375, height: 667});
@@ -120,21 +69,19 @@ test('bound overlay shows the label and API values and does not POST', async ({p
     await expect(page.locator('#terms-error')).toContainText('projection:read');
     await expect(page.locator('#case-terms-error')).toContainText('projection:read');
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });
 
 test('unbound note shows terms not bound', async ({page}) => {
-  const port = 8892;
   const note = path.join(os.tmpdir(), `kix-capital-missing-terms-${process.pid}.md`);
-  const started = startServer(port, ['--terms-note', note]);
+  const started = await startServer({args: ['--terms-note', note]});
   try {
-    await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base} = started;
+    await page.goto(`${base}/`);
     await expect(page.locator('#terms-label')).toHaveText(LABEL);
     await expect(page.locator('#terms-status')).toContainText('terms not bound');
-    const policy = await getJson(port, '/api/terms');
+    const policy = await getJson(base, '/api/terms');
     expect(policy.body.status).toBe('NOT_BOUND');
     expect(policy.body.reason).toBe('terms not bound');
     expect(hasNumber(policy.body)).toBe(false);
@@ -143,15 +90,14 @@ test('unbound note shows terms not bound', async ({page}) => {
     await page.getByRole('button', {name: '모의 제안 생성'}).click();
     const offer = await (await offered).json();
     expect(offer.outcome).toBe('ACCEPTED');
-    const live = await getJson(port, '/api/state');
-    const overlay = await getJson(port, `/api/terms/${encodeURIComponent(offer.result.credit.advance_id)}?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
+    const live = await getJson(base, '/api/state');
+    const overlay = await getJson(base, `/api/terms/${encodeURIComponent(offer.result.credit.advance_id)}?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
     expect(overlay.body.reason).toBe('terms not bound');
     expect(hasNumber(overlay.body)).toBe(false);
     await expect(page.locator('#case-terms-facts')).toContainText('terms not bound');
     const facts = await page.locator('#case-terms-facts').innerText();
     expect(/\d/.test(facts)).toBe(false);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });

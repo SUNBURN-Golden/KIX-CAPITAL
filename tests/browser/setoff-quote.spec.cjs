@@ -1,11 +1,8 @@
 const {test, expect} = require('@playwright/test');
-const {spawn} = require('child_process');
-const fs = require('fs');
-const http = require('http');
+const {getJson, startServer} = require('./helpers/capital-server.cjs');
 const os = require('os');
 const path = require('path');
 
-const root = path.resolve(__dirname, '../..');
 const LABEL = 'simulated overlay — not vendor FSM arithmetic, not an offer';
 const fmt = value => new Intl.NumberFormat('ko-KR').format(value);
 
@@ -17,53 +14,6 @@ function hasNumber(value) {
   return false;
 }
 
-function startServer(port, extra) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-capital-setoff-'));
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['-m', 'capital.server', '--port', String(port), ...extra], {
-    cwd: root, stdio: ['ignore', log, log],
-  });
-  fs.closeSync(log);
-  return {child, directory};
-}
-
-function stopServer(child) {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    child.kill('SIGKILL');
-  });
-}
-
-function getJson(port, pathname) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({hostname: '127.0.0.1', port, path: pathname, timeout: 2000}, response => {
-      let data = '';
-      response.on('data', chunk => { data += chunk; });
-      response.on('end', () => {
-        try { resolve({status: response.statusCode, body: JSON.parse(data)}); }
-        catch (error) { reject(error); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(Error('timeout')); });
-  });
-}
-
-async function waitReady(port) {
-  const deadline = Date.now() + 8000;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      last = await getJson(port, '/api/state');
-      if (last.status === 200 && last.body.instance_id) return last.body;
-    } catch (error) { last = String(error); }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  throw Error('SERVER_NOT_READY ' + JSON.stringify(last));
-}
-
 async function switchRole(page, role) {
   const seen = page.waitForResponse(response => response.url().endsWith('/api/session') && response.request().method() === 'POST');
   await page.locator('#role').selectOption(role);
@@ -72,11 +22,10 @@ async function switchRole(page, role) {
 }
 
 test('bound setoff quote shows verbatim API values for organizer and auditor and never POSTs', async ({page}) => {
-  const port = 8893;
-  const started = startServer(port, []);
+  const started = await startServer();
   try {
-    await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base} = started;
+    await page.goto(`${base}/`);
     await page.locator('#fixture').selectOption('sim-committed');
     await page.locator('#amount').fill('60000');
     const offered = page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().postDataJSON()?.op === 'offer');
@@ -90,8 +39,8 @@ test('bound setoff quote shows verbatim API values for organizer and auditor and
       expect((await (await pending).json()).outcome).toBe('ACCEPTED');
       await expect(page.locator('#phase')).toContainText(phase);
     }
-    const live = await getJson(port, '/api/state');
-    const quote = await getJson(port, `/api/terms/${encodeURIComponent(advanceId)}/setoff?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
+    const live = await getJson(base, '/api/state');
+    const quote = await getJson(base, `/api/terms/${encodeURIComponent(advanceId)}/setoff?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
     expect(quote.status).toBe(200);
     expect(quote.body.label).toBe(LABEL);
     expect(quote.body.mode).toBe('SIMULATED_OVERLAY');
@@ -141,7 +90,7 @@ test('bound setoff quote shows verbatim API values for organizer and auditor and
     await page.locator('#terms-as-of-day').blur();
     await refetched;
     expect(commandPosts).toBe(0);
-    const after = await getJson(port, '/api/state');
+    const after = await getJson(base, '/api/state');
     expect(after.body.operation_count).toBe(live.body.operation_count);
     expect(after.body.state_digest).toBe(live.body.state_digest);
     await switchRole(page, 'auditor');
@@ -156,18 +105,16 @@ test('bound setoff quote shows verbatim API values for organizer and auditor and
     await expect(page.locator('#case-setoff-body')).toBeHidden();
     expect(commandPosts).toBe(0); // role switches are /api/session only; the quote never commands
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });
 
 test('unbound terms note leaves the setoff panel without numbers', async ({page}) => {
-  const port = 8894;
   const note = path.join(os.tmpdir(), `kix-capital-missing-setoff-${process.pid}.md`);
-  const started = startServer(port, ['--terms-note', note]);
+  const started = await startServer({args: ['--terms-note', note]});
   try {
-    await waitReady(port);
-    await page.goto(`http://127.0.0.1:${port}/`);
+    const {base} = started;
+    await page.goto(`${base}/`);
     await page.locator('#fixture').selectOption('sim-committed');
     await page.locator('#amount').fill('1000');
     const offered = page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().postDataJSON()?.op === 'offer');
@@ -175,8 +122,8 @@ test('unbound terms note leaves the setoff panel without numbers', async ({page}
     const offer = await (await offered).json();
     expect(offer.outcome).toBe('ACCEPTED');
     const advanceId = offer.result.credit.advance_id;
-    const live = await getJson(port, '/api/state');
-    const quote = await getJson(port, `/api/terms/${encodeURIComponent(advanceId)}/setoff?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
+    const live = await getJson(base, '/api/state');
+    const quote = await getJson(base, `/api/terms/${encodeURIComponent(advanceId)}/setoff?instance_id=${encodeURIComponent(live.body.instance_id)}&draw_day=0&as_of_day=0`);
     expect(quote.status).toBe(200);
     expect(quote.body.status).toBe('NOT_BOUND');
     expect(quote.body.reason).toBe('terms not bound');
@@ -188,7 +135,6 @@ test('unbound terms note leaves the setoff panel without numbers', async ({page}
     expect(/\d/.test(facts)).toBe(false);
     await expect(page.locator('#case-setoff-lines tr')).toHaveCount(0);
   } finally {
-    await stopServer(started.child);
-    fs.rmSync(started.directory, {recursive: true, force: true});
+    await started.stop();
   }
 });
