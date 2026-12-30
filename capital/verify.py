@@ -20,7 +20,7 @@ from capital.export import (
 
 from capital.strict_json import loads
 from capital.keyset import DEV_KEYSET_ALG, load_dev_keyset, validate_dev_keyset, keyset_mac
-from capital.store import canonical_bytes
+from capital.store import canonical_bytes, read_regular_bytes
 
 _HEX = frozenset('0123456789abcdef')
 _SIGNATURE_FIELDS = {'port', 'alg', 'status', 'label', 'purpose', 'authentication', 'value'}
@@ -93,21 +93,23 @@ def verify_manifest(document, key=None, key_error=None, *, keyset=None, keyset_e
     if OVERLAY_SECTION in sections:
         try:
             from capital import overlay, recovery, slices
-            from capital.overlay_replay import validate_repayment_links
             body = sections[OVERLAY_SECTION]['body']
             journal = sections['journal']['body']['entries']
-            if type(journal) is not list or type(sections['fixtures']['body']) is not dict:
-                raise ValueError('overlay inputs')
+            fixtures = sections['fixtures']['body']
+            if type(journal) is not list or type(fixtures) is not dict:
+                raise ValueError('invalid overlay inputs')
+            rows = fixtures.get('rows', {})
+            from capital.overlay_replay import validate_repayment_links
             expected_body = overlay.export_section(body['journal'], len(journal))
             expected_body['part_tag'] = PART_TAGS[OVERLAY_SECTION]
             if canonical_bytes(body) != canonical_bytes(expected_body):
                 raise ValueError('overlay fold differs')
             validate_repayment_links(body['journal'], journal)
             recovery.validate_links(body['journal'], journal)
-            slices.validate_links(body['journal'], journal, sections['fixtures']['body'].get('rows', {}))
+            slices.validate_links(body['journal'], journal, rows)
             from capital.observation_record import validate_links as validate_observations
-            validate_observations(body['journal'], journal, sections['fixtures']['body'].get('rows', {}))
-        except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError, IndexError):
+            validate_observations(body['journal'], journal, rows)
+        except (ValueError, LookupError, TypeError, ArithmeticError, AttributeError, StopIteration):
             pending[OVERLAY_SECTION] = 'OVERLAY_FOLD_MISMATCH'
             return _fail('OVERLAY_FOLD_MISMATCH', pending, 'MATCHED')
     return _check_signature(document, key, key_error, pending, keyset, keyset_error)
@@ -181,7 +183,7 @@ def _check_signature(document, key, key_error, sections, keyset, keyset_error):
 
 def verify_path(path, key_file=None, *, keyset_file=None):
     try:
-        raw = Path(path).read_bytes()
+        raw = read_regular_bytes(Path(path))
         document = loads(raw)
     except (OSError, UnicodeError, ValueError, json.JSONDecodeError, RecursionError):
         pending = {name: 'NOT_CHECKED' for name in SECTION_IDS}

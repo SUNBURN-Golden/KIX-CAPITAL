@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import sys
 
 from capital import audit, covenants, margin, overlay, risk
@@ -19,7 +18,7 @@ from capital.portfolio_snapshot import FrozenInputs, digest
 from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
 from capital.protocol import CreditMachine
-from capital.store import FILE_NAME, canonical_bytes
+from capital.store import canonical_bytes
 from capital.terms import BPS_SCALE, DecisionNoteTermsPolicy
 from capital.verify import loads
 
@@ -37,13 +36,7 @@ def _check(checks, name, side, ok, reason, entries=()):
 
 def _capture(directory, side, checks):
     """Read once, then audit, hash and restore exactly the captured bytes."""
-    try:
-        path = Path(directory) / FILE_NAME
-        if not path.is_file():
-            raise OSError('workspace file absent or nonregular')
-        raw = path.read_bytes()
-    except (OSError, TypeError, ValueError):
-        raw = None
+    raw = audit.capture_workspace(directory)
     report = audit.audit_workspace_bytes(raw, workspace=str(directory))
     info = dict.fromkeys(('payload_sha256', 'state_digest', 'overlay_state_digest', 'sim_day',
                           'fixtures_digest', 'policy_inputs_digest', 'inputs_digest',

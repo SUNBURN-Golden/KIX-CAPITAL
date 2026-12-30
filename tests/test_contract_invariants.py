@@ -111,6 +111,23 @@ class ContractInvariantTests(unittest.TestCase):
         next(c for c in trace['steps'] if c.get('capacity_probe'))['results'][0]['status'] = 200
         self.assertFalse(inv.inv2_capacity(trace)['ok'])
 
+    def test_inv3_preserves_rejected_repayment_across_overlay_collision_and_restart(self):
+        trace = copy.deepcopy(self.corpus['traces']['repayment-id-collision'])
+        rejected, collision, restart, retry, replay = trace['steps'][-5:]
+        first = rejected['results'][0]
+        self.assertEqual((first['status'], first['outcome'], first['error']), (200, 'REJECTED', 'REPAYMENT_ORDER'))
+        self.assertEqual(restart['kind'], 'restart')
+        self.assertEqual(len(set(trace['instances'])), 2)
+        for step in (collision, retry):
+            result = step['results'][0]
+            self.assertEqual((result['status'], result['error']), (409, 'REPAYMENT_ADVANCE_STATE'))
+        self.assertEqual(replay['results'][0], {**first, 'replay': True, 'transport_duplicate': True})
+        self.assertTrue(inv.inv3_first_result(trace)['ok'])
+        later = next(read for read in trace['reads']
+                     if read['id'] == first['id'] and read['n'] == retry['n'] + 1)
+        later['bytes'] = b'changed'
+        self.assertFalse(inv.inv3_first_result(trace)['ok'])
+
     def test_inv3_detects_changed_receipt(self):
         trace = copy.deepcopy(self.trace)
         trace['reads'][-1]['bytes'] += b'changed'

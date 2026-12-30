@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
+
 """Write or verify an offline audit evidence pack. SIMULATED / LOCAL_ONLY.
+
+Optional operator_reason context is included verbatim in export_manifest receipts
+and overlay entries, and in the workspace_audit operator_reasons digest. Section
+hashes cover this context; it is not authentication or approval evidence.
 
 `--workspace DIR --out DIR` reads DIR/workspace.json bytes directly (no lock,
 no write, no repair) and writes OUT/evidence-pack.json: export manifest,
@@ -95,7 +100,7 @@ def main(argv=None):
     parser.add_argument('--workspace', type=Path, default=None,
                         help='Workspace directory holding workspace.json. Read-only.')
     parser.add_argument('--out', type=Path, default=None,
-                        help='Directory the pack is written to, as evidence-pack.json.')
+                        help='Output directory outside the workspace. Atomically replaces evidence-pack.json.')
     parser.add_argument('--verify', type=Path, default=None,
                         help='Re-check an evidence pack file offline. Exit 1 on any tampered byte.')
     args = parser.parse_args(argv)

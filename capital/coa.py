@@ -18,6 +18,7 @@ import re
 from types import MappingProxyType
 
 from capital import assets, overlay, risk
+from capital.overlay_replay import journal_day
 from capital.resources import note_path, read_note
 from capital.projection import ProjectionError, ProjectionPort, SimulationProjection
 
@@ -274,7 +275,7 @@ class CoaCandidateProjection(ProjectionPort):
                 lines = [_line(V1_TO_COA[line['account'].split(':', 1)[0]], line['side'], line['amount'])
                          for line in source['lines']]
                 dims = _dimensions(asset, advance_id, claim_of.get(advance_id),
-                                   overlay.draw_day_for(overlay_entries, index), terms_at(index))
+                                   journal_day(overlay_entries, index), terms_at(index))
                 index += 1
             if lines:
                 entries.append({'step': len(entries) + 1, 'source': source['source'], 'txn_id': source['txn_id'],
@@ -791,7 +792,7 @@ def allowance_fold(journal, overlay_entries, entries, context, spec):
         ref, op = event['advance_id'], event['op']
         live, row = runtime[ref], rows[ref]
         anchor = {'journal_index': index, 'overlay_sequence': None, 'overlay_id': None}
-        move(overlay.draw_day_for(overlay_entries, index), anchor)
+        move(journal_day(overlay_entries, index), anchor)
         original = originals.pop(('JOURNAL', event['idempotency_key']), None)
         if original:
             ordered.append(original)

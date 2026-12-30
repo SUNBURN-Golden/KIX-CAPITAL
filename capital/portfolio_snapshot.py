@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 
 from capital import covenants, forecast, margin, overlay, risk
-from capital.overlay_replay import journal_day
+from capital.overlay_replay import journal_day, restore_entries
 from capital.producer import CreditError, FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
 from capital.protocol import CreditMachine, legacy_state_digest
@@ -122,7 +122,7 @@ def document_health(document, data):
             if 'role' not in receipt and 'role_provenance' not in receipt:
                 receipt.update(role='UNLABELED', role_provenance='UNLABELED')
         section = overlay_section(document)
-        entries = [] if section is None else overlay.restore(section, len(journal))
+        entries = [] if section is None else restore_entries(section, len(journal))
         # JSON flags and integers must stay distinct even though False == 0 in Python.
         if (canonical_bytes(persisted) != canonical_bytes(expected)
                 or canonical_bytes(entries) != canonical_bytes(data['overlay_entries'])):

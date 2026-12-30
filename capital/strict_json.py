@@ -11,10 +11,10 @@ def _strict_object(pairs):
     return result
 
 
-def _finite_float(text):
-    value = float(text)
+def _finite_float(literal):
+    value = float(literal)
     if not math.isfinite(value):
-        raise ValueError('non-finite number')
+        raise ValueError('non-finite JSON number')
     return value
 
 

@@ -9,7 +9,10 @@ def request_length(headers, maximum):
     if (len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit()
             or headers.get_all('Transfer-Encoding')):
         raise ValueError('INVALID_LENGTH')
-    digits = lengths[0].lstrip('0')
-    if not digits or len(digits) > len(str(maximum)) or int(digits) > maximum:
+    digits = lengths[0]
+    if len(digits) > len(str(maximum)):
         raise OverflowError('BODY_TOO_LARGE')
-    return int(digits)
+    length = int(digits)
+    if not 0 < length <= maximum:
+        raise OverflowError('BODY_TOO_LARGE')
+    return length

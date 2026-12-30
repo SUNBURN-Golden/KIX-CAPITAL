@@ -184,6 +184,9 @@ test('incomplete, unbound, malformed and mismatched cuts clear all old forecast 
     }
     await expect(page.locator('#desk-cash-cut')).toBeEmpty();
     await expect(page.locator('#desk-cash-assumptions')).toBeEmpty();
+    const overlayCapacity = page.locator('#desk-diag-capacity-rows tr').filter({has:page.getByRole('cell',{name:'overlay.entries',exact:true})});
+    await expect(overlayCapacity.locator('td').nth(1)).toHaveText(/^[\d,]+\/[\d,]+$/);
+    await expect(overlayCapacity).toContainText('DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY');
     await page.unroute('**/api/portfolio/snapshot?**');
     await page.locator('#desk-refresh').click();
     await expect(page.locator('#desk-cash-cut')).toContainText(valid.snapshot_digest);
@@ -192,6 +195,12 @@ test('incomplete, unbound, malformed and mismatched cuts clear all old forecast 
     await page.locator('#desk-refresh').click();
     await expect(page.locator('#desk-clock')).toContainText('overlay cut does not match');
     await expect(page.locator('#desk-overlay-rows')).toBeEmpty();
+    await expect(page.locator('#desk-cash-cut')).toContainText(valid.snapshot_digest);
+    await page.unroute('**/api/overlay');
+    await page.route('**/api/overlay', route=>route.fulfill({status:503,json:{error:'OVERLAY_UNAVAILABLE'}}));
+    await page.locator('#desk-refresh').click();
+    await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.capacityunavailable');
+    await expect(overlayCapacity).toHaveCount(0);
     await expect(page.locator('#desk-cash-cut')).toContainText(valid.snapshot_digest);
   });
 });

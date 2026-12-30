@@ -7,9 +7,14 @@ SHA256 `e640151bbdff15b67584337e6cdb6e95b2cc9c060f48dcc9de45df84f8de5345`,
 as cited in CAPITAL_UPSTREAM_BINDING section 2. This is not the FSM pin or an
 adoption of production identity, aliasing, authenticated queries, or wire layout.
 
-2026-10-18. Capital 구현 기준 main `f1c5651b40bf9a15077a37a9769276dc28b8e1a1`.
-실행·참조 소비자가 고정하는 Protocol 기준은 셋이며 범위가 다르다. (1) **`8ba7f6c36373ac0ec49246f51f7471c164ac3a28`**: F04·F01–F03 reference 전체 69개 파일과 OpenAPI·SDK·로컬 게이트의 전달 핀(`capital/vendor/manifest.json`에 SHA256 잠금). (2) **`e2a029d8ac3af7575888dac22fc4bf173ebec232`**: AI 위임 권한 계약 초안 0.1(`docs/contracts/AI_DELEGATION_AUTHORITY.md`)과 `reference/ai_delegation/` mock의 읽기 전용 인용 핀([CAPITAL_UPSTREAM_BINDING.md](decisions/CAPITAL_UPSTREAM_BINDING.md) §3.9; agent lane, `tests/agent_claims.json`이 인용). (2)의 mock은 `capital/vendor/`에 vendor하지 않았고 manifest에 해시도 없다. (3) **`e2313ab473ea1b5a7b5b9246a564749188c1c2c8`**: STATE_LIFECYCLE.md LC-TERM/LC-FACT/LC-CUT 인용 핀(`tests/lifecycle_claims.json`); FSM vendor 핀과 별개다. Commerce main 확인 `7c2452645c50b8ede17bdd762794adeabe42319e`.
-위 고정은 나열한 실행·참조 소비자에만 묶는다. (1)은 FSM 원본·vendor 바이트와 그 FSM·읽기 모델 클레임 표(`tests/upstream_claims.json`, `tests/fsm_contract_claims.json`, `tests/read_model_claims.json`, `tests/ce1_claims.json`, `tests/contract_invariants.json`)의 인용에, (2)는 AI 위임 초안 인용과 `tests/agent_claims.json`에, (3)은 수명 계약 인용과 `tests/lifecycle_claims.json`에 적용된다. `docs/decisions/`의 각 결정 노트는 `기준`·`bases` 칸에 그 노트 작성 시점의 역사적 연구 체크아웃을 따로 기록한다(예: [CAPITAL_CLAIM_SLICE_REGISTRY.md](decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md)의 kix-protocol `9eb6b9f`). 그 값은 노트의 출처 증명이며 실행·참조 구속이 아니므로 위 고정의 범위 밖이다. 이전 CI·설계 후보·미래 계획의 존재를 현재 구현 완료로 옮기지 않는다.
+현재 실행·참조 소비자가 사용하는 Protocol 기준은 다음 네 가지다.
+
+- (1) **`8ba7f6c36373ac0ec49246f51f7471c164ac3a28`** — 현재 F04·F01–F03 전달 핀이다. `capital/vendor/manifest.json`은 reference 파일 69개의 SHA256을 고정한다. OpenAPI·SDK·로컬 게이트와 `tests/upstream_claims.json`, `tests/fsm_contract_claims.json`, `tests/ce1_claims.json`, `tests/readiness_claims.json`, `tests/contract_invariants.json`이 이 기준을 사용한다.
+- (2) **`244595db1524cbb1a01148baa07d6d28cd1b8dc6`** — `tests/read_model_claims.json`은 [CAPITAL_READ_MODEL_QUERY_PIN.md](decisions/CAPITAL_READ_MODEL_QUERY_PIN.md)에 따라 `docs/contracts/READ_MODEL_QUERIES.md` 초안 0.1을 전달 핀과 독립적으로 인용한다.
+- (3) **`e2a029d8ac3af7575888dac22fc4bf173ebec232`** — `tests/agent_claims.json`은 `docs/contracts/AI_DELEGATION_AUTHORITY.md` 초안 0.1과 `reference/ai_delegation/` mock을 읽기 전용으로 인용한다([CAPITAL_UPSTREAM_BINDING.md](decisions/CAPITAL_UPSTREAM_BINDING.md) §3.9). 이 mock은 `capital/vendor/`와 manifest에 포함되지 않는다. `tests/adapter_identity_claims.json`도 같은 커밋의 `docs/contracts/ADAPTER_EVENT_IDENTITY.md`를 인용한다.
+- (4) **`e2313ab473ea1b5a7b5b9246a564749188c1c2c8`** — `tests/lifecycle_claims.json`은 `STATE_LIFECYCLE.md`의 LC-TERM·LC-FACT·LC-CUT을 인용한다.
+
+2026-10-18 조사 당시의 Capital main `f1c5651b40bf9a15077a37a9769276dc28b8e1a1`과 Commerce main `7c2452645c50b8ede17bdd762794adeabe42319e`는 연구 기록이다. `docs/decisions/`의 각 결정 노트는 `기준`·`bases` 칸에 그 노트 작성 시점의 역사적 연구 체크아웃을 따로 기록한다(예: [CAPITAL_CLAIM_SLICE_REGISTRY.md](decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md)의 kix-protocol `9eb6b9f`). 그 값은 노트의 출처 증명이며 실행·참조 구속이 아니므로 위 고정의 범위 밖이다. 이전 CI·설계 후보·미래 계획의 존재를 현재 구현 완료로 옮기지 않는다.
 
 `tests/contract_invariants.json` is a declared, unregistered EXECUTABLE_CITATION consumer of (1), §3 INV-1..INV-5 prose only. `CLAIM_CONFORMANCE` / `SIMULATED`; kernel execution and vendor additions are false. Follow-up `upstream-repin-inventory-contract-invariants` registers binding-note §3.2 bound_tables, §3.6 default impact list and the decision_bindings test_module record; current status `PENDING_NOTE_REGISTRATION`.
 
@@ -17,6 +22,45 @@ DEV_ONLY `--dev-keyset`은 로컬 shared-HMAC 다중 kid·명시적 retirement �
 `KEY_RETIRED`는 제공된 keyset snapshot 기준이며 운영 폐기 정책이 아닙니다.
 CAP-15 stage7 인증 export, external key, authentication은 계속 NOT_BOUND입니다.
 
+`python3 -m capital.signature_inventory --keyset-file SNAPSHOT.json A.json B.json`은
+명시한 export 목록을 한 번 읽은 DEV_ONLY keyset snapshot으로 오프라인 점검합니다.
+파일별 선언 digest·kid와 기존 verifier 결과를 순서대로 보고하며 retirement는
+그 snapshot 기준만 뜻합니다. 1–100개, 파일당 8 MiB, 합계 64 MiB, JSON 깊이
+128의 자원 한도를 적용하고 symlink·비정규 파일·부분 처리의 전체 성공을 거절합니다.
+keyset은 정확히 mode 0600이어야 하며 합성 fixture는 임시 복사본만 chmod합니다.
+서명·원본 수정·재서명·자동 rotation·운영 폐기 정책은 없습니다. CAP-15 인증 및
+source cut은 계속 NOT_BOUND이며 `funds_executed: false`입니다.
+## draw-order-rehearsal
+
+범위 권위는 이 노드의 사용자 작업 지시(2026-11-03, KIX Capital program node
+`draw-order-rehearsal`: “Rehearse competing draw orders and explain their portfolio
+consequences”)다. 새 정책 위임이나 allocation priority 채택이 아니다.
+`capital/draw_order.py` / `tests/test_draw_order.py`는 명시적 workspace 캡처를
+감사하고 APPROVED advance 2–4개 모든 순열을 독립 메모리 서비스에서 기존
+underwriting/command 경로로 리플레이한다. 중복·미등록·부적격 선택은 실행 전
+거절한다. 원천 read는 한 번이고 source lock/write·network·signing key는 없다.
+
+CLI는 `python3 -m capital.draw_order --workspace DIR --advance sim-a --advance sim-b`.
+`KIX_CAPITAL_DRAW_ORDER_REHEARSAL_V1` canonical JSON+newline에는 SIMULATED,
+감사·입력 해시, policy_inputs, baseline, orderings, 각 단계 직전 U1–U6 기록,
+실제 영수증/API 오류, claim 예약·advance/slice 노출 전/후/증감, 전체 최종 risk,
+순서별 결과 변형·재무 측정값 차이가 들어간다. advisory 실패와 강제 거절을 분리한다.
+기존 risk fold와 advance별 내림 준비금 계산을 그대로 쓰며 sim_day는 고정한다.
+정상 거절을 포함한 완료 exit 0, 입력/정책 부족·불완전 리플레이 exit 1, 인수 오류
+exit 2다. UNKNOWN은 재전송하지 않고 해당 순열을 중단한다. 과거 UNKNOWN이
+영속 증거 없이 발생했는지는 알 수 없다고 명시한다.
+
+숫자는 비교 시점 기존 잠정 입력만 사용한다. 출처는 금융조건
+`CAPITAL_FINANCIAL_TERMS.md`, slice 등록부 `CAPITAL_CLAIM_SLICE_REGISTRY.md`와
+그 settlement sizing 입력 `CAPITAL_SETTLEMENT_POLICY.md`, recovery
+`CAPITAL_DEFAULT_RECOVERY.md`, bounds의 `CAPITAL_OVERLAY_STATE.md`,
+`CAPITAL_OVERLAY_DIGEST_EXPORT.md`, `CAPITAL_REPAYMENT_POSTING.md`다.
+순서 보존 terms 항목·status/provenance·bounds·slice/recovery·가정을 함께 해시한다.
+인증·역사 정책·준비금 재원은 NOT_BOUND. 추천 순서·자동 승인·실행 batch·새 lending
+policy·시계 전진·준비금 기장·vendor 변경은 제외한다. participation window 및
+event stress와 범위가 다르다. 독립 산술 fixtures는 unittest 안에 두고 새 vectors는
+추가하지 않는다. 세부 계약은 [INTEGRATION.md](INTEGRATION.md), 실제 실행 결과는
+[VALIDATION.md](VALIDATION.md)를 참조한다.
 ## workspace-relocation-rehearsal
 
 `scripts/relocation_rehearsal.py` / `tests/test_relocation_rehearsal.py`는 임시 zipapp과
@@ -133,7 +177,7 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 
 | ID | 청사진 요구 | 현재 제품·검증 | 상태 / 다음 선행 |
 |---|---|---|---|
-| CAP-01 | 대여·선지급 전 기간 | F04 offer/approve/reject/cancel/bind/draw/repay/close/default/reconcile API·화면, 조건 오버레이(조회 `GET /api/overlay`; sim_day 시계의 유일한 작성자 `POST /api/overlay/commands` — organizer 전용 advance_day from→to CAS가 sim_day를 전진시키고 ACT/365 단리 이자 메모를 계상, F04 저널·state_digest 불변), 읽기 전용 상환 배분 견적(`GET /api/terms/{id}/allocation`), 읽기 전용 포트폴리오 조건 롤업(`GET /api/terms/portfolio`), 읽기 전용 현금 사다리 예측(`GET /api/terms/portfolio/forecast`, `SIMULATED_CASH_FORECAST`)과 U1–U6 인수 기록(`GET /api/underwrite/{id}`, `SIMULATED_UNDERWRITING_RECORD`), 운영 데스크(`#desk`, 한 `GET /api/portfolio/snapshot`에서 현금 사다리·미정 일정·코버넌트 사유·연결 사례를 표시하는 브라우저 전용 화면: `POST /api/overlay/commands`의 advance_day로 sim_day를 전진시키는 제어, F04 저널과 오버레이 기록을 합친 사례 타임라인, 서버가 사유를 붙인 다음 작업; 새 서버 경로·권한 없음). 고정된 upstream 읽기 모델 초안 `docs/contracts/READ_MODEL_QUERIES.md`(`8ba7f6c`)의 §2.12 `get_credit_advance`·§2.13 `get_credit_claim`·§8 비변경을 인용한 클레임 표 `tests/read_model_claims.json`과 `scripts/read_model_claims_check.py`가 기존 읽기 표면(`GET /api/state`의 case 뷰, in-process `CreditMachine.view_claim`)에 대조한다(`CLAIM_CONFORMANCE`; 모든 검사는 §8 비변경 가드 아래 읽기를 실행하고, upstream 쿼리 이름 구현·경로 추가·카탈로그 승격은 아님). N3-sim 이자 전용·최종 원금 배분·CLEAR 후 명시 종결, N4-sim 부도·회수·상각·늦은 회수 (`tests/test_sim_journeys.py`, `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`) | SIMULATED; 이자·기간·손실은 [docs/decisions/CAPITAL_FINANCIAL_TERMS.md](decisions/CAPITAL_FINANCIAL_TERMS.md)의 **PROVISIONAL (CAPITAL-TERMS-V1)** 를 오버레이가 표시한다. 청약·실자금·upstream 채택 아님. 로컬 합성만: 시계·상환·회수·상각 메모, 실자금 이동 없음 |
+| CAP-01 | 대여·선지급 전 기간 | F04 offer/approve/reject/cancel/bind/draw/repay/close/default/reconcile API·화면, 조건 오버레이(조회 `GET /api/overlay`; sim_day 시계의 유일한 작성자 `POST /api/overlay/commands` — organizer 전용 advance_day from→to CAS가 sim_day를 전진시키고 ACT/365 단리 이자 메모를 계상, F04 저널·state_digest 불변), 읽기 전용 상환 배분 견적(`GET /api/terms/{id}/allocation`), 읽기 전용 포트폴리오 조건 롤업(`GET /api/terms/portfolio`), 읽기 전용 현금 사다리 예측(`GET /api/terms/portfolio/forecast`, `SIMULATED_CASH_FORECAST`)과 U1–U6 인수 기록(`GET /api/underwrite/{id}`, `SIMULATED_UNDERWRITING_RECORD`), 운영 데스크(`#desk`, 한 `GET /api/portfolio/snapshot`에서 현금 사다리·미정 일정·코버넌트 사유·연결 사례를 표시하는 브라우저 전용 화면: `POST /api/overlay/commands`의 advance_day로 sim_day를 전진시키는 제어, F04 저널과 오버레이 기록을 합친 사례 타임라인, 서버가 사유를 붙인 다음 작업; 새 서버 경로·권한 없음). `tests/read_model_claims.json`과 `scripts/read_model_claims_check.py`는 `docs/contracts/READ_MODEL_QUERIES.md`(`244595d`)의 §2.11–2.13·§3·§8을 기준으로 기존 읽기 표면(`GET /api/state`, `CreditMachine.view`, `CreditMachine.view_claim`)과 로컬 단건 조회 리허설(`GET /api/read/credit_advance/{id}`, `GET /api/read/credit_claim/{id}`, `GET /api/read/settlement/{id}`)을 검사한다(§8 비변경 가드, `CLAIM_CONFORMANCE`, 카탈로그 승격 아님). N3-sim 이자 전용·최종 원금 배분·CLEAR 후 명시 종결, N4-sim 부도·회수·상각·늦은 회수 (`tests/test_sim_journeys.py`, `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`) | SIMULATED; 이자·기간·손실은 [docs/decisions/CAPITAL_FINANCIAL_TERMS.md](decisions/CAPITAL_FINANCIAL_TERMS.md)의 **PROVISIONAL (CAPITAL-TERMS-V1)** 를 오버레이가 표시한다. 청약·실자금·upstream 채택 아님. 로컬 합성만: 시계·상환·회수·상각 메모, 실자금 이동 없음 |
 | CAP-02 | 수익참여·배분 | 제품 연동 준비 카드와 일회용 장부의 잠정 배정 순서 비교 | DECISION_REQUIRED: 수익/원가·회수 순서·비율/상한·조정은 PROVISIONAL per docs/decisions/CAPITAL_SETTLEMENT_POLICY.md 이고 고정 FSM이 표현하지 못해 FSM 경로는 계산하지 않음; 단일 청구 게시만 `GET /api/policy/shadow`가 SHADOW_NOT_APPLIED 그림자로 계산(CAPITAL_SHADOW_POLICY §3.7); 다중 청구·90일 창 재생은 `capital/participation.py`가 `ShadowPolicyPort.participation_replay`와 `python3 -m capital.participation` CLI로 SHADOW_NOT_APPLIED 그림자로만 계산(HTTP 라우트 없음, CAPITAL_PARTICIPATION_WINDOW.md); V2 §7 |
 | CAP-03 | 정산채권 양도·매입 | 금융권리/관람권 분리 표시, 원 claim 조회 | DECISION_REQUIRED: 원 채권·배정량·보유자·대가·우선순위·회수는 PROVISIONAL per docs/decisions/CAPITAL_SETTLEMENT_POLICY.md 이고 UNSUPPORTED_BY_PINNED_FSM; 슬라이스 크기·가격과 로컬 provisional 등록부는 SHADOW_NOT_APPLIED / SIMULATION_ONLY_NOT_OFFERED_V1이며 CAPITAL_CLAIM_SLICE_REGISTRY 결정 노트를 따른다. /#desk는 organizer·auditor의 읽기 전용 상태·담보 예약·holder service·recourse·견적 검사만 제공하고 실제 양도·인증·집행·운영 채택은 NOT_BOUND다 (기존 parked shadow-policy workbench는 변경 없음) |
 | CAP-04 | 담보·준비금 | 공유 액면 예약·해제·미이행 유지 검사, 읽기 전용 완전성·차입기초·준비금 표시, 읽기 전용 상계·회수 제안 견적(`GET /api/terms/{advance_id}/setoff` — CAPITAL-TERMS-V1의 ADOPTED `collateral_execution` 1차 단계 `SETOFF_AGAINST_BENEFICIARY_SETTLEMENT_DISTRIBUTION`만 적용, `proposal_only` true·`applied` false), 마진콜·치유기간(cure window)·가속·DEFAULT_ELIGIBLE 제안(사람 운영자용 제안뿐, F04 default 미호출·F04 저널 불변)을 `POST /api/overlay/commands`의 advance_day 틱이 오버레이에 기록하고 `GET /api/overlay`의 margin 블록이 조회한다. 일회용 장부(SIMULATED_DISPOSABLE_BOOK, ScenarioReplaySource)에서만 발동하고 워크스페이스 fixture는 FIXTURE_VIEWS_IMMUTABLE로 triggered false, 읽기 전용 포트폴리오 위험 분석 `GET /api/risk`(라벨 SIMULATED, `projection:read`): 손실 준비금 요구액은 CAPITAL-TERMS-V1 표(150/500/2500/10000 bps)의 건별 내림 합이며 회계 정책이 아니고 기장하지 않음(applied false), 고정 환불 충격 `[500, 1000, 2500, 5000]` bps 스트레스는 SIMULATED 가정이며 마진콜을 기록하지 않음(applied false); UC3 일회용 합성 replay는 각 도착별 보류·경계일 적격성·운영자 검토 제안을 산출한다(`capital/uc3_replay.py`, SHADOW_NOT_APPLIED·funds_executed false). 제안 후에도 현금은 보류되며 실제 집행 없음. N4-sim 적격일 상각·늦은 회수·준비금 흡수 0/NOT_BOUND (`tests/test_sim_journeys.py`, `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`) | SIMULATED; [docs/decisions/CAPITAL_FINANCIAL_TERMS.md](decisions/CAPITAL_FINANCIAL_TERMS.md) **PROVISIONAL (CAPITAL-TERMS-V1)**. 집행·심사 규칙은 applied false. 청약·upstream 채택 아님. 로컬 합성만; 마진 규칙은 SIMULATED 메모이며 담보 집행·법적 채무불이행 아님; 가속 후 이자 재기준과 부도 명령일 기준 상각 적격일, 부도 후 회수·상각 메모는 PROVISIONAL per docs/decisions/CAPITAL_DEFAULT_RECOVERY.md 를 적용한 overlay-recovery-writeoff로 구현됨(가속 건 interest_rebased true, recovery 블록 SIMULATED·proposal_only true·f04_default_called false); 준비금 원장은 NOT_BOUND |
@@ -141,7 +185,7 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 | CAP-06 | 환불·공연취소·회수 | 배정 전/후 부분 환불, 단일 전액 vs 분할 환불, 취소 수락·회수·은행 미종결 비교; 환불 부담 RC1–RC4(RC5는 리셀로 라우팅)·리셀 해제 RU1–RU3의 읽기 전용 그림자 산술 `GET /api/policy/shadow`(SHADOW_NOT_APPLIED, 적용·자금 집행 아님) | 일부 SIMULATED; 부분 환불·리셀 과거계약 취소 부담은 PROVISIONAL per docs/decisions/CAPITAL_SETTLEMENT_POLICY.md 이고 requires upstream FSM change; 그림자 결과는 FSM에 적용하지 않음(applied_to_fsm false), 단일 청구 수익 참여 게시·슬라이스 크기/가격·UC1–UC4 분할은 SHADOW_NOT_APPLIED 그림자로만 계산하고, 다중 청구·창은 일회성 `capital/participation.py` 재생이 SHADOW_NOT_APPLIED 그림자로만 계산(라우트·저장 없음)하며 타이머·배치는 SHADOW_DEFERRED |
 | CAP-07 | 최초 판매·반복 리셀·입장 연계 | trade/claim identity 조회, 권리/금융 분리 | NOT_BOUND: Commerce 실여정·Protocol producer tuple; 이 PR은 티켓 생성/이전 없음 |
 | CAP-08 | 초과 배정·현금/한도 구별 | 동일 claim 두 draw 경합, 부분 repay 후 예약 유지, close만 해제; 활성 상태를 바꾸지 않는 인출 사전점검 | SIMULATED; 외부 담보/분산 자원 한도 아님 |
-| CAP-09 | 승인액/매출/권리확정/지급/환불 보고 | 로컬 다섯 구분 명세서: 승인·노출/상환/잔액·예약은 FSM 조회(SIMULATED), 정산 확인/배정·환불은 고정 fixture. `primary_sales`·`resale_sales`·`actual_paid`는 NOT_BOUND이고 최초판매와 리셀은 합산하지 않음. cut·fixtures digest·capacity bound 표기 | SIMULATED(로컬 후보); 로컬 진단만; 실지급·세무 보고·은행 대사 아님 |
+| CAP-09 | 승인액/매출/권리확정/지급/환불 보고 | 로컬 다섯 구분 명세서: 승인·노출/상환/잔액·예약은 FSM 조회(SIMULATED), 정산 확인/배정·환불은 고정 fixture. `primary_sales`·`resale_sales`·`actual_paid`는 NOT_BOUND이고 최초판매와 리셀은 합산하지 않음. cut·fixtures digest·capacity bound 표기. `scripts/statement_trace.py --workspace DIR`는 한 번 캡처·감사한 바이트에서 별도 기여 맵(원본 case/claim/저널/receipt 포인터·가산 증거)을 생성하고 공유 claim 예약·fixture 현금을 한 번만 계산함. receipt는 당시 저널 prefix와 검증하며 demo는 SYNTHETIC_FIXTURE_PROFILE, 외부 증거는 NOT_BOUND | SIMULATED(로컬 후보); 로컬 진단만; 실지급·세무 보고·은행 대사 아님 |
 | CAP-10 | 원 operation/최초 결과/UNKNOWN | 단일 POST, 원 receipt 조회, absent→UNKNOWN, reload·old-instance fence, 옵트인 로컬 파일 재시작 복원. `tests/lifecycle_claims.json`·`scripts/lifecycle_claims_check.py --execute`의 12개 loopback HTTP 대응 검사(CLAIM_CONFORMANCE / SIMULATED / funds_executed false); 체크아웃 없으면 인용 SKIPPED. 후기 현금은 READ_ONLY_FIXTURE이며 운영 종결·provider custody·분산 lease fencing 구현은 아님 ; N3/N4-sim 재시작 원 receipt·양 digest 보존, 동일/상충 ID의 추가 경제효과 없음 (`tests/test_sim_journeys.py`, `tests/golden/journey_n3_sim.json`, `tests/golden/journey_n4_sim.json`) | SIMULATED(로컬 후보); 개발용 LOCAL_FILE_WORKSPACE. stage5 내구 거래·inbox/outbox·호스트 간 fencing은 CAP-11 |
 | CAP-11 | 내구 거래·inbox/outbox·장애복구 | 연동 계약과 미지원 상태; UC3 replay의 수량·논리일 검증은 일회용 메모리 검사만 제공하며 내구성·저장·inbox/outbox 연동을 구현하지 않음 | NOT_BOUND: `k-stage5-durable-tx`·backend 채택·v5, 자체 저장엔진 만들지 않음 |
 | CAP-12 | 자산별 정확한 금액·FX | KRW 고정 프로파일, int 검증, 포트폴리오 BigInt 표시. KRW를 코드에 한 번 선언한 AssetSpec(`{namespace: fiat, reference: KRW, decimals: 0, max_atoms: 10^12}`)을 `GET /api/state`와 export manifest `source_pin`의 `assets`로 노출하고, 명령 본문의 선택 `asset`이 그 선언과 다르면 `ASSET_MISMATCH`로 적용 전에 거절한다(저널·receipt 없음). `docs/decisions/CAPITAL_UPSTREAM_BINDING.md` §3.6의 PROVISIONAL 결정 | 일부 SIMULATED; u128·registry/정밀도·FX quote/execution은 별도 계약. registry DEFERRED, FX NOT_ADOPTED, 다중 자산 원장·교차 자산 합산 없음 |
@@ -260,6 +304,107 @@ F04 노출 중복 합산·케이스 간 현금 상계·shortfall 중복 합산�
 
 이 기능은 `SIMULATED` / `READ_ONLY_RESIDUAL_REGISTER` 로컬 보고 확장이다. 면제,
 환불/현금 해제, 추심, 슬라이스 상각, 법적 회수 가능성, 회계 인식 또는 실제 지급을
-결정하지 않는다. 새 저장 형식·workspace 변경·명세서 재분류·HTTP/UI 변경도 없다.
+결정하지 않는다. 새 저장 형식·workspace 변경·명세서 재분류는 없다.
+HTTP route, application navigation, desk, served-UI 변경은 없으며 별도 read-only
+offline HTML renderer가 기존 보고서를 소비한다.
 Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계는 그대로다.
 검증 계약과 종료 코드는 [INTEGRATION.md](INTEGRATION.md#residual-obligations-report)에 있다.
+
+## agent-case-brief — 시뮬레이션 사례 요약
+
+`agent-case-brief` implements the adopted provisional disclosure policy in
+`CAPITAL_AGENT_CASE_DISCLOSURE.md`: one explicitly granted synthetic case and
+beneficiary, pinned claim/advance, three attributable facts, uniform unavailable
+result and case-scoped digest. `POST /api/agent/query_case` is a
+`CAPITAL_LOCAL_EXTENSION`, not a sixth covered upstream tool. No command
+permission, model integration or real authentication is created. Authentication
+and execution authority stay `NOT_BOUND`; production is `NOT_AUTHORIZED`.
+
+## 회수 순서 리허설 (SIMULATED)
+
+- **CAP-04**. 호출자가 지정한 순서마다 현재 견적과 기존 회수 명령을 적용한다. 미지정 1차 재원, 타 수익자 거절, 홀더 보호, 과거 소비, 상각 후 잔여 청구를 검증한다.
+- **CAP-11**. 한 번 읽고 오프라인 감사를 통과한 스냅샷을 시나리오별 독립 메모리에서 재생한다. 원본 receipt와 저널, 잠금 파일을 보존하고 재원별 보존식을 검증한다. 내구 거래는 `NOT_BOUND` 상태다.
+- **CAP-19**. 명령일과 선지급별 합산 승인 버킷, 합성 라벨, 정확한 재원과 후보액 바인딩을 검증한다. 이력이 불완전하면 `UNSUPPORTED`다. `executionAuthorized`는 `false`다.
+- **CAP-20**. CLI는 결정적 JSON으로 요청 순서별 회수·잔여액과 앞 순서에서 뒤 순서를 뺀 차이를 제시한다. `tests/test_recovery_compare.py`가 독립 계산 fixture 두 건을 대조한다.
+### CAP-01 / CAP-08 한정 확장: 오프라인 인출 전 검토 목록
+
+`python3 -m capital.origination --workspace DIR`은 캡처한 로컬 작업공간을
+먼저 감사한 뒤, 아직 인출하지 않았고 종료되지 않은 F04 건을 ID 순서로
+나열합니다. 기존 제안 단계는 `OFFERED`이며 각 행은 기존 F04 인출 미리보기와
+U1–U6 자문 심사 기록을 분리해서 보존합니다. 슬라이스의 차입기준액 차감과
+집중도 노출도 기존 규칙을 사용하며 새 금리·수수료·한도를 정하지 않습니다.
+
+라벨은 `SIMULATED`, 모드는 `READ_ONLY_ORIGINATION_REVIEW`입니다.
+`COMPLETE`는 목록의 완전성만 뜻합니다. 개별 미리보기의 수락은 동시 자금조달
+가능성을 보장하지 않으며 심사는 자문입니다. F04 미리보기에는 별도 슬라이스
+인출 가드를 포함한 모든 실시간 명령 가드가 들어 있지 않습니다. 인가·과거
+정책 출처는 `NOT_BOUND`이고, 정책 근거 누락은 `INCOMPLETE`와 기존
+`NOT_BOUND` 기록으로 남습니다. 감사 실패 시 `cases: null`, 종료 코드 1로
+검토 결론을 억제합니다. 정상 완전 목록은 0, 인자 오류는 2입니다.
+작업공간 잠금·수정·예약·영수증 생성이나 실제 자금 이동은 없고, 인출 순서
+최적화·입장 집행·신규 제안·만기 연장·라이브 화면 변경은 범위 밖입니다.
+이는 CAP-01/CAP-08의 제한된 로컬 검토 보조이며 운영 준비 완료를 뜻하지 않습니다.
+
+## residual-obligation-review-page — 오프라인 운영자 검토
+
+`python3 -m capital.residual_review --workspace DIR`는 기존 감사 보고서를 직접
+소비하여 self-contained HTML을 stdout에 출력한다. 원본 workspace 밖에 저장하고
+로컬 파일로 연다. native table 5개와 details로 종결 의무·원본 저널·감사·대사
+근거를 조회한다. 알려진 소계, 미확인 행 수, NOT_BOUND 금액, 0, 원 미만 분수를
+구분하며 범주 총합과 현금 상계는 없다. SIMULATED / READ_ONLY_RESIDUAL_REGISTER,
+인증·실제 지급·법적 회수 가능성 NOT_BOUND, funds_executed/workspace_mutated false를
+항상 표시한다. Hashes identify integrity, not authentication. COMPLETE는 선언된
+기록 모집단만 뜻한다. INCOMPLETE/AUDIT_FAILED는 사유와 종료 코드 1을 유지한다.
+HTTP route, application navigation, desk, served-UI 변경이나 추심·면제·현금 해제
+기능, PDF 의존성, 실시간 금융 계산은 없다.
+## repayment-schedule-comparison
+
+한 번 캡처하고 감사한 workspace의 동일한 DRAWN 비종결 advance에 대해,
+명시적 상환 일정 두 개를 독립적인 폐기용 메모리 서비스에서 실행한다.
+`python3 -m capital.repayment_compare --workspace DIR --schedule FILE`은
+`KIX_CAPITAL_REPAYMENT_SCHEDULES_V1` 입력과 공통 horizon을 사용한다.
+각 일정은 0–32개의 정수 sim-day/금액을 가지며 같은 날짜의 입력 순서를
+보존한다. 캡처 이전/기간 밖 날짜, 미지원 사례, 불용 정책 바인딩, 중복
+JSON 키와 알 수 없는 필드를 명시적으로 거부한다.
+
+기존 `advance_day`와 `post_repayment`만 배분·이자·원금·미배분 현금을
+결정한다. 보고서는 `SIMULATED_REPAYMENT_COMPARISON`이며 `SIMULATED`,
+`applied: false`, `workspace_mutated: false`, `funds_executed: false`이다.
+원본 해시, 감사, 로컬 정책 출처, 단계별 결과, 정확한 유리수 잔여,
+close advisory와 선택 advance의 residual 대사를 포함한다. 거부된 단계는
+숨기지 않고 이후 작업은 `NOT_ATTEMPTED`로 남긴다. 양쪽이 horizon에
+도달하고 금액 근거와 residual 대사가 완전할 때만 `COMPARABLE` 및
+B-minus-A 차이를 출력한다. 금액 근거 부재는 null/`NOT_BOUND`이다.
+
+이는 최적화·자금 예측이 아닌 명시적 반사실 비교다. 실제 결제·인증·과거
+정책 출처는 `NOT_BOUND`이다. live posting, 새 금융 조건, 만기 연장,
+면제 결정, policy capsule, 외부 현금 가정, 자동 close/default/recovery/
+write-off, HTTP/UI를 제외한다. claim slice는 선택 residual 범위 밖이며
+독립 residual 범주를 합산하지 않는다. 기존 portfolio-history-comparison의
+what-if 제외 범위는 그대로 유지한다. 원본 바이트·권한을 변경하지 않는다.
+### interest-trace-desk
+
+`/#desk`의 `#desk-interest-trace` 읽기 전용 패널(`capital/static/index.html`,
+`capital/static/app.js`, `capital/static/style.css`)은 organizer와 auditor가
+기존 `GET /api/cases/{advance_id}/interest-trace?instance_id=` 응답을 조회해
+발생 구간, 계약·연체 정확 분수 반올림 이월(`0 KRW` 이월 포함), `UNVERIFIED_ASSERTED`
+상환·회수 증거, 맥락 이벤트, 진단과 분리된 서버 합계를 브라우저 산술 없이 그대로
+검사하게 한다. 오버레이·연결 F04 영수증 참조는 보이는 `#desk-audit-chain` 또는
+`#desk-timeline-rows`의 일치 행과 패널 내 원본 상세(`#desk-trace-drilldown`)로
+이동하며, 사례 전환·새로고침·역할 전환 시 이전 응답을 즉시 무효화한다. 로딩,
+조건 미연결(`NOT_BOUND`), 빈 이력(`NO_POSTINGS_YET`/`NOT_DRAWN`), 조회·검증 실패는
+구분된 접근성 상태를 유지하고 권한 없는 역할(`observer`)은 trace GET을 보내지 않는다.
+상환 입력, 면제, 승인 워크플로, 명령 POST, 서버/계약/내보내기/COA 변경은 범위 밖이다.
+모두 `SIMULATED`이며 기존 CAP 상태·사람 수용 PENDING·upstream NOT_BOUND 경계는 유지된다.
+검증: `tests/test_interest_trace_desk.py`, `tests/browser/interest-trace-desk.spec.cjs`.
+Refund frontier evidence (CAP-01/03/04/08/09/12): `capital/refund_frontier.py`,
+`tests/test_refund_frontier.py`, `tests/vectors/refund_frontier.json` and
+`python3 scripts/refund_frontier_vectors.py --check`. SIMULATED/provisional,
+read-only integer additional refunds on distinct mapped physical lines; existing
+`margin.measure` predicate and frozen draw terms. Binary search is bounded by
+integer bit length and checked against the adopted exact inverse. Exhaustive
+Cartesian synthetic allocations independently verify minima and rounding plateaus.
+Unknown inputs never become zero; positive residual slice occupancy is unsupported.
+Beneficiary minima require complete evaluation except validated zero. Portfolio
+minima cover assessed cases only. Ordinary risk responses and fixed shocks remain
+unchanged. Legal/tax assumptions remain pending professional review.

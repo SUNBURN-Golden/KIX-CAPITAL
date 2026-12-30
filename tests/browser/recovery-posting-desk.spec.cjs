@@ -1,45 +1,23 @@
 const {test, expect} = require('@playwright/test');
-const {spawn} = require('child_process');
+const {routeOnce} = require('./helpers/route-once.cjs');
+const {startServer, getJson} = require('./helpers/capital-server.cjs');
 const fs = require('fs');
-const http = require('http');
-const os = require('os');
 const path = require('path');
 
 const root = path.resolve(__dirname, '../..');
 const storageKey = 'kix-capital-pending-v1';
-const port = 8951;
-const base = `http://127.0.0.1:${port}`;
-
-function getState() {
-  return new Promise((resolve, reject) => {
-    const req = http.get(`${base}/api/state`, {timeout: 500}, response => {
-      let body = '';
-      response.on('data', chunk => body += chunk);
-      response.on('end', () => {try {resolve(JSON.parse(body));} catch (error) {reject(error);}});
-    });
-    req.on('error', reject);
-    req.on('timeout', () => req.destroy(Error('timeout')));
-  });
-}
+let base;
+const getState = async () => (await getJson(base, '/api/state')).body;
 
 async function withServer(scenario, run) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-recovery-desk-'));
-  const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-  const child = spawn('python3', ['tests/browser/support/recovery_server.py', '--port', String(port), '--scenario', scenario], {cwd: root, stdio: ['ignore', log, log]});
-  fs.closeSync(log);
+  const server = await startServer({
+    command: ['tests/browser/support/recovery_server.py'], args: ['--scenario', scenario],
+  });
   try {
-    await expect.poll(async () => {
-      if (child.exitCode !== null) throw Error(fs.readFileSync(path.join(directory, 'server.log'), 'utf8'));
-      try {return !!(await getState()).instance_id;} catch {return false;}
-    }, {timeout: 8000}).toBe(true);
+    base = server.base;
     await run();
   } finally {
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise(resolve => child.once('exit', resolve));
-      child.kill('SIGTERM');
-      await exited;
-    }
-    fs.rmSync(directory, {recursive: true, force: true});
+    await server.stop();
   }
 }
 
@@ -84,29 +62,6 @@ async function raw(request, body) {
   const state = await getState();
   return request.post(`${base}/api/overlay/commands`, {headers: {'X-Capital-Token': state.local_token}, data: {instance_id: state.instance_id, ...body}});
 }
-for (const corrupt of [false, true]) test(`overlay default validates its policy receipt, corrupt=${corrupt}`, async ({page}) => {
-  await withServer('drawn', async () => {
-    const seen = watch(page);
-    if (corrupt) await page.route('**/api/commands', async route => {
-      const response = await route.fetch();
-      const json = await response.json();
-      json.recovery_authority.principal_krw++;
-      await route.fulfill({response, json});
-    });
-    await page.goto(`${base}/?case=sim-recovery`);
-    await page.locator('#actions [data-op="default"]').click();
-    await expect(page.locator('#phase')).toContainText('DEFAULTED');
-    if (corrupt) {
-      await expect(page.locator('#recovery')).toBeVisible();
-      await page.locator('#recover').click();
-    }
-    await expect(page.locator('#recovery')).toBeHidden();
-    expect(await pending(page)).toBeNull();
-    expect(seen.posts).toHaveLength(1);
-    expect(seen.errors).toEqual([]);
-  });
-});
-
 test('a corrupt pending record blocks new commands even when JSON parses to null', async ({page}) => {
   await page.addInitScript(key => localStorage.setItem(key, 'null'), storageKey);
   await page.goto('/');
@@ -312,7 +267,7 @@ for (const [outcome, scenario, message] of [
     if (outcome === 'refused') await fillRecovery(page, view, '50000001', 'demo-alpha-arena');
     else await fillRecovery(page, view);
     if (outcome === 'unknown') await page.route('**/api/overlay/commands', route => route.abort());
-    await page.route('**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}), {times: 1});
+    await routeOnce(page, '**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}));
     const refresh = page.waitForResponse(response => response.url() === `${base}/api/state`);
     await page.locator('#desk-recovery-post').click();
     expect((await refresh).status()).toBe(503);
@@ -348,7 +303,7 @@ test('a confirmed recovery receipt lookup stays visible when the follow-up state
     await expect(page.locator('#recover')).toBeEnabled();
     const original = JSON.parse(await pending(page));
 
-    await page.route('**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}), {times: 1});
+    await routeOnce(page, '**/api/state', route => route.fulfill({status: 503, json: {error: 'STATE_UNAVAILABLE'}}));
     const lookup = page.waitForResponse(response => response.url() === `${base}/api/overlay?operation_id=${original.operation_id}`);
     const refresh = page.waitForResponse(response => response.url() === `${base}/api/state`);
     await page.locator('#recover').click();
@@ -389,7 +344,9 @@ test('auditor reads recovery data; observer initial, switch and pending reload s
     await expect(page.locator('#role')).toBeEnabled();
     await expect(page.locator('#recover')).toBeDisabled();
     expect(await pending(page)).toBe(saved);
-    const protectedGets = seen.gets.filter(url => url.startsWith('/api/') && !url.startsWith('/api/state') && !url.startsWith('/api/readiness') && !url.startsWith('/api/scenarios'));
+    // Observer holds state:read and health:read: the diagnostics panel may read
+    // /api/health, but no metrics, projection, overlay or export routes.
+    const protectedGets = seen.gets.filter(url => url.startsWith('/api/') && !url.startsWith('/api/state') && !url.startsWith('/api/health') && !url.startsWith('/api/readiness') && !url.startsWith('/api/scenarios'));
     expect(protectedGets).toEqual([]);
     expect(seen.posts).toEqual([]);
     expect(seen.errors).toEqual([]);
@@ -559,5 +516,231 @@ test('amount syntax and changed case clear drafts without inventing allocation o
     await expect(page.locator('#desk-recovery-approval-a')).not.toBeChecked();
     expect(seen.posts).toEqual([]);
     expect(seen.errors).toEqual([]);
+  });
+});
+
+const caseAction = (page, op) => page.locator(`#actions [data-op="${op}"]`);
+async function caseReceipt(page, op) {
+  await page.evaluate(() => { location.hash = 'workspace'; });
+  const response = page.waitForResponse(r => r.url().endsWith('/api/commands'));
+  await caseAction(page, op).click();
+  const receipt = await (await response).json();
+  await expect(page.locator('#refresh')).toBeEnabled();
+  return receipt;
+}
+
+async function drawAndAdvance(page, request, mutable = false) {
+  await page.goto(`${base}/?case=sim-recovery#workspace`);
+  expect((await caseReceipt(page, 'draw')).outcome).toBe('ACCEPTED');
+  await page.evaluate(() => { location.hash = 'desk'; });
+  if (mutable) {
+    await expect(page.locator('#desk-cash-status')).toContainText('IMMUTABLE_FIXTURES_REQUIRED');
+    await expect(page.locator('#desk-advance')).toBeDisabled();
+    const tick = await raw(request, {op: 'advance_day', operation_id: 'setup-day10', from_sim_day: 0, to_sim_day: 10, reason: 'SIMULATED test setup'});
+    expect(tick.ok()).toBe(true);
+    await page.locator('#desk-refresh').click();
+    expect((await overlay(request)).sim_day).toBe(10);
+    await expect(page.locator('#desk-clock')).toContainText('INCOMPLETE');
+  } else {
+    await expect(page.locator('#desk-clock')).toContainText('sim_day 0');
+    await page.locator('#desk-days').fill('10');
+    const tick = page.waitForResponse(r => r.url().endsWith('/api/overlay/commands'));
+    await page.locator('#desk-advance').click();
+    expect((await tick).ok()).toBe(true);
+    await expect(page.locator('#desk-clock')).toContainText('sim_day 10');
+  }
+  await expect(page.locator('#desk-refresh')).toBeEnabled();
+}
+
+test('browser draw and desk clock anchor an accepted default without recovery sources', async ({page, request}) => {
+  await withServer('immutable-pre-draw', async () => {
+    const seen = watch(page);
+    await drawAndAdvance(page, request);
+    const receipt = await caseReceipt(page, 'default');
+    expect(receipt).toMatchObject({outcome: 'ACCEPTED', approvals: [], recovery_authority: {principal_krw: 90000}});
+    expect(await pending(page)).toBeNull();
+    expect(seen.posts.map(p => p.op)).toEqual(['draw', 'advance_day', 'default']);
+    expect((await getState()).cases[0].phase).toBe('DEFAULTED');
+    const view = await overlay(request);
+    await page.evaluate(() => { location.hash = 'desk'; });
+    expect(recoveryRow(view)).toMatchObject({default_day_status: 'KNOWN', default_sim_day: 10, quotes: []});
+    await compareFacts(page, view);
+    await expect(page.locator('#desk-recovery-post')).toBeDisabled();
+  });
+});
+
+for (const lost of [false, true]) test(`anchored default via ${lost ? 'original lookup' : 'POST'} enables bounded recovery`, async ({page, request}) => {
+  await withServer('mutable-pre-draw', async () => {
+    const seen = watch(page);
+    await drawAndAdvance(page, request, true);
+    if (lost) {
+      await page.route('**/api/commands', async route => {
+        const receipt = await (await route.fetch()).json();
+        expect(receipt.outcome).toBe('ACCEPTED');
+        await route.abort();
+      });
+      await page.evaluate(() => { location.hash = 'workspace'; });
+      await caseAction(page, 'default').click();
+      await expect(page.locator('#notice')).toContainText('UNKNOWN');
+      const saved = await pending(page);
+      const original = JSON.parse(saved);
+      expect(original).toEqual(seen.posts.at(-1));
+      await page.reload();
+      await expect(page.locator('#recover')).toBeEnabled();
+      await expect(caseAction(page, 'reconcile')).toBeDisabled();
+      expect(await pending(page)).toBe(saved);
+      await page.locator('#recover').click();
+      await expect(page.locator('#recovery')).toBeHidden();
+      expect(seen.gets).toContain(`/api/operations/${original.operation_id}?instance_id=${original.instance_id}`);
+    } else {
+      expect((await caseReceipt(page, 'default')).outcome).toBe('ACCEPTED');
+    }
+    expect(await pending(page)).toBeNull();
+    await page.evaluate(() => { location.hash = 'desk'; });
+    const view = await overlay(request);
+    await compareFacts(page, view);
+    const quote = sourceQuote(view, 'sim-pending');
+    expect(quote.amount_krw).toBeGreaterThan(0);
+    await fillRecovery(page, view, '1', 'sim-pending');
+    await expect(page.locator('#desk-recovery-post')).toBeEnabled();
+    const posted = await submit(page, 'post_recovery');
+    expect(posted.status).toBe(200);
+    expect(seen.posts.map(p => p.op)).toEqual(['draw', 'default', 'post_recovery']);
+    expect(seen.posts.at(-1)).toMatchObject({source_ref: quote.source_ref, quote_ref: quote.quote_ref, amount_krw: 1});
+    expect((await overlay(request)).recovery.entries[0].allocation).toEqual(posted.body.entry.allocation);
+    expect(await pending(page)).toBeNull();
+    expect(seen.errors).toEqual([]);
+  });
+});
+
+test('invalid default evidence and identities keep the original request UNKNOWN', async ({page, request}) => {
+  await withServer('immutable-pre-draw', async () => {
+    const seen = watch(page);
+    await drawAndAdvance(page, request);
+    await page.route('**/api/commands', async route => {
+      const response = await route.fetch(), json = await response.json();
+      delete json.recovery_authority;
+      await route.fulfill({response, json});
+    });
+    await caseReceipt(page, 'default');
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    const saved = await pending(page);
+    expect(JSON.parse(saved)).toEqual(seen.posts.at(-1));
+    const a = {approver_label: 'sim-a'}, b = {approver_label: 'sim-b'};
+    const mutations = [
+      r => delete r.approvals,
+      r => delete r.recovery_authority,
+      r => r.approvals = [{approver_label: 'bad label'}],
+      r => r.approvals = [a, a],
+      r => r.approvals = [b, a],
+      r => r.approvals = [a],
+      r => r.recovery_authority.principal_krw++,
+      r => r.recovery_authority.two_person_threshold_krw = 0,
+      r => r.recovery_authority.two_person_threshold_krw = 1,
+      r => r.recovery_authority.policy_digest = 'A'.repeat(64),
+      r => r.recovery_authority.extra = true,
+      r => r.extra = true,
+      r => r.result.credit.phase = 'DRAWN',
+      r => r.operation_id = 'other',
+      r => r.instance_id = 'other',
+      r => r.result.credit.advance_id = 'sim-other',
+      r => r.result.applied = 'draw',
+    ];
+    for (const mutate of mutations) {
+      await routeOnce(page, '**/api/operations/**', async route => {
+        const response = await route.fetch(), json = await response.json();
+        mutate(json);
+        await route.fulfill({response, json});
+      });
+      await page.locator('#recover').click();
+      await expect(page.locator('#recover')).toBeEnabled();
+      await expect(page.locator('#notice')).toContainText('UNKNOWN');
+      await expect(caseAction(page, 'reconcile')).toBeDisabled();
+      expect(await pending(page)).toBe(saved);
+    }
+    await page.locator('#recover').click();
+    await expect(page.locator('#recovery')).toBeHidden();
+    expect(await pending(page)).toBeNull();
+    expect(seen.posts.map(p => p.op)).toEqual(['draw', 'advance_day', 'default']);
+  });
+});
+
+test('plain historical default stays unanchored after the first clock advance', async ({page, request}) => {
+  await withServer('immutable-pre-draw', async () => {
+    await page.goto(`${base}/?case=sim-recovery#workspace`);
+    await caseReceipt(page, 'draw');
+    const receipt = await caseReceipt(page, 'default');
+    expect(receipt.outcome).toBe('ACCEPTED');
+    expect(receipt).not.toHaveProperty('approvals');
+    expect(receipt).not.toHaveProperty('recovery_authority');
+    expect(await pending(page)).toBeNull();
+    await page.evaluate(() => { location.hash = 'desk'; });
+    await page.locator('#desk-days').fill('10');
+    await page.locator('#desk-advance').click();
+    await expect(page.locator('#desk-clock')).toContainText('sim_day 10');
+    expect(recoveryRow(await overlay(request))).toMatchObject({default_day_status: 'DEFAULT_DAY_UNKNOWN', quotes: []});
+    await expect(page.locator('#desk-recovery-post')).toBeDisabled();
+  });
+});
+
+for (const op of ['draw', 'default']) test(`default evidence is invalid on ${op === 'draw' ? 'draw' : 'rejected default'} receipts`, async ({page, request}) => {
+  await withServer('immutable-pre-draw', async () => {
+    await page.goto(`${base}/?case=sim-recovery#workspace`);
+    if (op === 'default') {
+      await caseReceipt(page, 'draw');
+      // Another organizer defaulted the case while this tab still shows DRAWN.
+      const state = await getState();
+      const other = await request.post(`${base}/api/commands`, {headers: {'X-Capital-Token': state.local_token},
+        data: {instance_id: state.instance_id, operation_id: 'other-default', op, advance_id: 'sim-recovery', args: {}}});
+      expect((await other.json()).outcome).toBe('ACCEPTED');
+    }
+    await page.route('**/api/commands', async route => {
+      const response = await route.fetch(), json = await response.json();
+      json.approvals = [];
+      json.recovery_authority = {principal_krw: 90000, two_person_threshold_krw: 90000, policy_digest: 'a'.repeat(64)};
+      await route.fulfill({response, json});
+    });
+    const receipt = await caseReceipt(page, op);
+    expect(receipt.outcome).toBe(op === 'draw' ? 'ACCEPTED' : 'REJECTED');
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    expect(JSON.parse(await pending(page)).operation_id).toBe(receipt.operation_id);
+    await page.locator('#recover').click();
+    await expect(page.locator('#recovery')).toBeHidden();
+    if (op === 'default') await expect(page.locator('#notice')).toContainText(receipt.error);
+    expect(await pending(page)).toBeNull();
+  });
+});
+
+test('lookup requires the canonical approval set even without a day anchor', async ({page, request}) => {
+  await withServer('immutable-pre-draw', async () => {
+    await page.goto(`${base}/?case=sim-recovery#workspace`);
+    await caseReceipt(page, 'draw');
+    const state = await getState();
+    const a = {approver_label: 'sim-a'}, b = {approver_label: 'sim-b'};
+    const body = {instance_id: state.instance_id, operation_id: 'sim-approved-default', op: 'default',
+      advance_id: 'sim-recovery', args: {}, approvals: [b, a, a]};
+    // The case button never manufactures approvals. Restore a pending API command for lookup.
+    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [storageKey, body]);
+    const response = await request.post(`${base}/api/commands`, {headers: {'X-Capital-Token': state.local_token}, data: body});
+    expect(await response.json()).toMatchObject({outcome: 'ACCEPTED', approvals: [a, b]});
+    await page.reload();
+    for (const approvals of [null, [b, a], [a, b, b], [a]]) {
+      await routeOnce(page, '**/api/operations/**', async route => {
+        const response = await route.fetch(), json = await response.json();
+        if (approvals) json.approvals = approvals;
+        else {
+          delete json.approvals;
+          delete json.recovery_authority;
+        }
+        await route.fulfill({response, json});
+      });
+      await page.locator('#recover').click();
+      await expect(page.locator('#recover')).toBeEnabled();
+      await expect(page.locator('#notice')).toContainText('UNKNOWN');
+      expect(JSON.parse(await pending(page))).toEqual(body);
+    }
+    await page.locator('#recover').click();
+    await expect(page.locator('#recovery')).toBeHidden();
+    expect(await pending(page)).toBeNull();
   });
 });

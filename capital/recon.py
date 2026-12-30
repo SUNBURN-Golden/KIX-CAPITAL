@@ -173,8 +173,9 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
     ]
     overlay_digest = None
     observation_check = None
-    if overlay_entries:
-        # Conditional on a non-empty overlay (CAPITAL_OVERLAY_DIGEST_EXPORT.md 3.2).
+    # Failed restore can leave RAM empty while the saved journal is nonempty.
+    if overlay_entries or (type(overlay_persisted) is dict and overlay_persisted.get('journal')):
+        overlay_entries = overlay_entries or []
         overlay_ok, overlay_digest, overlay_detail = overlay_fold_check(
             overlay_entries, overlay_persisted, len(journal))
         if overlay_ok:

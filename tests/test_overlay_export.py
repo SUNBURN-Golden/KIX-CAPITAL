@@ -161,6 +161,10 @@ class VerifierTests(unittest.TestCase):
                 self.assertEqual(report['signature'], 'NOT_CHECKED')
 
     def test_signature_fields_outside_the_digest_are_checked(self):
+        for field in ('purpose', 'label'):
+            doc = copy.deepcopy(self.v2)
+            doc['signature'][field] = 'AUTHENTICATED'
+            self.assertEqual(verify.verify_manifest(doc)['reason'], 'SIGNATURE_SHAPE')
         for alg in ('UNSIGNED', 'DEV_HMAC_SHA256'):
             doc = copy.deepcopy(self.v2)
             doc['signature'].update(alg=alg, key_hex='unexpected')
@@ -171,6 +175,9 @@ class VerifierTests(unittest.TestCase):
             path = Path(tmp) / 'm.json'
             path.write_bytes(export.canonical_bytes(self.v3))
             self.assertTrue(verify.verify_path(path)['ok'])
+            alias = path.with_name('alias.json')
+            alias.symlink_to(path)
+            self.assertEqual(verify.verify_path(alias)['reason'], 'MANIFEST_UNREADABLE')
 
 
 class ReconciliationTests(unittest.TestCase):

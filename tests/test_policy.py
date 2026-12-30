@@ -330,6 +330,20 @@ class PolicyApplicationTests(unittest.TestCase):
         self.assertTrue(any('UNSUPPORTED_BY_PINNED_FSM' in item and 'upstream FSM change' in item for item in group['blockers']))
         local = next(row for row in ready['groups'] if row['id'] == 'local-simulation')
         self.assertTrue(any('simulated policy application' in item for item in local['available']))
+        for cap in ('CAP-02', 'CAP-03'):
+            self.assertIn(cap, group['requirements'])
+        for surface in (local, group):
+            replay = next(item for item in surface['available'] if '다중 청구' in item)
+            for term in ('일회용', '단일 계약', '단일 수익자', '90일', 'anchor_day + 90 당일 포함', 'SHADOW_NOT_APPLIED'):
+                self.assertIn(term, replay)
+            registry = next(item for item in surface['available'] if '슬라이스 등록부' in item)
+            for term in ('잠정', 'SIMULATED', '오버레이', '실제 양도·집행 없음'):
+                self.assertIn(term, registry)
+        deferred = ' '.join(item for item in group['blockers'] if 'SHADOW_DEFERRED' in item)
+        for term in ('180일', 'D+1', '제공자 반환 명령'):
+            self.assertIn(term, deferred)
+        for term in ('다중 청구', '90일', '슬라이스 등록부'):
+            self.assertNotIn(term, deferred)
         self.assertIn(QUOTE, self.service.snapshot()['decisions'][1])
         with tempfile.TemporaryDirectory() as tmp:
             missing = CapitalService(policy=DecisionNoteSettlementPolicy(Path(tmp) / 'absent.md'))

@@ -3,6 +3,15 @@
 from capital import overlay
 
 
+def restore_entries(section, journal_length):
+    """Also verify the typed cache. Python equality equates false, 0 and 0.0."""
+    entries = overlay.restore(section, journal_length)
+    cached = section['overlay_state']
+    if overlay.state_digest(cached['state']) != cached['digest']:
+        raise overlay.OverlayError('persisted overlay state type mismatch')
+    return entries
+
+
 def journal_day(entries, index):
     """Logical day at a zero-based F04 index, ignoring repeated old clocks.
 
@@ -30,6 +39,7 @@ def validate_repayment_links(entries, journal):
         row = journal[index]
         if (row['op'] != 'repay' or row['idempotency_key'] != key
                 or row['advance_id'] != payload['advance_ref']
+                or type(row['body']['amount']) is not int
                 or row['body']['amount'] != payload['allocation']['principal_krw']
                 or row['body']['repay_id'] != payload['f04_receipt_ref']
                 or linked.setdefault(key, entry['overlay_id']) != entry['overlay_id']):

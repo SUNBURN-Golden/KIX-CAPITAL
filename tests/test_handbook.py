@@ -109,6 +109,27 @@ def _sample_evidence():
 
 
 class HandbookTests(unittest.TestCase):
+    def test_residual_review_page_documents_scope_evidence_and_failure_outcomes(self):
+        text = HANDBOOK.read_text(encoding='utf-8')
+        start = text.index('<!-- handbook-section:residual-obligation-review-page -->')
+        section = text[start:text.index('<!-- /handbook-section -->', start)]
+        for needle in ('python3 -m capital.residual_review --workspace DIR > /tmp/residual-review.html',
+                       'capital.residuals.report_workspace', 'source workspace', 'stdout',
+                       'COMPLETE 0', 'INCOMPLETE/AUDIT_FAILED 1', '인자 오류 2',
+                       'SIMULATED', 'READ_ONLY_RESIDUAL_REGISTER', 'authentication', 'actual_payments',
+                       'legal_collectability', 'NOT_BOUND', 'funds_executed/workspace_mutated', 'false',
+                       'native table', 'details', 'fragment navigation', 'recorded population',
+                       'known_subtotal_krw', 'unknown_rows', 'total_krw', 'NOT_CHECKED',
+                       'CLOSED', 'DEFAULTED', 'F04', 'not recorded', 'cash netting',
+                       'Hashes identify integrity, not authentication', 'HTTP route',
+                       'application navigation', 'desk', 'served-UI', 'cash-release controls'):
+            self.assertIn(needle, section)
+        for path in ('README.md', 'docs/INTEGRATION.md', 'docs/CAPITAL_REQUIREMENTS_KO.md'):
+            document = (ROOT / path).read_text(encoding='utf-8')
+            self.assertIn('residual-obligation-review-page', document)
+            self.assertIn('capital.residual_review --workspace DIR', document)
+            self.assertIn('integrity, not authentication', document)
+
     def test_risk_scenario_desk_guidance_and_keyboard_tests(self):
         text = HANDBOOK.read_text(encoding='utf-8')
         section = _section(text, '### risk-scenario-desk')
@@ -187,12 +208,27 @@ class HandbookTests(unittest.TestCase):
         self.assertIn('capital-<version>.pyz', text)
         self.assertIn('--workspace', text)
 
+    def test_shadow_vectors_and_separate_simulations_are_documented(self):
+        text = HANDBOOK.read_text(encoding='utf-8')
+        start = text.index('### shadow-refund-resale')
+        section = text[start:text.index('<!-- /handbook-section -->', start)]
+        coverage = (ROOT / 'docs' / 'CAP_COVERAGE.md').read_text(encoding='utf-8')
+        for doc in (section, coverage, README.read_text(encoding='utf-8')):
+            self.assertRegex(doc, r'선행 [^\n.]*벡터[^\n.]*SHADOW_DEFERRED')
+            for term in ('CAPITAL_PARTICIPATION_WINDOW.md', 'anchor_day + 90', 'CAPITAL_CLAIM_SLICE_REGISTRY.md',
+                         'GET /api/overlay/slices', 'POST /api/overlay/commands', '제공자 반환 명령'):
+                self.assertIn(term, doc)
+        for cap, feature in (('CAP-02', 'anchor_day + 90'), ('CAP-03', '실제 청약·양도·집행은 없다')):
+            row = next(line for line in coverage.splitlines() if line.startswith(f'| {cap} |'))
+            self.assertEqual(row.split('|')[4].strip(), 'DECISION_REQUIRED')
+            self.assertIn(feature, row)
+
     def test_role_table_names_every_agent_lane_route(self):
         section = _section(HANDBOOK.read_text(encoding='utf-8'), '## 역할')
         table = json.loads((ROOT / 'tests' / 'auth_matrix.json').read_text(encoding='utf-8'))
         routes = [row['route'] for row in table['routes']
                   if row['method'] == 'POST' and row['route'].startswith('/api/agent/')]
-        self.assertEqual(len(routes), 6)
+        self.assertEqual(len(routes), 7)
         for route in routes:
             self.assertIn(f'`POST {route}`', section, route)
         agent_row = next(line for line in section.splitlines()
@@ -286,6 +322,17 @@ class HandbookTests(unittest.TestCase):
         in_process = CapitalService().readiness()
         self.assertEqual(payload['groups'], in_process['groups'])
         self.assertEqual(payload['upstream_binding'], 'NOT_BOUND')
+        self.assertIs(payload['policy_adopted'], False)
+        self.assertIs(payload['production_authorized'], False)
+        self.assertEqual(payload['upstream_nodes_completed'], [])
+        groups = {group['id']: group for group in payload['groups']}
+        self.assertEqual(groups['release']['status'], 'NOT_AUTHORIZED')
+        financial = groups['financial-contracts']
+        self.assertEqual(financial['status'], 'DECISION_REQUIRED')
+        self.assertTrue({'CAP-02', 'CAP-03'}.issubset(financial['requirements']))
+        available = ' '.join(financial['available'])
+        for term in ('다중 청구', 'anchor_day + 90 당일 포함', 'SHADOW_NOT_APPLIED', '슬라이스 등록부', '실제 양도·집행 없음'):
+            self.assertIn(term, available)
         rendered = checklist.render(in_process)
         for group in payload['groups']:
             if group['status'] == 'AVAILABLE_LOCAL':

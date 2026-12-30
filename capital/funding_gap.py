@@ -9,10 +9,11 @@ from collections import defaultdict
 from pathlib import Path
 
 from capital import audit, forecast, overlay, portfolio_snapshot, recovery, resources, shadow, slices, strict_json
+from capital.overlay_replay import journal_day
 from capital.evidence import offline_service
 from capital.policy import DecisionNoteSettlementPolicy
 from capital.service import f04_repayment_operation_id
-from capital.store import FILE_NAME
+from capital.store import FILE_NAME, read_regular_bytes
 
 SCHEDULE_MAX_BYTES = 1024 * 1024
 FORMAT = 'KIX_CAPITAL_FUNDING_GAP_REPORT_V1'
@@ -45,13 +46,13 @@ def _sha(raw):
 
 
 def _read_regular(path, limit=None):
+    if limit is None:
+        return read_regular_bytes(path)
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise OSError('regular file required')
-        if limit is None:
-            return stream.read()
         if info.st_size > limit:
             raise InvalidInput('SCHEDULE_TOO_LARGE')
         raw = stream.read(limit + 1)
@@ -263,7 +264,7 @@ class Capture:
         self.repayments = defaultdict(list)
         for index, row in enumerate(self.journal):
             if row['op'] == 'repay':
-                day = overlay.draw_day_for(self.entries, index)
+                day = journal_day(self.entries, index)
                 self.repayments[row['advance_id']].append((index + 1, day, row))
         self.interest_history = defaultdict(list)
         for entry in self.entries:
@@ -714,7 +715,7 @@ def _verified_draw(capture, ref, claim):
                 'beneficiary_role', 'claim_id', 'currency', 'settlement_id', 'draw_id', 'settlement_gate'))
             or not credit.get('settlement_gate')):
         raise NotBound('ACCEPTED_DRAW_RECEIPT_GATE_UNVERIFIED')
-    draw_day = overlay.draw_day_for(capture.entries, index)
+    draw_day = journal_day(capture.entries, index)
     terms = capture.terms.ledger_terms(case, claim, gate=credit['settlement_gate'], draw_day=draw_day,
                                       expected_settlement_cash_day=None)
     if terms is None:

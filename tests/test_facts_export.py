@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from capital import facts, overlay
+from capital import facts, overlay, store
 from capital.producer import PinnedFsmProducer
 from capital.server import make_server
 from capital.service import ApiError, CapitalService
@@ -183,6 +183,16 @@ class FactsTests(unittest.TestCase):
                 view = service.portfolio_snapshot(service.instance_id)
                 self.assertFalse(view['complete'])
                 self.assertIn(reason, view['completeness']['reasons'])
+
+    def test_retyped_cached_overlay_state_cannot_survive_a_resealed_section(self):
+        service = seed()
+        document = service.storage.load()
+        section = document['overlay']
+        section['overlay_state']['state']['sim_day'] = False
+        section['section_sha256'] = store.section_checksum(section)
+        with patch.object(service.storage, 'load', return_value=document):
+            self.assert_error('WORKSPACE_UNREADABLE', 503, lambda: fetch(service))
+            self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
 
     def test_unsupported_producer_and_row_widths_fail_closed(self):
         s = seed()

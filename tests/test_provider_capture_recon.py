@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from capital import facts, observation, overlay
 from capital.audit import audit_workspace
@@ -15,7 +16,7 @@ from capital.server import make_server
 from capital.service import ApiError, CapitalService
 from capital.store import FileWorkspace, canonical_bytes, section_checksum
 from capital.verify import verify_manifest
-from test_overlay import draw_book, tick
+from tests.test_overlay import draw_book, tick
 
 ROOT = Path(__file__).resolve().parents[1]
 EMPTY_GOLDEN = json.loads((ROOT / 'tests/golden/overlay_empty.json').read_text())
@@ -494,7 +495,10 @@ class ExportIsolationTests(ServiceCase):
 
     def test_manifest_status_uses_the_full_reconciliation(self):
         self.record('fact-1', body=payload(amount_krw=1))
-        manifest = self.service.export_manifest()
+        storage = self.service.storage
+        with patch.object(storage, 'load', wraps=storage.load) as capture:
+            manifest = self.service.export_manifest()
+        capture.assert_called_once_with()
         self.assertEqual(manifest['status'], 'COMPLETE')
         recon = manifest['sections']['reconciliation']['body']
         self.assertNotIn(CHECK_ID, [c['id'] for c in recon['checks']])
@@ -688,6 +692,45 @@ class HttpTests(unittest.TestCase):
                                   token=self.token_for('auditor'))
         self.assertEqual(status, 200)
         self.assertIn(CHECK_ID, [c['id'] for c in reply['checks']])
+
+    def test_operator_reason_on_external_fact_over_http(self):
+        from tests import facade_schema
+
+        _, state = self.call('GET', '/api/state')
+        body = command(self.server.service, 'fact-http-reason',
+                       payload(sim_day=0, effective_sim_day=0, captured_sim_day=0), at_sim_day=0)
+        route = '/api/overlay/commands'
+        organizer = state['local_token']
+        before = self.server.service._frozen()
+        saved = self.server.service.storage.load()
+        for reason in ('x' * 201, 'é', '\n'):
+            status, reply = self.call('POST', route, {**body, 'operator_reason': reason}, organizer)
+            self.assertEqual((status, reply['error']), (400, 'INVALID_REASON'))
+        for size in (65, 200):
+            status, reply = self.call('POST', route, {**body, 'operator_reason': 'x' * size}, organizer)
+            self.assertEqual((status, reply), (409, {'error': 'SIMULATION_CAPACITY', 'scope': 'external_facts'}))
+        status, reply = self.call('POST', route, {**body, 'operator_reason': 'x' * 201}, self.token_for('agent'))
+        self.assertEqual((status, reply['error']), (403, 'FACT_AGENT_FORBIDDEN'))
+        self.assertEqual(self.server.service._frozen(), before)
+        self.assertEqual(self.server.service.storage.load(), saved)
+
+        reason = '<b>SIMULATED</b>'.ljust(64, '"')
+        request = {**body, 'operator_reason': reason}
+        contract = facade_schema.load_contract()
+        facade_schema.validate(request, contract['definitions']['overlay_command_request'], contract)
+        status, reply = self.call('POST', route, request, organizer)
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(reply['operator_reason'], reason)
+        self.assertEqual(reply['entry']['operator_reason'], reason)
+        facade_schema.validate(reply, contract['definitions']['overlay_command_receipt'], contract)
+        status, duplicate = self.call('POST', route, request, organizer)
+        self.assertEqual(status, 200, duplicate)
+        self.assertEqual(duplicate, {**reply, 'transport_duplicate': True})
+        status, conflict = self.call('POST', route, body, organizer)
+        self.assertEqual((status, conflict['error']), (409, 'FACT_IDEMPOTENCY_CONFLICT'))
+        status, view = self.call('GET', '/api/overlay?operation_id=fact-http-reason', token=organizer)
+        self.assertEqual(status, 200, view)
+        self.assertEqual(view['operation']['operator_reason'], reason)
 
 
 if __name__ == '__main__':

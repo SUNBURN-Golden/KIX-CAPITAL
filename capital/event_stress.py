@@ -21,7 +21,7 @@ from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.protocol import CreditMachine
 from capital.projection import SimulationProjection
 from capital.service import MAX_OPERATIONS
-from capital.store import FILE_NAME, canonical_bytes
+from capital.store import canonical_bytes
 from capital.terms import BPS_SCALE, DecisionNoteTermsPolicy
 
 FORMAT = 'KIX_CAPITAL_EVENT_STRESS_REPORT_V1'
@@ -501,10 +501,7 @@ def report_workspace(directory, request_bytes):
         policy = load_policy()
         request = validate_request(request_bytes, policy)
         report.update(policy=policy, raw_request_digest=_sha(request_bytes), normalized_request_digest=digest(request))
-        try:
-            raw = (Path(directory) / FILE_NAME).read_bytes()
-        except (OSError, ValueError, TypeError):
-            raw = None
+        raw = audit.capture_workspace(directory)
         audited = audit.audit_workspace_bytes(raw, workspace='CAPTURED_WORKSPACE')
         report['inputs'] = {'workspace_sha256': None if raw is None else _sha(raw),
                             'payload_sha256': audited['payload_sha256']}

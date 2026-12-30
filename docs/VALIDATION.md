@@ -1,5 +1,349 @@
 # Validation scope
 
+## Exposure basis bridge PR fix round 5
+
+All balances below are SIMULATED. Before the fix, full principal repayment
+followed by manual acceleration and explicit close returned `INCOMPLETE`.
+The regression now verifies zero F04 exposure, 1,035 KRW of unpaid contractual
+interest and 246 KRW of unpaid default interest. Moving the event past close
+or default in resealed fixtures leaves the dependent amounts unverified.
+The tests compare the workspace bytes before and after each report.
+
+The acceptance trace for run `52760889249` showed a successful metrics
+response followed by a stalled portfolio snapshot. The browser tests keep
+interception active while chained requests complete. Each injected response
+still applies once. The malformed-counter test now also checks for exactly
+one successful snapshot per refresh. The timeouts and desk application code are
+unchanged.
+
+| Local check | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_exposure_bridge.py -v` | 33 passed |
+| `python3 -m unittest discover -s tests -v` | 2,270 passed in 697.328 seconds in one serial run |
+| `npm run test:browser` with `--workers=1` and the operator health, recovery posting and slice registry desk specs | 79 passed |
+| `python3 scripts/docs_surface.py --check` | 39 routes, 313 artifacts, 9 stages |
+| Vendored `test_mock_credit.py`, Python compilation and Node syntax checks | 8 passed, compilation and syntax checks passed |
+
+The full unit and browser runs used loopback isolation with shared memory
+unavailable. The browser run used a temporary configuration with the specs' own loopback
+servers and the pinned Playwright Chromium headless shell. An earlier local
+probe with system Chrome failed the console assertion on a favicon 404.
+The full browser suite remains with CI.
+
+## Exposure basis bridge builder verification
+
+Branch `agent/capital-exposure-basis-bridge` started at the same commit as
+`origin/main` (`bfd5e69`). All verification uses local SIMULATED data. The
+focused tests check independent F04 and overlay arithmetic, same-day writeoff
+ordering, receipt deduplication, missing evidence, semantic corruption, and
+single-capture read-only behavior.
+
+| Command | Observed result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_exposure_bridge.py -v` | First run exited 1 with two incorrect closed-interest fixture expectations. Corrected the fixture to use the existing 60-day term, tick to day 70, and pin both interest buckets. The rerun exited 0 with 18 tests passed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0. 38 routes, 278 artifacts, 9 stages. |
+| `python3 -m unittest discover -s tests -v` | Exit 0 via the acceptance ladder. 1,679 tests passed in 584.359s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0. 8 tests passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `npm ci --offline --no-audit --no-fund` | Exit 0. Installed the three locked development packages from cache. |
+| `npm run test:browser` | Exit 0 via the acceptance ladder. 113 Chromium tests passed. |
+| `python3 scripts/acceptance.py` | Exit 0 in the isolated loopback namespace. All nine stages passed and `build/acceptance-evidence.json` recorded `ok=true`. |
+| `python3 scripts/build_release.py --out "$release_root/one"` and `python3 scripts/build_release.py --out "$release_root/two"` | Exit 0 for both builds in a temporary directory. Both archives had SHA-256 `a7212fb7c63bf768c46068a65f192a1c687c6c904d64a93664fb4605c4284aff`. |
+| `cmp "$release_root"/one/capital-*.pyz "$release_root"/two/capital-*.pyz` | Exit 0. Archives matched byte for byte. |
+| `python3 scripts/smoke_release.py "$release_root"/one/capital-*.pyz` | Exit 0. 11 packaged smoke checks passed. |
+| `python3 scripts/seed_demo.py --workspace "$bridge_demo/workspace"` and `python3 -m capital.exposure_bridge --workspace "$bridge_demo/workspace"` | Seed exited 0. The bridge exited 1 with the expected `INCOMPLETE` result. Its audit passed and four of six rows were complete. The CLOSED row lacked terms and accrual, and the DEFAULTED row lacked a default anchor. |
+| SHA-256 manifest verification against `origin/main` | Exit 0. All 69 pinned file hashes passed and the manifest bytes matched `origin/main`. |
+| `git diff --exit-code origin/main -- capital/vendor capital/export.py .aiops DECISION_REQUIRED.md .github/workflows playwright.config.cjs package.json package-lock.json playwright-report test-results` | Exit 0. Protected tracked paths and browser artifact symlinks matched the baseline. |
+| `git diff --check` | Exit 0. |
+
+Port 8765 was already in use, so the acceptance ladder ran with its configured
+ports inside a temporary loopback network namespace. The exact invocation was
+
+```sh
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" \
+  unshare --user --map-root-user --net sh -ec 'ip link set lo up; exec python3 scripts/acceptance.py'
+```
+
+The ladder recorded the optional read-model citation command as `SKIPPED`
+because the canonical invocation supplied no Protocol checkout. Playwright
+replaced the two tracked artifact symlinks with directories. The generated
+reports were moved to `build/exposure-browser.sycvfeca` and both symlinks were
+restored from their baseline targets. A final process check found zero Capital
+verification servers or acceptance runners from this worktree. The loopback
+namespace and offline npm install were the verification deviations from the
+design plan.
+## Operator health desk — PR fix round 2
+
+2026-11-16. All evidence below is local SIMULATED / READ_ONLY_FIXTURE
+verification. No financial reconciliation, durability or release readiness is
+inferred from health success.
+
+Fixed the blocking stale-diagnostics finding. `refreshCore()` now invalidates
+the health, capacity, receipt-counter, event-log and NOT_BOUND rows when any
+prerequisite fails, including `/api/state`, role binding and `/api/evidence`.
+It also invalidates as soon as a different instance is observed, before another
+await can retain a dead process's values. A successful refresh replaces the
+diagnostics and clears the unavailable state. No retry, polling, repair control
+or UNKNOWN command-fencing change was added.
+
+Four added Chromium cases keep the loaded page through state/evidence failures,
+a real local server restart with the old token, and a changed-instance snapshot
+whose evidence request fails. The last case holds evidence pending and verifies
+that old values disappear before the failure handler runs; manual refresh then
+recovers the new process's zero counters without navigation. The existing
+keyboard walkthrough now exercises unavailable states and recovery with
+Tab/Enter. The handbook documents these paths.
+
+Completed the inherited merge conflict resolutions in CSS and the handbook,
+retaining both the diagnostics panel and incoming risk-comparison material.
+The incoming main handbook's lines remain in their original order. The merge
+remains uncommitted; no commit, push or external post was performed.
+
+| Local command/check | Observed result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all 1,583 tests passed in 599.481s. |
+| `PYTHONPATH=tests python3 -m unittest test_health_desk test_operator_desk test_observability test_handbook -v` | Exit 0; all 44 passed. |
+| Final `PYTHONPATH=tests python3 -m unittest test_health_desk test_handbook test_docs_surface -v` | Exit 0; all 40 passed after the validation record was added. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; all seven passed. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js`; browser spec syntax | Exit 0 for each. |
+| `python3 scripts/docs_surface.py --check`; `python3 scripts/auth_matrix.py --check` | Exit 0; documentation inventory reports 38 routes, 276 artifacts and nine stages. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser -- --output=/tmp/operator-health-r2-browser-rerun-results --reporter=list'` | Exit 0; all 94 Chromium cases passed in 2.9m, including all nine diagnostics cases. |
+| Vendor SHA256 and reference comparisons | All five locks match; five references plus manifest are byte-identical to HEAD, MERGE_HEAD and origin/main. |
+| Protected paths and merge hygiene | `.aiops/` and legacy export unchanged; root decision-file state matches incoming main. No unmerged entries; staged/unstaged whitespace checks pass. |
+
+The first isolated browser run finished with 93 passes and a timeout in the
+existing malformed-accepted-receipt recovery case. Its trace shows a long
+runner pause after the server completed the initial page expectation. The
+fresh full run above passed the unchanged recovery case in 716ms. Both runs
+used the tracked configuration and unchanged tests, assertions, timeouts and
+retries; only loopback was enabled in separate network namespaces. No host
+listener was stopped. The initial failure is retained as evidence, not counted
+as a pass. Logs are `/tmp/operator-health-r2-unit.log`,
+`/tmp/operator-health-r2-focused.log`, `/tmp/operator-health-r2-browser.log`
+and `/tmp/operator-health-r2-browser-rerun.log`; the failed trace remains under
+`/tmp/operator-health-r2-browser-results/`. Tracked report symlinks were restored
+byte-for-byte, with inherited generated directories/config preserved under
+`/tmp/operator-health-r2-inherited-*`.
+
+## Operator health desk — supervisor conflict-fix round 1
+
+2026-11-08. Resolved the supervisor-started merge of `origin/main`
+`15c2900a2ba9f468e131304e5d3ece199279fe20` into node HEAD
+`0ae4fe75104d75a98ea6d038a883119e5eb682f2`. All runtime verification below
+uses local SIMULATED fixtures; no real funds or production readiness is claimed.
+
+Resolved `docs/OPERATOR_HANDBOOK_KO.md` by retaining the complete health-desk
+section alongside main's local upstream re-pin evidence and residual-obligations
+instructions, with separate section boundaries. Resolved `docs/VALIDATION.md`
+by retaining both complete validation histories. An ordered-line preservation
+check confirms that each resolved document contains every line of each parent
+document in its original order. Main's code, tests, decisions and vectors remain
+intact, together with this node's diagnostics UI, API-role/static tests and five
+browser cases. No runtime or test repair was needed.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1,383 passed in 472.646s, including the legacy baseline byte guards and health-desk API-role/static tests |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 7 passed |
+| `python3 -m compileall -q capital` | Exit 0 |
+| `node --check capital/static/app.js` | Exit 0 |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, 9 stages |
+| `python3 scripts/auth_matrix.py --check` | Exit 0 |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared references only |
+| `python3 scripts/upstream_repin_check.py --check --root .` | Exit 0; HOLD, no findings; adoption and approval remain NOT_BOUND |
+| `npm run test:browser` | Exit 1 at startup; existing loopback port 8765 collision (`Errno 98`) |
+| `npm run test:browser -- --config /tmp/operator-health-conflict-checks/playwright.config.cjs` | Exit 0; all 81 Chromium tests passed in 2.0m, including all five health-desk cases |
+| Vendor integrity and protected paths | All five manifest SHA256 locks match; five references and manifest are byte-identical to HEAD, MERGE_HEAD and origin/main. `.aiops/` and historical root `DECISION_REQUIRED.md` remain unchanged. |
+| Merge hygiene | No conflict markers or unmerged index entries; staged, unstaged and origin/main whitespace checks pass. Both document histories preserved. |
+
+The temporary browser config requires the tracked config, retains all tests,
+assertions, projects, workers, retries and timeouts, and remaps only loopback
+ports 8765–8768 to 29765–29768 plus test/output paths and server working
+directory. No unrelated service was stopped. Logs are local under
+`/tmp/operator-health-conflict-checks/`. The keyboard refresh, readable capacity
+labels, unavailable reads, role restrictions and restart clearing all passed.
+
+The merge is staged and remains uncommitted for the supervisor. No merge abort,
+commit, push, rebase, reset, external post or Protocol/Commerce modification was
+performed. No product decision is outstanding for this conflict repair.
+
+## Operator health desk — manually refreshed diagnostics panel
+
+2026-11-02. Baseline HEAD `c4114c7` ([CAPITAL-READINESS-RUNTIME-CLAIMS]).
+All verification uses local SIMULATED fixtures; no real payments or
+authenticated ownership are inferred.
+
+`#desk-diag` is a new sub-section inside `#desk` (outside `#desk-body`) that
+renders existing `GET /api/health`, `GET /api/state`, `GET /api/overlay` and
+`GET /api/metrics` responses according to the active role. Diagnostics load on
+desk entry and update on role changes and desk refreshes, including the
+dedicated `진단 새로고침` button. The panel displays health
+status/workspace_status, command `operation_count/operation_capacity`, overlay
+`capacity` (`DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY`), per-op
+ACCEPTED/REJECTED receipt counters (transport-duplicate re-returns are counted,
+matching server semantics), rejections, operation_lookups, http_requests and
+`event_log` enabled/written/errors/dropped/max_bytes, plus the four NOT_BOUND
+exporter rows. No server route, permission, telemetry schema, polling, retry,
+repair control or client arithmetic was added — `capital/*.py` is untouched.
+organizer/auditor see the full panel; observer sees health only with the
+server `metrics:read` denial text and sends no restricted request; agent has
+no UI role. `diag.instance_id !== state.instance_id` clears stale values;
+failed reads render `unavailable`.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest tests.test_health_desk tests.test_operator_desk tests.test_observability tests.test_handbook -v` | Exit 0; 40 passed in 8.2s |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1,311 passed in 338.7s (includes 9 new `test_health_desk` tests) |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 7 passed |
+| `python3 -m compileall -q capital` | Exit 0 |
+| `node --check capital/static/app.js` | Exit 0 |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, 9 stages |
+| `python3 scripts/auth_matrix.py --check` | Exit 0 |
+| `npm run test:browser` (default config) | Exit 1 at startup; default loopback port 8765 already occupied (`Errno 98`), same baseline collision recorded by previous nodes |
+| `npx playwright test --config /tmp/operator-health-desk-playwright.config.cjs` | Exit 0; all 81 Chromium tests passed in 2.5m, including the 5 new `operator-health-desk` cases |
+| Vendor integrity | `capital/vendor/` untouched; no edits under `.aiops/` |
+| Baseline artifact | root `DECISION_REQUIRED.md` (prior node) left untouched and unmodified |
+
+The temporary browser configuration requires the tracked configuration and
+preserves every test, assertion, project, timeout and retry. It remaps only
+loopback ports 8765–8768 to 29765–29768 and supplies absolute test/output
+paths and the repository server working directory. `npm ci` installed the
+pinned `@playwright/test` 1.58.2 and `npx playwright install chromium`
+fetched its matching chromium-headless-shell; no committed browser
+configuration was changed and no unrelated service was stopped.
+
+Merge remains uncommitted for the supervisor. No commit, push, rebase, reset,
+external post or Protocol/Commerce modification was performed.
+
+## Audit 170 fix 3 — HTTP command framing and SIMULATED clock
+
+Raw socket tests half-close both command routes after a complete JSON object
+but before the declared byte count. Neither service command runs. Malformed
+or short requests from denied roles keep the route denial. Recognizable fact,
+slice and recovery requests retain their specialized codes.
+
+The file workspace test rejects escaped lone surrogates without changing
+the clock, overlay entries, F04 journal, receipts or workspace bytes. It
+checks a 120-character Korean and emoji reason through escaped JSON, lookup,
+UTF-8 replay and workspace restore.
+
+Local verification passed for 244 focused tests with `PYTHONPATH=tests`,
+1,877 tests under full discovery and 8 vendored F04 tests. The hostile HTTP,
+authorization matrix, documentation surface and finance vector checks passed
+with all 76 hostile recipes unchanged. Python compilation and JavaScript syntax
+checks passed. All 169 Chromium tests passed using a temporary Playwright
+configuration that moved the workspace server from occupied loopback port
+8765 to 18765.
+
+## minimum-cure-quote — builder verification
+
+2026-11-05, worktree `agent/capital-minimum-cure-quote`. All checks use local
+SIMULATED fixtures on disposable `ScenarioReplaySource` books.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest tests.test_cure_quote -v` | Exit 0; 25 passed |
+| `python3 -m capital.cure_quote --list` / `--scenario breach-tier1` | Exit 0; canonical JSON |
+| `python3 scripts/cure_quote_vectors.py --check` | Exit 0; bytes match |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; six entries CONSUMED by `capital/cure_quote.py` + `tests/test_cure_quote.py` |
+| `python3 scripts/docs_surface.py --check` | Exit 0 |
+| `python3 -m unittest discover -s tests -v` | Exit 0 |
+| `python3 -m compileall -q capital` | Exit 0 |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0 |
+| `node --check capital/static/app.js` | Exit 0 (unchanged file) |
+
+Evidence: the quote inverts `margin.measure` only (R = outstanding - base when
+breached); sufficiency and minimality witnesses run `post_repayment` on
+`PinnedFsmProducer.restored` disposable copies; `whole(service)` digests
+(journal, receipts, overlay entries, workspace document) are byte-identical
+before and after `quote`. Held cash is provably zero in every reachable
+breached state (the fold only admits `unapplied_cash` when principal is fully
+paid), so the §3.2 H/A/N formula is covered by the note's own synthetic
+fixtures in `test_held_cash_formula_matches_the_note_worked_examples`.
+`WINDOW_EXPIRED` is unreachable through real commands (the fold accelerates
+inside the same tick); it is covered on a crafted capture, clearly labeled.
+No decision note, vendor, golden, persistence or `.aiops/` file changed.
+## dev-signature-inventory — builder verification (2026-11-04)
+
+Implemented `capital/signature_inventory.py` and
+`tests/test_signature_inventory.py`: an explicit bounded, read-only collection
+audit under exactly one strict DEV_ONLY keyset load. Results preserve the
+existing verifier's section → digest → signature precedence and report declared
+digest/kid separately from verification. Tests cover V2/V3, active/retired/unknown
+kids, unsigned and missing-key results, corrupted content, keyset replacement,
+retirement/deletion during a batch, deterministic CLI output, exact 0600 modes,
+count/byte/growth limits, aggregate skips, malformed JSON, unsafe files,
+descriptor closure, no disclosure and no mutation. All evidence is local
+SIMULATED fixture integrity; authentication remains NOT_BOUND, stage7
+authenticated export and funds execution remain false.
+
+| Command actually run | Result |
+| --- | --- |
+| `PYTHONPATH=tests python3 -m unittest test_signature_inventory test_dev_keyset test_manifest_vectors test_export_manifest test_coa_candidate -v` | Final exit 0; 92 tests passed in 6.569 s, including the unchanged legacy export byte guard. Two earlier runs failed one new test each (89 and 90 total tests); corrections are described below. |
+| `python3 scripts/manifest_vectors.py --check` | Exit 0; all 19 vector files match. No committed vectors added or changed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, nine stages. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all 1,350 tests passed in 305.587 s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven tests passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `npm ci --offline --ignore-scripts` | Exit 0; three pinned packages installed from local cache. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; all 76 Chromium tests passed in 1.8 min with unchanged Playwright configuration and assertions. |
+| `python3 build/signature-inventory/check_preservation.py` | Exit 0; all five vendor SHA256 locks match; vendor files, vendor manifest and export match the captured starting bytes; root decision file, `.aiops/` and CI unchanged. |
+| `git diff --check` | Exit 0. |
+
+The initial nesting test exposed that local Python 3.13.5 accepts 2,000 nested
+JSON arrays. Added and documented an explicit 128-container-depth engineering
+limit, using bounded iterator traversal before verification. The second failure
+was a new test's mistaken expectation that an escaped surrogate would fail
+canonical hashing: the existing canonical serializer escapes it, so the corrected
+assertion preserves the verifier's `SECTION_HASH_MISMATCH:journal` outcome.
+No existing test, verifier semantics or CI gate was weakened.
+
+Plan deviations: added the explicit JSON depth limit for consistent resource
+handling; used `PYTHONPATH=tests` for the repository's test-module imports; used
+cached npm dependencies and an isolated loopback network namespace for browser
+verification. The read-only keyset loader now opens paths component by component
+with no-follow directory descriptors, shared with the inventory's manifest
+reader. It uses `O_SEARCH` or `O_PATH` when available so the directory walk
+works with search permission alone. Both inventory and `capital.verify` use
+this loader for a supplied `--keyset-file` and require exact mode `0600`.
+
+Full-unit and browser suites ran sequentially. Logs and the captured byte
+baseline/preservation checker are under ignored `build/signature-inventory/`;
+browser artifacts use the existing ignored Playwright paths. All test servers
+were stopped. The historical root `DECISION_REQUIRED.md` is preserved unchanged;
+the current baseline guard passes and this node requires no new product decision.
+No commit, push, GitHub action, external post, provider call, deployment or real
+funds operation was performed.
+## Draw order rehearsal merge verification (2026-11-28)
+
+The supervisor-started merge combines rehearsal branch `cc9b537` with
+`origin/main` at `449e73b`. The closeout digest and its embedded finance-vector
+copy were regenerated from the combined tree's local `SIMULATED` acceptance
+evidence. The regenerated digest records main's finance-property command and
+the combined test counts. The seven other finance groups and all candidate
+mappings match both parents.
+
+The first passing ladder ran 1,710 unit tests, 22 storage checks, eight pinned
+vendor tests, 113 Chromium tests, 11 packaged smoke checks, one seeded demo, and
+seven simulated journeys. It recorded 283 upstream claim passes and two
+documented divergences. The packaged simulation SHA256 is
+`2d2b5d7ef203b97043a0f9a65031c7eceb70bb20d5c7687dad1a4b9a249e80c0`.
+
+The post-regeneration ladder passed with the same results and package hash.
+Its evidence recorded a relative Python launcher path, causing the exact
+command comparison to report drift. Resolving both launchers to the same
+executable in memory reproduced the digest byte for byte. The unchanged first
+evidence passes `closeout_digest.py --check-evidence`. Subsequent attempts with
+the absolute launcher encountered browser or unittest timeouts under host
+resource pressure and were excluded from regeneration.
+
+Evidence is under `build/draw-order-merge-nov28/`. The ladder uses Python
+3.12.15 and an isolated loopback namespace because the default browser port
+was occupied. The browser run redirects the seeded demo and reports to
+disposable paths. All 69 current vendor hashes match the manifest, and the
+vendored files and manifest match both parents byte for byte.
 ## Workspace relocation rehearsal — interpreter isolation review
 
 The local merge of `origin/main` at `9cb7d13` is staged. The launcher uses
@@ -6391,6 +6735,524 @@ No merge abort, commit, push, rebase, reset, external post, Protocol/Commerce
 edit, provider call or funds movement was performed. The resolved merge is
 staged and left uncommitted for the supervisor.
 
+## agent-case-brief — local verification (2026-11-04)
+
+Implemented provisional `SIMULATED` / `CAPITAL_LOCAL_EXTENSION` case briefs. The seven adopted disclosure entries are loaded from the unchanged decision note. The host explicitly issues ephemeral grants for one case/beneficiary and pins its claim/advance; this fixture supports only case ID = advance ID, the pinned local producer and immutable FixtureViews. Currentness and scope gates precede bounded readers. Three attributable source facts are copied without financial arithmetic, with null for unknown individual amounts and a digest over disclosed content only. HTTP checks, projection, serialization and release share the service lock with revocation/period changes. The query writes no receipts, proposals, journals, balances, grants, clocks, metrics, events or workspace bytes.
+
+This is local simulation evidence, with no upstream semantic conformance, real authentication, execution authority, provider calls, credentials, money or production deployment. The pinned five-tool definitions and existing claim rows remain unchanged.
+
+Actual verification and generation commands are listed below. Repeated executions are combined; the last outcome is shown with earlier failures retained. The acceptance command runs the full unit discovery and all nine existing local stages. No checks or assertions were disabled.
+
+| Command | Last result / earlier attempts |
+|---|---|
+| `python3 -m unittest tests.test_agent_brief tests.test_agent_brief_http -v` | PASS (15 tests) |
+| `python3 -m unittest tests.test_auth tests.test_auth_matrix tests.test_facade_contract tests.test_decision_bindings tests.test_release -v` | PASS (100 tests) |
+| `npm ci --offline` | PASS (exit 0) |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | PASS (7 tests) |
+| `python3 scripts/agent_claims_check.py --execute` | PASS (CLAIM_CONFORMANCE passed=94 total=94 failed=0) |
+| `python3 scripts/auth_matrix.py --check` | PASS (exit 0) |
+| `python3 scripts/decision_bindings.py --check` | PASS (exit 0) |
+| `python3 scripts/docs_surface.py --check` | PASS (exit 0) |
+| `python3 scripts/finance_vectors.py --check` | PASS (exit 0) |
+| `python3 scripts/pack_vectors.py --check` | PASS (exit 0) |
+| `python3 -m compileall -q capital` | PASS (exit 0) |
+| `node --check capital/static/app.js` | PASS (exit 0) |
+| `npm run test:browser` | FAIL (exit 1) |
+| `python3 scripts/auth_matrix.py --write` | PASS (exit 0) |
+| `python3 scripts/pack_vectors.py --write` | PASS (exit 0) |
+| `npm run test:browser -- --config /tmp/kix-case-playwright.config.cjs` | PASS (76 browser tests); earlier failures: 1 |
+| `python3 -m unittest discover -s tests -v` | PASS (1344 tests); earlier failures: 1 |
+| `python3 -m unittest tests.test_agent_brief tests.test_agent_brief_http tests.test_coa_candidate tests.test_handbook -v` | FAIL (exit 1) |
+| `PYTHONPATH=tests python3 -m unittest tests.test_agent_brief tests.test_agent_brief_http tests.test_coa_candidate tests.test_handbook -v` | PASS (62 tests) |
+| `npm run test:browser -- --config /tmp/kix-case-playwright.config.cjs --project workspace tests/browser/portfolio.spec.cjs` | FAIL (exit 1) |
+| `npm run test:browser -- tests/browser/portfolio.spec.cjs --config /tmp/kix-case-playwright.config.cjs --project=workspace` | PASS (6 browser tests) |
+| `PATH=/tmp/kix-case-bin:$PATH python3 scripts/acceptance.py` | PASS (exit 0); earlier failures: 1 |
+| `python3 scripts/build_release.py --out /tmp/kix-case-dist` | PASS (exit 0) |
+| `python3 scripts/build_release.py --out /tmp/kix-case-dist2` | PASS (exit 0) |
+| `cmp /tmp/kix-case-dist/capital-*.pyz /tmp/kix-case-dist2/capital-*.pyz` | PASS (exit 0) |
+| `python3 scripts/smoke_release.py /tmp/kix-case-dist/capital-*.pyz` | PASS (exit 0) |
+| `git diff --check` | PASS (exit 0) |
+| `python3 scripts/finance_vectors.py --write` | PASS (exit 0) |
+
+Final acceptance stages (the full unit discovery command above was rerun inside this ladder):
+
+| Stage | Result |
+|---|---|
+| unit | passed; passed=1344, failed=0 |
+| storage-conformance | passed; passed=19, failed=0 |
+| pinned-vendor | passed; passed=7, failed=0 |
+| upstream-claims | passed; passed=322, failed=0 |
+| node-check | passed |
+| browser | passed; passed=76, failed=0 |
+| packaged-smoke | passed; passed=11, failed=0 |
+| seeded-demo | passed; passed=1, failed=0 |
+| integrated-journeys | passed; passed=6, failed=0 |
+
+**Initial failures and corrections:**
+
+- The first focused run had 14 setup errors: generated operation IDs contained underscores. The next run had two failures because the pinned FSM rejects offers against open refunds. Operation IDs now use hyphens; the positive bearer example is an honestly synthetic projector fixture, and the unchanged built-in buyer refund is checked directly at the projector boundary. The focused suite ultimately passed 15 tests.
+- Finance/pack checks initially reported expected drift after schema, permission and binding changes. Existing artifacts were regenerated with their generators; no vector files were added.
+- The first full discovery ran 1,343 tests with three failures: the live decision-note byte guard, a stale six-route handbook assertion, and the fold checker detecting a source edit made during that run. The decision note was restored byte-for-byte, the assertion now requires all seven routes, and the complete suite was rerun without source edits (1,344 tests passed). The extra test covers corrupt generation counters.
+- A direct focused import of test_coa_candidate failed because its existing sibling imports require the tests directory on sys.path. Repeating that focused command with PYTHONPATH=tests passed 62 tests; normal full discovery already supplies that path.
+- The original browser command could not bind existing ports 8765/8766. Unrelated processes were left alone. A temporary config preserved all 76 tests/assertions and changed only server/baseURL ports to 18765–18768 (plus absolute config path resolution). The first full adapted run passed 72 and failed four portfolio tests; all six portfolio tests then passed on fresh fixtures, and the complete adapted browser suite passed 76. One focused Playwright invocation also failed because the variadic --project argument consumed the filename; the recorded corrected invocation passed.
+- The first extra acceptance-ladder run passed eight stages, including all 1,344 unit tests, but its temporary npm wrapper pointed to /usr/bin/npm. The wrapper was corrected to /usr/local/bin/npm and the complete ladder was rerun. The final artifact is build/acceptance-evidence.json (ignored build output).
+
+**Plan deviations:**
+
+- The planned stale-prose edit to CAPITAL_AGENT_CASE_DISCLOSURE.md was omitted because tests/test_coa_candidate.py live-byte-guards all reviewed decision notes against origin/main. That guard was preserved. Actual implementation status is recorded here and in INTEGRATION.md; the seven machine binding rows are now CONSUMED.
+- Browser verification used the temporary port-only config and npm wrapper described above. Cached headless Chromium was available; npm dependencies were installed offline. No repository CI or Playwright configuration was changed.
+- No product-policy deviation or consequential undecided choice was required.
+
+**Files changed:**
+
+- `README.md`
+- `capital/agent_brief.py`
+- `capital/agent_lane.py`
+- `capital/auth.py`
+- `capital/contract/facade-v1.json`
+- `capital/server.py`
+- `capital/service.py`
+- `docs/CAPITAL_REQUIREMENTS_KO.md`
+- `docs/INTEGRATION.md`
+- `docs/OPERATOR_HANDBOOK_KO.md`
+- `docs/VALIDATION.md`
+- `scripts/auth_matrix.py`
+- `scripts/docs_surface.py`
+- `tests/auth_matrix.json`
+- `tests/decision_bindings.json`
+- `tests/facade_schema.py`
+- `tests/test_agent_brief.py`
+- `tests/test_agent_brief_http.py`
+- `tests/test_auth.py`
+- `tests/test_auth_matrix.py`
+- `tests/test_decision_bindings.py`
+- `tests/test_facade_contract.py`
+- `tests/test_finance_vectors.py`
+- `tests/test_handbook.py`
+- `tests/test_release.py`
+- `tests/vectors/finance_vectors.json`
+- `tests/vectors/pack/clean.json`
+- `tests/vectors/pack/content-digest.json`
+- `tests/vectors/pack/section-auth_matrix.json`
+- `tests/vectors/pack/section-decisions.json`
+- `tests/vectors/pack/section-export_manifest.json`
+- `tests/vectors/pack/section-reconciliation.json`
+- `tests/vectors/pack/section-workspace_audit.json`
+- `tests/vectors/pack/truncated.json`
+- `tests/vectors/pack/volatile.json`
+
+Vendored files/manifest, legacy export construction, reviewed decision notes, .aiops/, Protocol and Commerce references are unchanged. No git commit, push, PR, issue or external comment was made.
+## origination-readiness-report — builder verification (2026-11-05)
+
+Implemented the offline stdlib `capital.origination` CLI and report over one
+captured workspace. It audits before restoration, inventories undrawn
+nonterminal cases in stable ID order, and preserves separate F04 previews and
+advisory U1–U6 records. References bind the capture, complete portfolio,
+fixtures, overlay, vendor pin and currently loaded policy inputs. The five
+synthetic scenarios cover drawable approval, FSM refusal, policy-only decline,
+`OFFERED` and slice borrowing-base constraints. No combined approval score or
+simultaneous-funding claim is introduced. All outputs remain SIMULATED;
+authentication and historical policy provenance remain NOT_BOUND.
+
+The design matches the repository's disposable preview producer and existing
+`OFFERED` phase. One implementation deviation was required: with a restored
+slice registry, absent policy can make `underwrite` raise `NOT_BOUND` before
+it constructs a record. The offline adapter uses the existing `_unbound`
+constructor and terms envelope for that explicit exception, preserving the
+number-free record and INCOMPLETE status. It does not bypass the slice guard,
+remove slice inputs, change rules or change the live facade.
+
+The first focused run had 11/12 passing tests: the proposed fixture incorrectly
+expected DECLINE, while its existing advisory rule result is APPROVE even
+though the FSM preview is NOT_APPLICABLE. Correcting that expected fixture
+produced 12/12, then expanded coverage passed 15/15. A first full suite passed
+1,343 tests in 321.640 s. A subsequent manual missing-policy-at-restoration
+assertion exited 1 because that case yielded INVENTORY_FAILED; this exposed
+the pre-record NOT_BOUND path described above. The diagnostic confirmed
+ACTIVE restoration and a successful audit with absent slice policy. After
+the adapter fix, focused runs passed 16/16 and then the final 17/17 tests,
+including the real construction-time missing/unusable policy path, missing
+slice policy alone, and a slice-only empty inventory. These earlier results
+are historical within this builder run, not substitutes for final checks.
+
+Local verification logs are retained under ignored
+`build/origination-verification/`; `unit-before-not-bound-adapter.log` preserves
+the first full run. No git commit, push, PR, issue or external post was made.
+No provider, credential, money, deployment or new financial/legal/product
+choice was needed. The pre-existing root `DECISION_REQUIRED.md` concerns an
+older integration baseline and was left unchanged as required by the plan.
+
+Final local verification commands and measured results:
+
+| Command | Result |
+|---|---|
+| `python3 -m unittest discover -s tests -p test_origination.py -v` | Exit 0; **17 tests passed** in 8.954 s on the final implementation. Includes direct-reader parity, stable ordering, shared-face independence, no commands/saves/locks or disk mutation, missing-policy preservation, audit corruption, invariant suppression, CLI canonical bytes and exit codes. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; **1,345 tests passed** in 315.246 s on the final implementation, including the unchanged legacy export/golden byte guards. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven tests passed. |
+| `python3 -m compileall -q capital` | Exit 0, including the final adapter. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 274 artifacts, nine stages. The new vector and focused command are registered with matching README needles. |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared references only, pending anchors are not implementation. |
+| `npm ci` | Exit 0; three development packages installed from the unchanged lockfile; four packages audited, zero vulnerabilities reported. |
+| `python3 scripts/build_release.py --out build/origination-verification/dist` | Exit 0; final artifact SHA256 `25607617d998f07521959cd1afda7b7c60aab88036406eda022d10edb021f3d7`. |
+| `python3 scripts/build_release.py --out build/origination-verification/dist2` | Exit 0; identical final artifact SHA256. |
+| `cmp build/origination-verification/dist/capital-*.pyz build/origination-verification/dist2/capital-*.pyz` | Exit 0; final package builds are byte-identical. |
+| `python3 scripts/smoke_release.py build/origination-verification/dist/capital-0.2.0.pyz` | Exit 0; all 11 packaged smoke checks passed, including bundled policy, restart, receipts, source integrity and the synthetic lifecycle. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; **76 Chromium tests passed** in 2.0 min with installed headless-shell build 1208 and unchanged Playwright configuration/assertions. |
+| `python3 build/origination-verification/check_preservation.py` | Exit 0; all five vendor SHA256 locks match; all eight captured protected baseline files are byte-identical, including the manifest, legacy export and CI workflow. |
+| `git diff --exit-code -- capital/vendor/ capital/export.py .aiops/ .github/ DECISION_REQUIRED.md` | Exit 0; no protected-path or historical decision-file edits. |
+| `pgrep -af '^python3 -m capital.server([[:space:]]\|$)'` | Exit 1 with no matches after verification: no Capital server processes from these runs remain. Smoke and Playwright servers were stopped. |
+
+The final full suite stdout/stderr is `unit.log`, focused results are
+`focused.log`, browser results are `browser.log`, and packaged results are
+`package-smoke.log`, all under `build/origination-verification/`. Each logged
+long command ran in the foreground with stdout/stderr redirected to its log;
+no long-running shell job was backgrounded. The preservation script compares
+against the before-edit byte snapshot retained at
+`/tmp/origination-protected-before.json` and separately verifies the five
+manifest locks.
+
+Runner deviation: default browser ports 8765–8767 were already occupied by
+unrelated services. An `unshare -Urn -- ip link set lo up` probe exited 0, so the
+unchanged browser command ran in an isolated network namespace with loopback
+up. No unrelated process was stopped, public endpoint exposed, test weakened,
+retry configured or committed runner setting changed. The full 76-test run
+passed on its first invocation in this builder run. The package is local,
+unsigned and unpublished. There is no new DECISION_REQUIRED condition.
+## residual-obligation-review-page — builder verification (2026-11-04)
+
+Implemented a separate stdlib offline HTML renderer consuming
+`capital.residuals.report_workspace` directly, with five independent native
+category tables, expandable case/slice evidence, visible honesty fields and
+failure explanations. No monetary arithmetic, HTTP route, application navigation,
+served-UI, repayment/recovery desk, report production or financial policy changes.
+Hashes identify integrity, not authentication. Results below are local SIMULATED
+checks, not real payments, qualification, authentication or legal collectability.
+The historical root `DECISION_REQUIRED.md` remains unchanged; this presentation
+scope requires no consequential product decision.
+
+| Command actually run | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p 'test_residual*.py' -v` (initial) | Exit 1; 40 tests, eight fixture errors (`INVALID_OPERATION_ID`). Corrected the new fixture helper to replace underscores in operation IDs with hyphens; no service or existing test changed. |
+| `python3 -m unittest discover -s tests -p 'test_residual*.py' -v` (rerun) | Exit 0; all 40 passed in 4.342 s, including 16 new renderer tests. |
+| `python3 -m unittest tests.test_handbook tests.test_docs_surface -v` | Exit 0; 27 passed in 1.301 s. Includes the new handbook scope/evidence/status contract. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, nine stages. No new vector file or registry entry. |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared references only; pending anchors remain pending. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; all seven passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `npm ci --offline --ignore-scripts --no-audit --no-fund` | Exit 0; three pinned packages installed from local cache. Lockfile unchanged; existing Chromium headless-shell 1208 available. |
+| `python3 scripts/build_release.py --out build/residual-review-release` | Exit 0; archive SHA256 `4b01400ae65202607a1c544ad7167eb00e7480fce602a1d2ff5eff18dada5214`. Build verifies all five vendor SHA256 locks at `7481b0e16ce9b903abbffa62249bb91cd9e63cfe`. |
+| `python3 scripts/smoke_release.py build/residual-review-release/capital-0.2.0.pyz` | Exit 0; all eleven packaged smoke checks passed. |
+
+The renderer tests parse HTML with stdlib HTMLParser, checking semantic headings,
+five captions, scoped headers, unique fixed IDs and resolving fragment links;
+reject executable/resource markup; compare independent metric cells to report
+fields; retain CLOSED/DEFAULTED/write-off/late-recovery references and slice
+observations; retain unknowns, zero, exact fractions, NOT_CHECKED, hashes and audit
+metadata; check missing/corrupt/inactive/missing-evidence/mismatch failures and CLI
+exit codes; assert a single report call, UTF-8 bytes under ASCII stdout encoding,
+repeatability, pure-renderer I/O prohibition and unchanged workspace bytes,
+modes and directory inventory. Injected reader failures use detached composition
+inputs after a real successful audit and do not claim invalid workspace evidence
+was accepted.
+
+Host ports 8765/8766 belong to unrelated processes. Browser verification and the
+complete acceptance runner use `unshare -Urn -- bash -c 'ip link set lo up && exec …'`
+to retain the unchanged Playwright configuration on isolated loopback. No unrelated
+listener is stopped. Git resolves HEAD inside the namespace without a safe-directory
+workaround on this runner. The ignored `build/residual-review-acceptance.py` loads
+`scripts/acceptance.py` through `runpy.run_path`, obtains `build_plan()`, asserts
+the exact integrated-journeys argv, removes only its trailing `--check` (the
+script's equivalent default check mode), verifies all nine stage IDs and invokes
+`execute_plan` with the standard evidence path. This preserves the established
+closeout command text without changing the acceptance script, assertions,
+timeouts or test coverage. This accommodation was specified in the design plan.
+
+The worktree is based at HEAD `9510843f63a17b810ed80e795e08ace5d82e9074`;
+implementation and evidence updates remain uncommitted for the supervisor.
+
+| Command actually run | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all **1,343 passed** in 305.801 s. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; all **76 Chromium tests passed** in 1.9 min with the unchanged configuration. Playwright cleaned up its loopback servers. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 build/residual-review-acceptance.py'` (first pass) | Exit 0; **all nine stages passed**, `ok:true`: unit 1,343; storage-conformance 19; vendor 7; upstream CLAIM_CONFORMANCE 322 passes / 324 evaluated rows with two documented divergences and zero failures; node syntax passed; Chromium 76; packaged smoke 11; seeded demo 1; six integrated-journey checks, each SIMULATED / integrated false. Evidence copied to `build/residual-review-logs/acceptance-1-evidence.json`. |
+| `python3 scripts/closeout_digest.py --write` | Exit 0; regenerated 4,574-byte closeout digest from the first passing evidence. |
+| `python3 scripts/finance_vectors.py --write` | Exit 0; regenerated 101,104-byte finance fixture using the new digest. |
+
+A structural comparison against HEAD found only three changed paths in the
+closeout digest: packaged.sha256 and the unit stage's ran/passed counts (1,343).
+The finance fixture changes only those same three paths in its embedded
+closeout_digest group. No other fixture amounts, source hashes, interpretations
+or candidate claims changed. No new vectors or hand edits to generated artifacts.
+
+| Final command actually run | Result |
+| --- | --- |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 build/residual-review-acceptance.py'` (second pass, after regeneration) | Exit 0; **all nine stages passed**, `ok:true`, with exactly the same counts as the first pass: 1,343 unit; 19 storage; seven vendor; 322 local claim passes plus two documented divergences / 324; node syntax passed; 76 Chromium; eleven smoke; one seeded demo; six SIMULATED journeys. Fresh evidence copied to `build/residual-review-logs/acceptance-2-evidence.json`. |
+| `python3 scripts/closeout_digest.py --check` | Exit 0; 4,574 bytes and embedded finance copy match. |
+| `python3 scripts/closeout_digest.py --check-evidence` | Exit 0; second-pass fresh evidence reproduces the committed-candidate digest exactly. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; 101,104 bytes match. |
+| `python3 scripts/docs_surface.py --check` (final) | Exit 0; 36 routes, 273 artifacts, nine stages. |
+| `git diff --exit-code HEAD -- capital/vendor .aiops .github capital/export.py tests/golden docs/decisions playwright.config.cjs package.json package-lock.json` | Exit 0; protected paths are byte-identical to HEAD. Additional comparisons of `capital/residuals.py`, server/static assets, scripts and historical root decision note also exit 0. |
+| `git diff --check` | Exit 0; no whitespace errors. |
+
+Final process inspection found no `capital.server` process with this worktree as
+its working directory; all servers started by verification stopped. The five
+vendor manifest SHA256 locks were rechecked successfully. Standalone test logs,
+both full-ladder logs and both evidence captures are retained under ignored
+`build/residual-review-logs/`. There were no product-scope deviations. The planned
+isolated-loopback/default-journey invocation accommodations are described above;
+no browser stage was skipped. No commit, push, PR, issue, comment, external post,
+Protocol/Commerce edit, provider call, credential use or funds movement occurred.
+## repayment-schedule-comparison — builder (2026-11-04)
+
+Implemented `capital.repayment_compare` and its stdlib CLI over one audited byte
+capture, with detached writable memory ports, frozen local policy/bounds and
+fixture values, deterministic branch identities and collision reservation.
+Only the existing organizer `advance_day` and `post_repayment` handlers execute.
+The report retains rejected and unattempted steps, exact fractional accrual,
+source and policy hashes, close advisory and selected-advance residual
+reconciliation. A payment-only cash record does not establish missing interest
+coverage. Results remain SIMULATED; no real payments, authentication, historical
+policy attestation, optimizer or funding forecast is claimed.
+
+Plan deviations: the existing `tests/decision_bindings.json` inventory also
+needed declarations for this module's interest/term/default-loss consumers. The
+checker and its assertions were unchanged. Browser execution uses an isolated
+loopback namespace because unrelated services already own ports 8765/8766;
+committed Playwright configuration, ports and assertions are unchanged. The
+historical root `DECISION_REQUIRED.md` is preserved byte-for-byte; fresh results
+below describe this worktree, not its historical baseline claim. No new
+consequential product decision or financial term was required.
+
+Commands below were actually executed by this builder. Routine repository
+inspection commands are omitted. Evidence logs are under ignored
+`build/repayment-compare-evidence/` where indicated.
+
+| Command | Measured result |
+|---|---|
+| `python3 -m unittest discover -s tests -p test_repayment_compare.py -v` | Final focused run: exit 0, **30 passed** in 4.143 s. Earlier 27-test runs exposed two then one incorrect fixture expectations: the FSM keeps DRAWN after full repayment, and held cash yields UNAPPLIED_HELD. Corrected those expectations to the unchanged handlers; the intervening 29-test run passed. |
+| `python3 -m unittest discover -s tests -p test_residuals.py -v` | Exit 0; **26 passed** in 2.496 s, retaining default residual schema/behavior. |
+| `python3 -m unittest discover -s tests -p test_decision_bindings.py -v` | Exit 0; **25 passed** in 20.448 s after declaring the new consumers; log `bindings.log`. |
+| `python3 scripts/decision_bindings.py --check` | Initial invocation reported the unlisted interest-rate consumer (exit 1); after the inventory update, exit 0, declared references match. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 273 artifacts, nine stages. No new vector files were added. |
+| `npm ci --offline --ignore-scripts` | Exit 0; three packages installed from local cache, zero vulnerabilities reported; no browser download. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; **7 passed** in 0.001 s. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| Inline Python SHA256/preservation check, `git diff --exit-code HEAD -- capital/vendor capital/export.py capital/overlay.py capital/ports.py .aiops docs/decisions tests/golden DECISION_REQUIRED.md .github` | All five manifest SHA256 locks match. Protected paths, vendor manifest and historical blocker note are unchanged against HEAD. |
+| `git diff --check` | Exit 0. |
+
+No commit, push, PR, issue, external comment, `.aiops/` change, Protocol/Commerce
+modification, provider call, credential use or funds movement was performed.
+
+Full-suite result: `python3 -m unittest discover -s tests -v` first exited 1
+with **1,357 tests / three failures**, all reporting the new module's unlisted
+interest-rate consumption (`unit-initial.log`, 306.795 s). After the inventory
+update and the additional payment-only evidence regression, the same command
+exited 0: **1,358 passed** in 340.399 s (`unit.log`). The unchanged
+`test_coa_candidate.V1UnchangedTests.test_v1_and_golden_files_are_untouched`
+passed in both runs. The historical blocker note is retained as instructed and
+is not evidence of a current failure. Final Python/JavaScript syntax checks and
+the docs surface check were rerun after the implementation fix; all exit 0.
+
+| Final command | Measured result |
+|---|---|
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; **76 passed** in 1.8 min, using locally cached Chromium headless shell 1208 / Playwright 1.58.2. Log `browser.log`. No config, retry, assertion or timeout changes. |
+| Final inline Python vendor/protected-path and `/proc` cleanup check | Exit 0; all five vendor SHA256 locks and commit 7481b0e match, manifest and protected paths remain unchanged, and no Capital/Playwright server from this worktree remains. Unrelated existing listeners were left alone. |
+
+The requested narrow and local CI verification commands pass. This records
+local checks only; no GitHub CI, publication or supervisor action is claimed.
+## draw-order-rehearsal — builder verification (2026-11-03)
+
+Implemented `capital.draw_order` and a supported detached
+`InMemoryStorage.from_envelope` factory. The CLI audits one explicit capture,
+preflights 2–4 distinct APPROVED selections and every deterministic operation ID,
+then runs all 2/6/24 permutations in independent memory services. Steps retain
+preceding U1–U6 records, accepted/rejected receipts or API errors, claim reservation
+and advance/slice exposure movements. Final risk uses the existing full-portfolio
+fold. All results are SIMULATED; authentication, historical policy provenance and
+reserve funding remain NOT_BOUND. There is no recommended order, new lending
+policy, allocation priority, live batch, source write/lock, signing or network.
+
+The hand-calculated cases are 60,000/50,000 competing draws on a 100,000 face
+(winning reserves 900/750), a 10,000,000 existing slice with 20,000,000/25,000,000
+draws (winning reserves 300,000/375,000), two beneficiaries at 101 each
+(exposure 202, HHI 500 permille, reserve 2), and a partially repaid existing
+advance at day 61 (whole-book exposure 6,202, reserve 1,502). The tests preserve
+F04's original reservation after partial repayment rather than treating it as
+outstanding principal. Synthetic fixtures are embedded in unittest modules;
+no standalone vectors or docs-surface inventory entries were added.
+
+Design adjustments: the expanded policy object also retains `terms.items_json`
+to hash nested iteration order (including reserve bucket order), alongside
+`ordered_items`. Collision preflight includes overlay IDs as well as F04 keys
+and receipts. Selected prospective margin inputs are checked with existing
+service/terms helpers before commands; final input coverage is checked again.
+No new financial/legal values or consequential product decisions were needed.
+
+The inherited root `DECISION_REQUIRED.md` is preserved as historical evidence.
+Its baseline blocker does not apply here: both HEAD and local `origin/main` are
+`8ab3d954bd732aa80351d580d703500ebf50dcc5`, and the unchanged
+`test_v1_and_golden_files_are_untouched` passes. No protected byte guard was
+weakened. All five vendor SHA256 pins match, and the five references, manifest,
+legacy export, decision notes, `.aiops/`, CI and package/Playwright configuration
+remain byte-identical to HEAD.
+
+Verification iterations, including failures:
+
+- `python3 -m unittest tests.test_draw_order -v`: first run 22 tests,
+  three failures and one error. Corrected fixture expectations to the existing
+  85% T1 borrowing base, retained post-repayment reservation and allowed T2
+  unbound draw; corrected the mocked key loader name.
+- `python3 -m unittest tests.test_draw_order tests.test_storage_conformance -v`:
+  intermediate 32/32 and 34/34 passes; after two further cases, one test setup
+  error (missing `TransportLost` operation ID) was corrected. Final 36/36 pass
+  in 21.009 s. No existing assertion was removed or weakened.
+- `npm run test:browser`: initial exit 1 because a global Playwright CLI lacked
+  the `test` command. `npm ci --offline --ignore-scripts` installed the three
+  repository-pinned cached development packages, exit 0. The unchanged suite
+  then passed 76/76 in 2.0 min using the isolated loopback command below.
+- `python3 -m unittest discover -s tests -v`: the first run was invalidated by
+  builder source edits during execution: 1,327/1,329 passed in 287.129 s. The
+  in-process/subprocess JSON test saw different module revisions and the fold
+  file guard detected the edited test source/cache. A concurrent targeted
+  `python3 -m unittest tests.test_fold_fuzz.FoldFuzzTests.test_checker_independent_replays_reload_all_seeds_across_hash_seeds -v`
+  also failed its file guard when the other unit process changed an import
+  cache. Those runs are not claimed as passes. Source was frozen, caches were
+  prepared with `python3 -m compileall -q capital tests scripts`, and the full
+  acceptance ladder was rerun alone.
+
+Browser and acceptance commands use `unshare -Urn -- bash -c 'ip link set lo up
+&& exec COMMAND'`. This isolates loopback services without changing browser tests,
+ports, assertions or committed runner configuration. Every server started by these
+checks is managed and stopped by its test runner. No jobs were detached.
+
+The first frozen-source full ladder completed **eight of nine stages**. Unit
+ran 1,331 tests in 309.936 s with one error: the existing fake-IDP live fixture's
+daemon request thread was still writing its event log while temporary-directory
+cleanup removed it (`OSError: Directory not empty`). All new draw-order tests,
+the fold file guard and the legacy byte guard passed. Storage conformance 22,
+vendor seven, upstream claims 322 (+ two documented divergences), browser 76,
+packaged smoke eleven, seeded demo one and all six SIMULATED journeys passed;
+node syntax also passed. Failed evidence is retained under
+`build/draw-order-rehearsal/acceptance-first.{json,log}`.
+
+A necessary CI-harness deviation sets `daemon_threads = False` on the server
+instance in `tests/test_fake_idp.py` so its existing `server_close()` joins
+request handlers before removing their event log/workspace. No application
+behavior or assertion changed. The resulting command
+`python3 -m unittest tests.test_draw_order tests.test_storage_conformance tests.test_fake_idp -v`
+passed all **65 tests in 27.284 s** before another full-ladder run on frozen
+source.
+
+Final measured results (ladder subprocess commands are also recorded verbatim in
+the evidence JSON):
+
+| Command | Result |
+|---|---|
+| `python3 -m unittest tests.test_draw_order tests.test_storage_conformance -v` | Exit 0; 36 passed, 21.009 s. |
+| `python3 -m unittest tests.test_draw_order tests.test_storage_conformance tests.test_fake_idp -v` | Exit 0; 65 passed, 27.284 s. |
+| `python3 -m unittest discover -s tests -v` (final ladder unit command) | Exit 0; **1,331 passed**, 317.806 s; byte guards and fold/determinism checks pass. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes / 273 artifacts / nine stages. |
+| `python3 scripts/decision_bindings.py --check` | Exit 0, both standalone and final ladder. Pending anchors are not implementation. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven passed, both standalone and final ladder. |
+| `python3 -m compileall -q capital` | Exit 0. Also prepared import caches with `python3 -m compileall -q capital tests scripts` before the first frozen ladder. |
+| `node --check capital/static/app.js` | Exit 0, both standalone and final ladder. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; 76 passed in 2.0 min standalone. Final ladder browser command also passed 76 in 2.2 min. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py'` (final run) | Exit 0; **all nine stages pass**: unit 1,331, storage/crash conformance 22, vendor 7, upstream claims 322 passes + 2 documented divergences / 324 evaluated, node syntax, Chromium 76, packaged smoke 11, seeded demo 1, integrated-journeys 6. Evidence `ok: true`, vendor hashes verified. These are local SIMULATED observations, not integrated qualification. |
+| Inline Python SHA256/HEAD preservation check; `git diff --check` | Exit 0; all five manifest pins match; protected files remain unchanged; no whitespace errors. |
+
+Final ladder evidence is `build/acceptance-evidence.json`, copied with its log to
+`build/draw-order-rehearsal/acceptance-final.{json,log}`. That ignored directory
+also retains the initial failed full unit log, concurrent fold-check failure,
+intermediate/final narrow logs, offline npm setup log and standalone browser log.
+No builder server remains running. No commit, push, PR, issue, comment, external
+post, upstream edit, real provider call or funds movement occurred. Work is left
+uncommitted on `agent/capital-draw-order-rehearsal` for supervisor review.
+## statement-source-trace (2026-11-03 KST)
+
+Implemented `capital/statement_trace.py`, the stdlib `scripts/statement_trace.py`
+CLI, and ten pinned input/expected files under `tests/vectors/statement_trace/`.
+The implementation follows the supplied design: a single workspace capture goes
+through the existing byte auditor and offline restoration, then the existing
+statement builder and separate provenance run under the service lock. All numeric
+statement leaves have independently evaluable signed witnesses. Receipt checks
+use immediate historical replay results, including sibling claim reservations;
+missing optional details and unvalidated extensions never become persisted evidence.
+Demo wrappers/terms carry the synthetic profile labels. All amounts/roles and
+results remain local simulation evidence; external readiness is unchanged.
+
+The design needed one compatibility clarification: the existing audit already
+requires the offer receipt amount and repayment receipt list. Their absence still
+fails that audit; only optional details that pass it can be emitted as NOT_BOUND.
+No protected module, legacy construction, existing golden/vector, decision note,
+vendored reference, `.aiops/` file or CI configuration was changed.
+
+Actual builder verification commands/results:
+
+| Command | Observed result |
+|---|---|
+| `python3 scripts/statement_trace_vectors.py --write` | Final exit 0; ten files written. An early invocation exited 1 because a generated operation ID contained an underscore; fixed to the existing facade syntax. A source-pointer/classification key collision found during inspection was also fixed before focused validation. |
+| `python3 -m unittest tests.test_statement_trace -v` | Final exit 0; 24 tests in 4.711 s. Independent evaluation checks every numeric row/total against hand-authored case and all thirteen fixture expectations, count-once rules, historical receipt mutations, optional evidence, legacy/nonempty-overlay restoration, single capture, read-only preservation, CLI determinism and errors. Initial run: 23 tests, two failures and one error (incorrect test assumptions about audit-required optionality, repayment-list tampering already caught by audit, and the FileWorkspace factory). Corrected with explicit baseline-required-detail coverage; no existing test changed. |
+| `python3 -m unittest discover -s tests -v` | Final exit 0; **1326 passed** in 392.575 s. Initial invocation ran 1326 tests in 310.695 s with one preservation failure because the builder strengthened `tests/test_statement_trace.py` during the suite; its source and import-cache changes were detected by the existing fold-fuzz preservation test. Reran with code/tests held fixed; all passed without weakening that guard. |
+| `python3 scripts/statement_trace_vectors.py --check` | Exit 0; ten files match, including a rehashed tamper accepted by the baseline audit and rejected by historical trace validation. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 283 artifacts, nine stages. |
+| `python3 scripts/manifest_vectors.py --check` | Exit 0; 19 files match. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; 101102 bytes match. |
+| `python3 scripts/workspace_vectors.py --check` | Exit 0; six files match. |
+| `python3 scripts/pack_vectors.py --check` | Exit 0; nine files match. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `npm ci` | Exit 0; three development packages installed, zero audit vulnerabilities reported. |
+| `npm run test:browser` | Initial exit 1: loopback port already occupied; no assertion or configuration changes. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; 76 passed in 2.2 min using installed Chromium, with the unchanged configuration inside an isolated loopback namespace. All started browser servers stopped. |
+| `python3 scripts/build_release.py --out build/statement-trace-dist` | Exit 0; local unsigned artifact SHA256 `a8b16f4bbcf207adc6dbc795022a430c06c5ac14c4a5f14d780ceea75cf28811`. |
+| `python3 scripts/build_release.py --out build/statement-trace-dist2` | Exit 0; same SHA256. |
+| `cmp build/statement-trace-dist/capital-*.pyz build/statement-trace-dist2/capital-*.pyz` | Exit 0; deterministic package bytes. |
+| `python3 scripts/smoke_release.py build/statement-trace-dist/capital-*.pyz` | Exit 0; all eleven named smoke checks pass, including source integrity, bundled policy/accrual and restart receipts/closed state. |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared references only, pending anchors remain pending. |
+| `python3 build/statement-trace/check_preservation.py` | Exit 0; all 22 captured protected baseline files match, including statement/audit/recon/service/export, vendor manifest/reference files and existing goldens; all five vendor SHA256 pins match. This local helper and baseline live in ignored build output. |
+| `git diff --check` | Exit 0. |
+
+Additional CI acceptance stages ran using the unmodified acceptance runner,
+selected explicitly to avoid claiming a new full-ladder execution:
+
+```python
+from pathlib import Path
+from scripts.acceptance import ROOT, build_plan, execute_plan
+selected = ('storage-conformance', 'upstream-claims', 'seeded-demo', 'integrated-journeys')
+plan = [stage for stage in build_plan() if stage['id'] in selected]
+raise SystemExit(execute_plan(plan, root=ROOT,
+    evidence_path=Path('build/statement-trace-selected-evidence.json'), required=selected))
+```
+
+This `python3 -` invocation exited 0: storage-conformance 19 passed, seven
+upstream-claims commands 322 passed plus two DOCUMENTED_DIVERGENCE rows (324
+rows evaluated, zero failures), seeded demo one pass, and all six local synthetic
+journeys passed. Executed child commands were:
+
+```sh
+python3 -m unittest discover -s tests -p test_storage_conformance.py -v
+python3 -m unittest tests.test_crash_replay -v
+python3 scripts/upstream_claims_check.py --execute
+python3 scripts/agent_claims_check.py --execute
+python3 scripts/read_model_claims_check.py --execute
+python3 scripts/ce1_claims_check.py --execute
+python3 scripts/adapter_identity_claims_check.py --execute
+python3 scripts/lifecycle_claims_check.py --execute
+python3 scripts/readiness_claims_check.py --execute
+python3 scripts/seed_demo.py
+python3 scripts/sim_journeys.py --check
+```
+
+The upstream citation checks that lack a supplied checkout remain SKIPPED,
+never a verified upstream citation. These commands execute local fixtures only.
+Logs are retained under ignored `build/statement-trace/`, and selected-stage
+evidence is `build/statement-trace-selected-evidence.json`. No external post,
+commit, push, PR/issue action, Protocol/Commerce edit, provider call or funds
+movement was performed. No consequential product decision was needed.
 ## participation-window-shadow — builder verification (2026-11-02)
 
 Built `capital/participation.py` (bounded disposable multi-claim participation
@@ -7664,6 +8526,17 @@ inspection found no `python3 -m capital.server` or `playwright test` process;
 the test-managed servers exited. Only the six planned source/test/documentation
 files are changed; no work is staged or committed.
 
+Refund frontier evidence (CAP-01/03/04/08/09/12): `capital/refund_frontier.py`,
+`tests/test_refund_frontier.py`, `tests/vectors/refund_frontier.json` and
+`python3 scripts/refund_frontier_vectors.py --check`. SIMULATED/provisional,
+read-only integer additional refunds on distinct mapped physical lines; existing
+`margin.measure` predicate and frozen draw terms. Binary search is bounded by
+integer bit length and checked against the adopted exact inverse. Exhaustive
+Cartesian synthetic allocations independently verify minima and rounding plateaus.
+Unknown inputs never become zero; positive residual slice occupancy is unsupported.
+Beneficiary minima require complete evaluation except validated zero. Portfolio
+minima cover assessed cases only. Ordinary risk responses and fixed shocks remain
+unchanged. Legal/tax assumptions remain pending professional review.
 ## participation-window-shadow — conflict-fix round 1 (2026-11-06)
 
 Resolved the `docs/VALIDATION.md` append conflict while merging `origin/main`.
@@ -7863,6 +8736,54 @@ remain under ignored `build/event-stress-merge-verification/`. No unrelated
 listener was stopped. No external post, real financial execution, deployment,
 Protocol/Commerce edit or protected-path modification was performed.
 
+## Statement source trace — conflict-fix round 1
+
+2026-11-08: merged `origin/main` / `MERGE_HEAD`
+`ec5d237c8dd1b17f9802689306667587583ff895` into reviewed statement-trace head
+`a52facc29964c125147bc1fa7115020d34491828`. This is local SIMULATED
+verification; the resolved merge is staged and remains uncommitted for the
+supervisor.
+
+Resolved README, integration, validation and docs-surface conflicts by retaining
+both sides. All pre-existing nonblank lines from both parents of these four
+files remain. Both statement-trace and event-stress vector registrations and
+README needles survive. Main's event stress, residuals, portfolio migrations,
+re-pin checker, tests and decision additions remain present. The statement-trace
+implementation, focused tests and ten synthetic vectors remain unchanged from
+reviewed HEAD; main's added implementations and tests remain unchanged from
+MERGE_HEAD. No implementation, test assertion, CI setting or golden required a
+conflict-fix change.
+
+| Verification actually run | Local result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1,426 passed in 516.790s, including all 24 statement-trace, 28 event-stress, 26 residual, 11 migration and 33 re-pin tests. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 7 passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 284 artifacts, 9 stages. |
+| `python3 scripts/statement_trace_vectors.py --check` | Exit 0; all 10 synthetic files match. |
+| `python3 scripts/event_stress_vectors.py --check` | Exit 0; 3 synthetic cases match. |
+| `python3 scripts/manifest_vectors.py --check`; `python3 scripts/pack_vectors.py --check`; `python3 scripts/workspace_vectors.py --check` | Exit 0; 19, 9 and 6 files match respectively. |
+| `python3 scripts/finance_vectors.py --check`; `python3 scripts/closeout_digest.py --check` | Exit 0; combined main artifacts match, 101104 and 4574 bytes respectively. |
+| `python3 scripts/decision_bindings.py --check`; `python3 scripts/decision_ledger.py` | Exit 0; combined declared inventory valid. |
+| `python3 scripts/upstream_repin_check.py --check --root .` | Exit 0; HOLD, no findings; approval/adoption/authentication remain NOT_BOUND. |
+| Local Playwright `chromium.launch()` / `browser.close()` probe | Exit 0; Chromium 145.0.7632.6 available. |
+| `npm run test:browser` | Exit 1 before tests: an existing shared loopback port was occupied. That listener was left untouched. |
+| `unshare --user --map-root-user --net sh -c 'ip link set lo up && npm run test:browser'` | Exit 0; all 76 passed in 2.4m using the unchanged tracked configuration and an isolated loopback namespace. |
+| Inline stdlib SHA256 / Git parent comparisons | All five vendor SHA256 pins match. Vendor files, manifest, legacy export, `.aiops/` and historical root `DECISION_REQUIRED.md` match both parents. Both features' implementation/test bytes are preserved. |
+| `git ls-files -u`; inline tracked-file conflict-marker scan | No unmerged entries or conflict markers. |
+| `git diff --check`; `git diff --cached --check` | Exit 0. |
+
+Full unit and browser logs are retained under ignored
+`build/statement-trace-merge-verification/` as `unit.log`, `browser.log` and
+`browser-isolated.log`. The full unit run finished before this validation record
+and section-spacing edits were added; docs-surface and whitespace checks were
+rerun afterward. No implementation changed after the unit run. Process inspection
+found no remaining Capital test server or Playwright process.
+
+No external post, commit, push, abort, reset, rebase, Protocol/Commerce edit,
+real provider call, credential, paid service, deployment or funds movement was
+performed. No consequential product decision was needed.
 ## interest-accrual-trace — conflict-fix round 1 (2026-11-08)
 
 Resolved the supervisor-started merge of `origin/main` at
@@ -7973,6 +8894,179 @@ was weakened. The only initial verification issue was the focused-test invocatio
 recorded above; the documented discovery command and both complete discovery runs
 pass without changing the test.
 
+## agent-case-brief — conflict-fix round 1 (2026-11-09)
+
+Resolved the supervisor-started merge of main `5405d9ed870e563e7e2aca8f4b65f7b037db0474`
+into node HEAD `637e0e4227cd3763d9fdfe1f794800c5baec4994`. Both validation
+histories are retained. The existing finance and pack generators regenerated the
+conflicted artifacts from the combined tree, retaining case-brief schema/auth
+changes alongside main's decisions, observation triage, portfolio migrations,
+event stress and upstream repin checks. No implementation or test weakening was
+needed. The adopted disclosure decision remains unchanged.
+
+Resolved paths: `docs/VALIDATION.md`, `tests/vectors/finance_vectors.json`, and
+`tests/vectors/pack/{clean,content-digest,section-auth_matrix,section-decisions,section-export_manifest,section-reconciliation,section-workspace_audit,truncated,volatile}.json`.
+The covered unit count and packaged bytes changed, so the closeout digest was
+also regenerated under `CAPITAL-CLOSEOUT-REGEN-V1`, exclusively from passing
+acceptance evidence; the finance generator then embedded it. No generated
+artifact was hand-edited.
+
+Verification is local SIMULATED / READ_ONLY_FIXTURE evidence, not upstream
+semantic conformance or real authentication. Execution authority stays NOT_BOUND;
+production stays NOT_AUTHORIZED. Python 3.13.5, Node v24.22.1, npm 11.21.1 and
+cached headless Chromium 145.0.7632.6 were available. Acceptance used
+`unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py'`
+so the unchanged browser configuration could bind its loopback ports in an
+isolated network namespace. No test, command, stage or timeout was changed.
+
+| Command / evidence | Measured result |
+| --- | --- |
+| `python3 -m unittest tests.test_agent_brief tests.test_agent_brief_http tests.test_auth_matrix tests.test_facade_contract -v` (isolated loopback) | PASS: 60 tests, including currentness-before-access, uniform denials, revocation/release serialization, non-mutation and unrelated-case digest invariance. |
+| `python3 -m unittest discover -s tests -v` (inside first acceptance run) | PASS: 1,432 tests, zero failures. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` (inside first acceptance run) | PASS: seven tests. |
+| `npm run test:browser` (inside first acceptance run) | PASS: all 76 Chromium tests. |
+| `python3 scripts/acceptance.py` (first run, isolated loopback) | PASS: all nine stages; 1,432 unit, 19 storage, seven vendor, 322 passing claims with two documented divergences / 324 evaluated, 76 browser, 11 packaged-smoke, one seeded-demo and six journey checks; node syntax passed. `ok:true`, SIMULATED, `funds_executed:false`. |
+| `python3 scripts/closeout_digest.py --write`; `python3 scripts/finance_vectors.py --write` | PASS: generated from the clean first run, then structurally and byte checked. |
+| `python3 scripts/acceptance.py` (second run, isolated loopback) | PASS: all nine stages again, with the same covered counts and zero failures. Raw passing evidence preserved as `build/agent-case-brief-merge/acceptance-second.json`. |
+| `python3 scripts/closeout_digest.py --check-evidence` | PASS: the regenerated 4,582-byte digest exactly matches fresh second-run evidence. Independent projection of the first and second evidence also produced identical bytes. |
+| `python3 scripts/closeout_digest.py --check`; `python3 scripts/finance_vectors.py --check`; `python3 scripts/pack_vectors.py --check` | PASS: closeout embedded copy, all 101,112 finance bytes and all nine pack fixtures reproduce. |
+| `python3 scripts/docs_surface.py --check`; `python3 scripts/auth_matrix.py --check`; `python3 scripts/decision_bindings.py --check` | PASS: 37 routes, 276 artifacts and nine stages; local permission/catalogue surface and declared binding references are consistent. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | PASS: exit 0. |
+| Protected-byte/SHA256 comparison; tracked-file conflict-marker scan; `git diff --check`; `git diff --cached --check`; `git ls-files -u` | PASS: pins and protected bytes unchanged, no markers, no whitespace errors, no unmerged entries. |
+
+Evidence and logs are ignored local outputs under `build/agent-case-brief-merge/`.
+All 20 files added on main and nine checked case-brief implementation/test files
+were verified byte-identical to their originating side. The five vendored
+reference files match all SHA256 pins; those files, the manifest, legacy export
+and historical root DECISION_REQUIRED.md remain byte-identical to node HEAD.
+No .aiops/, Protocol or Commerce changes, external posts, provider calls, real
+funds, secrets or deployment were made. No merge abort, commit, push, rebase or
+reset was performed; the supervisor owns the merge commit.
+
+Closeout SHA256: `90d57d7ea9c490de69a3086a555d3bc28223158c2667dee04416e3a5e7fe8c83`.
+Finance-vector SHA256: `66ad233d17971b2de9b6a18f41d71170733b900d7433f9430f273d3f04a90719`.
+A supplemental comparison helper initially passed a Path where the generator
+expects parsed evidence; repeating with parsed JSON verified exact first/second
+run equality. No repository check failed and no repository correction was needed.
+The resolved merge is staged and left uncommitted for the supervisor.
+
+STATUS: READY
+## repayment-schedule-comparison — conflict-fix round 1 (2026-11-09)
+
+Resolved the supervisor's merge of `origin/main` into reviewed comparison head
+`3652c4e313e49bc555cb1d28aea1ae25be16c53a`; incoming MERGE_HEAD is
+`5405d9ed870e563e7e2aca8f4b65f7b037db0474`. The sole conflict was this validation
+history. Both appended histories survive, with every nonblank line from each
+parent retained and all conflict markers removed. The merge remains uncommitted
+for the supervisor.
+
+The reviewed comparison implementation and its 30 focused tests remain
+byte-identical to HEAD. Main's event-stress, observation-triage, portfolio-migration
+and upstream re-pin implementations and tests remain byte-identical to
+MERGE_HEAD. The combined decision inventory retains every entry and CONSUMED
+binding from both parents, including main's implemented replacements for older
+PENDING_CONSUMER anchors. No runtime, test, CI or financial-term change was needed.
+
+All execution below uses local SIMULATED fixtures, with funds_executed=false.
+Chromium 145.0.7632.6 launches from the existing local cache. Acceptance uses an
+isolated loopback network and the unchanged tracked Playwright configuration.
+The initial optional launch probe had a shell-quoting syntax error; its corrected
+invocation passed without changing any repository file. Logs and full evidence
+are retained under ignored `build/repayment-compare-merge-verification/`.
+
+| Verification actually run | Measured result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_repayment_compare.py -v` | Exit 0; 30 passed in 4.317s. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes, 276 artifacts, nine stages. No new vector paths. |
+| `python3 scripts/decision_bindings.py --check` | Exit 0; declared consumers match the combined implementation. |
+| `python3 scripts/pack_vectors.py --check`; `python3 scripts/manifest_vectors.py --check` | Both exit 0; nine pack files and 19 manifest files match. |
+| `python3 scripts/event_stress_vectors.py --check`; `python3 scripts/observation_triage_vectors.py --check` | Both exit 0; three synthetic stress cases and the triage corpus match. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| SHA256, Git-parent and marker assertions | All five locked vendor references, manifest, legacy export and historical root `DECISION_REQUIRED.md` equal both parents; `.aiops/` and CI unchanged. No unmerged entries or tracked conflict markers. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py --evidence build/repayment-compare-merge-verification/acceptance-first.json'` | Exit 0; all nine stages passed: unit 1,446 in 459.255s, storage 19, pinned vendor seven, upstream claims 322 passed plus two documented divergences / 324, node syntax, browser 76 in 2.2m, packaged smoke 11, seed one and journeys six. Evidence is ok:true, SIMULATED, funds_executed=false. |
+| `python3 scripts/closeout_digest.py --write --evidence build/repayment-compare-merge-verification/acceptance-first.json`; `python3 scripts/finance_vectors.py --write` | Both exit 0; regenerated the 4,582-byte digest and 101,112-byte finance pack exclusively from clean first-pass evidence, following CAPITAL-CLOSEOUT-REGEN-V1. |
+| `python3 scripts/closeout_digest.py --check`; `python3 scripts/finance_vectors.py --check` | Both exit 0; standalone and embedded closeout agree, finance bytes reproduce. |
+
+Compared with incoming main, only the packaged SHA256 and unit count change in
+the closeout digest (1,416 to the measured 1,446); only the embedded closeout group
+changes in the finance pack. All seven other finance groups equal both parents.
+The combined package SHA256 is
+`0501f4e9d70e75a8a1d35ef70e4f9dc58b6589baf2fd735dd1ee4cc146f6b7e1`.
+These are local verification results, not real financial execution, independent
+conformance, deployment, upstream completion or human product acceptance.
+
+| Final verification actually run | Measured result |
+| --- | --- |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py --evidence build/repayment-compare-merge-verification/acceptance-second.json'` | Exit 0; all nine stages passed again: unit 1,446 in 577.242s, storage 19, vendor seven, upstream claims 322 passed plus two documented divergences / 324, node syntax, browser 76 in 2.1m, packaged smoke 11, seed one and journeys six. Evidence is ok:true, SIMULATED, funds_executed=false. |
+| `python3 scripts/closeout_digest.py --check-evidence --evidence build/repayment-compare-merge-verification/acceptance-second.json` | Exit 0; fresh second-pass covered evidence byte-matches the regenerated 4,582-byte artifact. |
+| `python3 scripts/closeout_digest.py --check`; `python3 scripts/finance_vectors.py --check`; `python3 scripts/docs_surface.py --check` | All exit 0 after the second pass; embedded copy agrees, finance pack reproduces, 36 routes / 276 artifacts / nine stages. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0 after the second pass. |
+| Final parent-preservation, vendor SHA256, marker, index and process checks; `git diff --check`; `git diff --cached --check` | All pass; both histories and features survive, no unmerged entries or tracked conflict markers, protected paths unchanged, and no test server from this worktree remains. |
+
+Final generated SHA256 values are
+`9246dc9e8c5c991ef7a66b194866f520f64ca8707dcddb23398a882661241d28`
+for `tests/vectors/closeout_digest.json` and
+`a38226697268581c2e1af4ae0a2c062105d0707ba0da1cb459d1155e3bec58ea`
+for `tests/vectors/finance_vectors.json`. Both acceptance passes agree on every
+covered field; the second evidence is also retained at the ignored default
+`build/acceptance-evidence.json` path.
+
+The sole conflicted file and both generated artifacts are staged. No commit,
+push, abort, rebase, reset, external post, upstream modification, real provider
+call, credential use, money movement or deployment occurred. No CI, test or
+assertion was weakened. The merge is left uncommitted for the supervisor.
+## Draw order rehearsal — conflict-fix round 1 (2026-11-09)
+
+Resolved the supervisor-started merge of incoming main
+`5405d9ed870e563e7e2aca8f4b65f7b037db0474` into reviewed draw-order head
+`f30c373b2e107cda8fd63614e827a1721a5e2408`. Combined both complete additions in
+`README.md`, `docs/CAPITAL_REQUIREMENTS_KO.md`, `docs/INTEGRATION.md` and this
+validation history. Every nonblank line from both parents survives. The merged
+handbook retains both features without a manual conflict. Draw rehearsal,
+detached storage restoration and their reviewed tests remain unchanged; main's
+event-stress, observation-triage, residual, migration and re-pin code and tests
+survive unchanged. No implementation fix or weakened assertion was needed.
+
+The combined package and covered test counts trigger the adopted
+`CAPITAL-CLOSEOUT-REGEN-V1` procedure. Ran the complete acceptance ladder, then
+regenerated only `tests/vectors/closeout_digest.json` and its embedded copy in
+`tests/vectors/finance_vectors.json` with their existing generators. Compared
+with incoming main, only the package hash, unit count (1,416 -> 1,445) and
+storage-conformance count (19 -> 22) change. All other finance groups are
+unchanged. A second complete acceptance run passes and its projected evidence
+byte-matches the regenerated digest. No historical results were summed or
+artifacts hand-edited.
+
+| Verification actually run | Result |
+| --- | --- |
+| `python3 -m unittest tests.test_draw_order tests.test_storage_conformance -v` | Exit 0; 36 passed in 21.312s. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py --evidence build/draw-order-merge-verification/acceptance-first.json'` | Exit 0; all nine stages passed: unit 1,445 (515.405s), storage 22, vendor seven, claims 322 passes plus two documented divergences / 324 evaluated rows, node syntax, Chromium 76, packaged smoke 11, seed one, journeys six. |
+| `python3 scripts/closeout_digest.py --write --evidence build/draw-order-merge-verification/acceptance-first.json`; `python3 scripts/finance_vectors.py --write` | Both exit 0; generated 4,582-byte closeout and 101,112-byte finance pack from clean first-pass evidence. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec python3 scripts/acceptance.py --evidence build/draw-order-merge-verification/acceptance-second.json'` | Exit 0; all nine stages passed again with identical covered counts and digests. Unit 1,445 (509.953s), storage 22, vendor seven, claims 322 plus two documented divergences, Chromium 76, smoke 11, seed one and journeys six. |
+| `python3 scripts/closeout_digest.py --check-evidence --evidence build/draw-order-merge-verification/acceptance-second.json` | Exit 0; fresh evidence byte-matches the 4,582-byte digest. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 36 routes / 276 artifacts / nine stages. |
+| `python3 scripts/{closeout_digest,finance_vectors,pack_vectors,manifest_vectors,event_stress_vectors,observation_triage_vectors,decision_bindings}.py --check` (each separately); `python3 scripts/decision_ledger.py` | All exit 0; standalone/embedded closeout copies agree; finance, nine pack files, 19 manifest files, three event-stress cases and triage corpus reproduce. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. Import caches were also prepared before running suites sequentially. |
+| Both-parent preservation and stdlib SHA256 checks | All five vendor locks match; references, manifest, legacy export and historical root `DECISION_REQUIRED.md` equal both parents. `.aiops/` and CI unchanged. Both complete documentation histories and implementations retained. |
+| `git ls-files -u`; tracked conflict-marker scan; `git diff --check`; `git diff --cached --check` | No unmerged entries or tracked conflict markers; whitespace checks pass. |
+
+The measured package SHA256 is
+`eb4b44c2703f3e3b455f1b1c7a2352fc56acce18f803e5f57a4e3fedef9d256e`.
+Generated artifact SHA256 values are
+`767d776df8b7320501045dfa70874fab2f52bc44b5cdccde533344f3ea388b4a`
+for the standalone closeout and
+`01f207ad2b6190f6ef177bd7de0ae545ef8b847ade96e76c86f7780d5652fca6`
+for the finance pack. Logs and both evidence files are retained under ignored
+`build/draw-order-merge-verification/`.
+
+Both full runs use the unchanged browser configuration and installed Chromium
+headless shell in isolated loopback networking. Evidence is local `SIMULATED`,
+`funds_executed:false`, and not production or upstream qualification. No source
+change occurred during either run. All resolutions and regenerated artifacts
+are staged; the merge is left uncommitted for the supervisor. No abort, commit,
+push, rebase, reset, external post, Protocol/Commerce modification, credential,
+real financial execution or deployment occurred. No consequential product
+decision was required.
 ## Recovery posting desk — conflict-fix round 1 (2026-11-09)
 
 Combined the documentation from reviewed recovery desk HEAD `533396f` and
@@ -8344,6 +9438,120 @@ The measured package SHA256 is
 The merge remains staged and uncommitted for the supervisor. No commit, push,
 abort, rebase, reset, external post, real provider call, financial execution,
 real credential use, deployment, upstream modification or protected-path edit occurred.
+
+## command-reason-trail — builder verification (2026-11-10)
+
+Optional `operator_reason` (printable ASCII 0x20–0x7E, 1–200 characters) on
+organizer `POST /api/commands` and all `POST /api/overlay/commands` operations.
+Invalid values return 400 `INVALID_REASON` before idempotency or any apply;
+agents are denied before validation. F04 receipts carry it outside the journal
+fingerprint. Overlay entries and reconstructed receipts carry it as an optional
+key. The capacity check includes the complete serialized envelope, and overlay
+entries also count it toward their applicable entry limit. An over-limit
+command leaves the live producer and persisted workspace untouched. Reason-free
+commands produce byte-identical receipts and entries; `tests/golden/demo.json`,
+`capital/export.py`, the five SHA256-locked vendor files and `.aiops/` are
+unchanged. Both desks render it via text nodes only; the agent lane cannot set
+it. Offline audit reports an `operator_reasons` count/digest block when reasons
+exist and the evidence pack covers reasons through verbatim manifest sections.
+
+Two adopted decision notes carry the supervisor-authorized dated amendments:
+`CAPITAL_REPAYMENT_POSTING.md` (optional command/entry field) and
+`CAPITAL_ACCOUNTS_TAX_LEGAL.md` (`operator_reason` named under the existing
+rule-bound reason-label PII posture; no personal data in free text).
+`tests/test_coa_candidate.py` was repinned in the scoped way the supervisor
+directed: only the two note hashes and the `capital/overlay.py` reviewed
+baseline moved; export, vendor, golden and all fold guards are unchanged.
+The original builder comparison for `tests/vectors/finance_vectors.json` was
+`da3b209` against its main parent `3c2cfaf`. That diff covers
+`facade_read_model`. The later merge `3edb067` also refreshed
+`closeout_digest`. The original comparison of the nine pack vectors covered two
+amended `note_sha256` rows, the decisions-section hash and `content_digest`.
+
+All results are local SIMULATED fixtures on loopback only; `funds_executed=false`.
+No commit, push, PR, issue, comment, external post, real provider call,
+credential, deployment or Protocol/Commerce change occurred.
+
+| Verification actually run | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all 1,492 tests passed in 466.631 s, including the new operator-reason cases in `test_capital.py`, `test_overlay.py`, `test_repayment_posting.py`, `test_workspace_audit.py`, `test_evidence_pack.py` and `test_operator_desk.py`. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven tests passed. |
+| `python3 -m compileall -q capital` | Exit 0. |
+| `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 37 routes, 276 artifacts, 9 stages. |
+| `python3 scripts/decision_ledger.py` | Exit 0. |
+| `python3 scripts/finance_vectors.py --check` | Exit 0; regenerated container matches at the original builder revision `da3b209`. |
+| `python3 scripts/pack_vectors.py --check`; `python3 scripts/workspace_vectors.py --check`; `python3 scripts/manifest_vectors.py --check` | All exit 0; pack drift is only the two amended note SHA256 rows, the decisions-section hash and `content_digest`. |
+| `npm ci --prefer-offline` | Exit 0; restored the pinned `@playwright/test` 1.58.2 dev dependency in this fresh worktree. No lockfile change. |
+| `npm run test:browser` (first attempt) | Failed before tests: port 8765 was already bound by an unrelated long-running process outside this worktree. Not retried on the shared loopback. |
+| `unshare -Urn -- bash -c 'ip link set lo up && exec npm run test:browser'` | Exit 0; all 78 Chromium tests passed in 1.8 min inside an isolated loopback namespace, including the two new literal-reason specs. No server left running. |
+| `git diff --stat origin/main -- capital/vendor capital/export.py .aiops tests/golden` | Empty; all byte-guarded surfaces identical to main. |
+
+The worktree began with an earlier interrupted attempt; its implementation was
+reviewed against the node plan, kept, and completed here. The full suite was
+run once to green after review; no test, guard or CI assertion was weakened.
+
+### command-reason-trail review round 5 (2026-12-29 KST)
+
+Local SIMULATED checks used the working tree based on `0ac31dc`, Python 3.12.15,
+Node 24.24.0, Playwright 1.58.2 and cached Chromium 156 on isolated loopback.
+The adopted 64-byte string limits apply to external facts and claim slices.
+New commands with 65 or 200 printable characters returned scoped 409
+`SIMULATION_CAPACITY` without changing storage. A 201-character reason returned
+400 `INVALID_REASON`. Both paths accepted 64 bytes of text even when JSON
+escaping increased the size of the serialized entry.
+Offline audit rejected a resealed 65-byte reason on each path.
+
+The browser exercised a rejected command with no cases, successful `reconcile`,
+case switching and auditor receipt lookup. Both reasons stayed literal text
+outside the ordered journal. The facade and service accepted `approvals` with
+`operator_reason` on `default` and rejected `approvals` on draw and reconcile.
+The default receipt passed the offline journal fingerprint check.
+
+All nine stages of `python3 scripts/acceptance.py` passed twice. The first run
+skipped one directory-permission test under the isolated namespace. After
+dropping the extra privileges, all 2,194 unit tests passed without skips on
+the second run. Both runs passed 191 browser tests and eight vendor tests.
+The separate read-only Protocol check verified 113 citations with two
+documented divergences and zero failures. The closeout and finance vector
+generators updated the package hash, test counts and facade contract digest.
+Both runs reproduced the same 8,097-byte closeout digest. The vendor tree
+and goldens match `origin/main` at `288e2c2`.
+
+### command-reason-trail review round 7 (2026-12-30 KST)
+
+On the SIMULATED clock fixture, both `4242df6` and the working tree accepted
+4,194,304 canonical bytes. After extending one `operator_reason` by a single
+ASCII character and recomputing the section checksum, the file occupied
+2,289,665 bytes in UTF-8 and 4,194,305 bytes in canonical JSON. The original
+CLI audit reported `MATCHED` and the pack reported `COMPLETE`. With the fix,
+both commands exited 1. The audit reported `WORKSPACE_UNREADABLE` at
+`service_restore` and the pack reported `INCOMPLETE`. Both left the input intact.
+The same checks cover 4,096 versus 4,097 bytes for a recovery entry and
+1,024 versus 1,025 bytes for both forms of repayment.
+
+The observation and slice capacity notes now distinguish domain codes from
+optional operator context. The slice clarification sits beside `value` because
+`slices.load_policy` hashes that object into the recorded policy. This keeps
+existing slice receipts and goldens byte-identical. Compared with `4242df6`,
+only the two note hashes, decisions section hash and content digest changed
+in the clean pack vector.
+
+### command-reason-trail review round 8 (2026-12-30 KST)
+
+For each SIMULATED fixture, I raised the stored slice policy's
+`max_string_bytes` to 200 and rebuilt the folded state, digest and section
+checksum. I put the operator reason on `SLICE_PROPOSE` in one fixture and on
+the subsequent `SLICE_OPEN` in the other. The workspace audit and evidence
+pack CLIs read the same files before and after the fix.
+
+| Unescaped reason | Audit and pack at `980f2ed` | Audit and pack with the fix |
+| --- | --- | --- |
+| 64 ASCII bytes | `MATCHED`, `COMPLETE` | `MATCHED`, `COMPLETE` |
+| 65 ASCII bytes | `MATCHED`, `COMPLETE` | `WORKSPACE_UNREADABLE` at `service_restore`, `INCOMPLETE` |
+
+Both commands exited 1 for the oversized fixtures with the fix and 0 for
+the other cases. The workspace bytes stayed unchanged in every run.
 
 ## SQL projection cross-check — conflict-fix round 1 (2026-11-10)
 
@@ -9310,6 +10518,221 @@ No CI/test requirement was relaxed. Vendor, legacy export, `.aiops/` and the
 root decision-file state are unchanged against both parents. No commit, push,
 deployment or external publication was performed.
 
+### residual-obligation-review-page — conflict-fix round 1 (2026-11-18 KST)
+
+Merged supervisor-provided main `d6ccd93130b86f3dbc37c514ed78cc3c01d8c99d`
+into reviewed node head `2a104d0b65dab173d710069d9258d2f35c3041e3` on
+`agent/capital-residual-obligation-review-page`. All evidence is local and
+SIMULATED; authentication, actual payments and legal collectability remain
+NOT_BOUND.
+
+Resolved `tests/test_handbook.py` by retaining the offline review-page test and
+all main tests, including risk-scenario desk, shared-cap utilization and repin
+guidance. The reviewed renderer and its focused tests remain byte-identical to
+the node head. Main's runtime, tests and documentation survive alongside them.
+Removed a dangling sentence left by the automatic INTEGRATION merge and restored
+the README heading spacing. The two conflicting JSON vectors were regenerated
+together from measured clean combined-tree acceptance evidence, following
+CAPITAL-CLOSEOUT-REGEN-V1; historical test counts were never added together.
+
+| Local command/check | Observed result |
+| --- | --- |
+| Focused discovery for `test_residual_review.py`, `test_residuals.py`, `test_handbook.py` | Exit 0; 14 renderer, 26 report and 16 handbook tests passed. |
+| First clean `python3 scripts/acceptance.py --evidence build/residual-review-merge/acceptance-clean-first.json` | Exit 0; all nine stages passed, `ok:true`, SIMULATED, funds_executed:false. Full unit discovery passed 1,588 tests in 506.750s; storage 19; vendor seven; claims 283 passes and two documented divergences / 285; browser 85; packaged smoke 11; demo one; journeys six; JavaScript syntax passed. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 38 routes, 276 artifacts, nine stages. |
+| `python3 scripts/upstream_repin_check.py --check --root .` | Exit 0; HOLD, no findings, adoption/approval NOT_BOUND. |
+| `python3 scripts/closeout_digest.py --write --evidence build/residual-review-merge/acceptance-clean-first.json`; `python3 scripts/finance_vectors.py --write` | Exit 0; regenerated 4,572-byte closeout and 103,382-byte finance vectors. |
+| Closeout `--check` and `--check-evidence` against the first clean run; finance `--check` | All exit 0; standalone, embedded and measured evidence agree. |
+| Second clean `python3 scripts/acceptance.py --evidence build/residual-review-merge/acceptance-clean-second.json` | Exit 0; all nine stages passed again, `ok:true`. Full discovery passed 1,588 tests in 621.915s; storage 19, vendor seven, claims 283 passes plus two documented divergences / 285, Chromium 85, packaged smoke 11, demo one and journeys six; JavaScript syntax passed. |
+| `python3 scripts/closeout_digest.py --check-evidence` against each clean run | Both exit 0; all covered counts, commands, digests and package hash byte-match. Final clean evidence also copied to ignored `build/acceptance-evidence.json`. |
+| `python3 scripts/pack_vectors.py --check`; `python3 scripts/manifest_vectors.py --check` | Both exit 0; nine pack and 19 manifest files reproduce. |
+| Vendor and protected-path verification | Five SHA256 pins match 7481b0e; all five files and manifest match both parents. `capital/export.py` and `.aiops/` diffs against both parents are empty. Historical root decision SHA256 remains `d307ba913bbd1328619fbc23066fbc4e30e5ce2bc393d1a32f0a2d1e91f4983f`. |
+| Merge hygiene | No unmerged index entries or conflict markers; staged and unstaged whitespace checks pass. |
+
+The lockfile-pinned browser runner was installed with `npm ci --no-audit
+--no-fund`; Chromium was already present. Acceptance used an isolated loopback
+network with `unshare -Urn -- bash -c 'ip link set lo up && exec python3 -u
+scripts/acceptance.py ...'`, preserving the tracked commands and browser
+configuration. Generated browser directories are retained under the ignored
+`build/residual-review-merge/`; tracked output symlinks are restored after each
+run. No unrelated host listener was stopped.
+
+The initial acceptance attempt had one unit failure: an overlapping handbook
+check rewrote `tests/__pycache__/test_handbook.cpython-313.pyc` while the fold-fuzz
+test measured project immutability. Its evidence is `ok:false` and was excluded
+from regeneration. All 1,588 unit tests passed when acceptance ran without
+overlapping checks. No runtime change, test weakening or timeout increase was
+needed. An initial package-style residual-report invocation also encountered its
+existing discovery-path import dependency; the required discovery invocation
+passed all 26 report tests.
+
+The resolved merge is staged and left uncommitted for the supervisor. The
+historical untracked root `DECISION_REQUIRED.md` is untouched. No vendor,
+Protocol/Commerce reference, `.aiops/`, CI or financial policy was changed;
+no abort, commit, push, rebase, reset, deployment or external post was performed.
+### repayment-schedule-comparison — conflict-fix round 2 (2026-11-17 KST)
+
+Resolved the supervisor-started merge of main
+`d6ccd93130b86f3dbc37c514ed78cc3c01d8c99d` into reviewed branch
+`9b0c7e368ca617a3a019f0772d7356dba9bed505`. Both conflicts were generated JSON:
+`tests/vectors/closeout_digest.json` and `tests/vectors/finance_vectors.json`.
+Main's prior measured snapshot supplied the initial readable fixtures; final
+bytes were regenerated through CAPITAL-CLOSEOUT-REGEN-V1 from a successful
+combined-tree acceptance run. Historical counts were never added together.
+The repayment comparison implementation, all 30 focused tests and its README,
+requirements, integration and validation documentation survive alongside main's
+provider-capture, allowance, shared-cap, read-model and browser additions.
+The six finance groups outside closeout and facade metadata remain unchanged.
+
+All evidence below is local SIMULATED / READ_ONLY_FIXTURE evidence, not real
+financial execution or independent acceptance. The acceptance run used an
+isolated network namespace with only loopback enabled and temporary storage in
+`/dev/shm`. Browser report symlinks were temporarily relocated and restored
+byte-for-byte; their new reports are kept under the ignored evidence directory.
+Cached locked npm dependencies were installed offline, without changing the
+lockfile. No test, CI setting, timeout or assertion was weakened.
+
+| Verification actually run | Observed result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_repayment_compare.py -v` | Exit 0; all 30 focused tests passed in 4.325s. |
+| Isolated `python3 scripts/acceptance.py --evidence build/repayment-compare-round2/acceptance.json` | Exit 0; all nine required stages passed, `ok:true`, SIMULATED, `funds_executed:false`. |
+| `python3 -m unittest discover -s tests -v` in that run | Exit 0; all 1,603 tests passed in 497.732s. |
+| Storage conformance; pinned vendor discovery | Exit 0; 19 and seven tests passed, respectively. |
+| Upstream claims | 283 passes plus two documented divergences / 285 rows, zero failures. The optional read-model check was explicitly SKIPPED without a supplied Protocol checkout. |
+| `npm run test:browser` in that run | Exit 0; all 85 Chromium tests passed using the unchanged tracked configuration. |
+| Packaged smoke; seeded demo; integrated journeys | Exit 0; 11, one and six checks passed, respectively. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| Closeout `--write` with the measured evidence; finance vectors `--write` | Exit 0; regenerated 4,572-byte closeout and 103,382-byte finance vectors. |
+| Closeout `--check`, `--check-evidence`; finance vectors `--check` | Exit 0; standalone, embedded and measured closeout evidence agree; combined facade vectors reproduce. |
+| `PYTHONPATH=tests python3 -m unittest test_closeout_digest test_finance_vectors -v` after regeneration | Exit 0; all 115 tests passed in 3.584s. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 38 routes, 276 artifacts, nine stages. |
+| Decision bindings; pack vectors; manifest vectors | Exit 0; declared references, nine pack fixtures and 19 manifest fixtures checked. |
+
+Evidence and logs remain in ignored `build/repayment-compare-round2/`.
+The measured package SHA256 is
+`9277bce5a8f5bd75e5c978faab7e46b22b4651e29e59bec363a549ab8bc56315`.
+Closeout SHA256 is
+`1792b2a86f554fa01d24d17b403d2c04a27056fe0ae12ef62962172d995ecf67`;
+finance vectors SHA256 is
+`2b45beb65d1df0d355851e1f4f4a803d682a633591a6f88b890f9543d7fb2b5e`.
+
+The five vendor SHA256 locks and manifest, legacy export and `.aiops/` remain
+unchanged. Main's deletion of the historical root `DECISION_REQUIRED.md` is
+preserved without rewriting that file. Parent-exclusive path comparisons
+confirm all three branch-only paths and all 66 main-only paths survive.
+The merge is left uncommitted for the supervisor. No commit, push, abort,
+rebase, reset, external post, upstream modification, provider call, credentials,
+money movement or deployment was involved.
+
+### repayment-schedule-comparison — PR fix round 2 CI timeout follow-up (2026-11-18 KST)
+
+The supplied CI log reported a 120-second timeout in the fold-fuzz checker.
+The pre-edit standalone checker passed locally in 20.304 seconds, so the
+timeout did not reproduce as a deterministic input or digest failure. Reduced
+avoidable replay work in `scripts/fold_fuzz.py`: each command's expected journal
+length is now checked against the persisted journal already compared with the
+live export, eliminating two additional full-journal exports per command.
+The fixed store clock uses a reused explicit namespace instead of constructing
+a MagicMock for every command, and the final detached journal export no longer
+gets copied twice. The clock replacement remains scoped to each command and
+restores the original `capital.store.datetime` reference on failures too.
+
+All 16 seeds, 736 commands, both independent file replays, every prefix refold,
+digest and raw-byte comparison, reload and receipt lookup remain checked. The
+120-second subprocess timeout and corpus bytes are unchanged. Added a regression
+that rejects both too-small and too-large expected append counts against a
+verified live journal and confirms that the saved bytes remain unchanged.
+The repayment comparison implementation and all 30 of its tests are unchanged.
+
+These are local SIMULATED / READ_ONLY_FIXTURE results on top of merge HEAD
+`640952056d421f06cea0f777d42ae5c19f1993bb`, not a new CI run, real financial
+execution, durability claim or performance guarantee.
+
+| Verification actually run | Observed result |
+| --- | --- |
+| `python3 -m unittest tests.test_fold_fuzz tests.test_repayment_compare -v` | Exit 0; 44 passed in 59.003 seconds, including both complete hash-seed checker subprocesses under the unchanged timeout. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; 1,604 passed in 608.350 seconds, including the reported timeout case and the legacy export guard. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; seven passed. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Both exit 0. |
+| `PYTHONDONTWRITEBYTECODE=1 npm run test:browser -- --output=/tmp/repayment-round2-browser-results --reporter=list` | Exit 0; all 85 Chromium tests passed in 3.2 minutes using the tracked assertions and loopback server configuration. Output options preserved the existing report symlinks. |
+| `python3 scripts/docs_surface.py --check`; `python3 scripts/decision_bindings.py --check` | Both exit 0; 38 routes, 276 artifacts, nine stages; declared bindings checked. |
+| Main ancestry and vendor integrity | `origin/main` is an ancestor of HEAD. All five vendor files satisfy the 7481b0e SHA256 locks; all five plus manifest match HEAD and origin/main byte-for-byte. |
+
+Logs are local `/tmp/repayment-round2-{focused,unittest,browser}.log` files.
+No corpus, golden, acceptance evidence, finance formula, timeout or existing
+assertion was changed. Legacy export, `.aiops/` and the historical root
+decision-file state remain unchanged. No commit, push, external post, deployment,
+provider call, credentials or money movement was involved.
+## draw-order-rehearsal — supervised conflict-fix round 2 (2026-11-17)
+
+Resolved the supervisor-started merge of incoming main
+`d6ccd93130b86f3dbc37c514ed78cc3c01d8c99d` into reviewed branch
+`ff4d6f24ed14f2aba0f0ea5f4d8b2574e2defae1`. The conflicting files are
+`tests/vectors/closeout_digest.json` and `tests/vectors/finance_vectors.json`.
+These are generated evidence: preserve the incoming historical closeout while
+rebuilding the finance pack from the combined contract, then follow
+CAPITAL-CLOSEOUT-REGEN-V1 with fresh successful acceptance evidence. No counts
+or package hashes are combined by hand. Both parents' code, tests and docs,
+including the offline draw-order CLI and main's new read-model, provider-capture,
+allowance, shared-cap and scenario-desk work, survive.
+
+A merge-base comparison found five branch-only paths and 66 main-only paths;
+all retain their parent contents (browser report symlinks are temporarily
+replaced by local test outputs and restored after verification). Incoming main's
+historical root decision-file deletion is preserved without rewriting that file.
+All five pinned vendor files, their manifest, legacy export bytes and `.aiops/`
+are untouched. Local evidence is SIMULATED / READ_ONLY_FIXTURE; no real funds,
+credentials, provider calls, deployment, upstream edit or external post occurs.
+
+The first isolated acceptance attempt passed all 1,602 Python tests, storage 22,
+vendor seven, claims 283 plus two documented divergences / 285, JavaScript
+syntax, packaged smoke 11, demo one and journeys six. Chromium passed 84 tests
+and failed one: `advanced UNBOUND journey claims no COMMITTED observation`
+exceeded its 30-second test deadline while waiting for the selected case title.
+Its unchanged focused rerun passed. The failed `ok:false` evidence is retained
+at `build/draw-order-round2/acceptance-first.json` and excluded from closeout
+regeneration; browser traces are under `browser-first-failed/`. No timeout,
+configuration, assertion or CI check was weakened. Browser execution uses the
+unchanged tracked configuration inside `unshare -Urn`, enabling only loopback.
+The three pinned npm packages were installed from the offline cache without a
+lockfile change. Per-run logs and evidence remain ignored under
+`build/draw-order-round2/`.
+
+| Verification actually run | Result |
+| --- | --- |
+| `python3 -m unittest tests.test_draw_order tests.test_storage_conformance -v` | Exit 0; 36 tests passed in 21.688s. |
+| Isolated `python3 scripts/acceptance.py --evidence build/draw-order-round2/acceptance-clean.json` | Exit 0; all nine stages passed; `ok:true`, `label:SIMULATED`, `funds_executed:false`. |
+| Full Python discovery in the successful ladder | 1,602 tests passed in 601.864s. |
+| Storage conformance; pinned vendor | 22 and seven tests passed. |
+| Upstream claims | 283 passes plus two documented divergences / 285 evaluated rows, zero failures. Optional Protocol citation checks remain SKIPPED without a supplied checkout. |
+| `npm run test:browser` in isolated loopback | All 85 Chromium tests passed with unchanged configuration and assertions. |
+| Packaged smoke; seeded demo; integrated journeys | 11, one and six checks passed. |
+| Closeout `--write` using the successful evidence, then finance vectors `--write` | Exit 0; generated 4,572-byte standalone digest and 103,382-byte finance pack. |
+| Closeout `--check` and `--check-evidence`; finance vectors `--check` | Exit 0; generated, embedded and measured bytes match. |
+| `python3 -m unittest tests.test_closeout_digest tests.test_finance_vectors -v` | Exit 0; 115 tests passed in 3.725s after regeneration. |
+| `python3 -m compileall -q capital`; `node --check capital/static/app.js` | Exit 0. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 38 routes / 276 artifacts / nine stages. |
+
+The measured combined-tree package SHA256 is
+`de82d731d3164595b8a7b86495a5a45bff1b65a84d8961770463ab53a5d8945a`.
+The generated artifact SHA256 values are:
+
+- `tests/vectors/closeout_digest.json`: `14b34816a130fdc6f27efecea6c880956e9de1cb8154712d438e476f79d81909`.
+- `tests/vectors/finance_vectors.json`: `ae1d2fd44308493040c5c277789b6d7996f4901b509cc9e628cc198cd667b4ee`.
+
+| Final verification actually run | Result |
+| --- | --- |
+| Second successful isolated acceptance run, `build/draw-order-round2/acceptance-final.json` | Exit 0; all nine stages passed again: unit 1,602 (510.664s), storage 22, vendor seven, claims 283 passes plus two documented divergences / 285, Chromium 85, packaged smoke 11, demo one and journeys six; JavaScript syntax passed. Evidence is `ok:true`, SIMULATED, `funds_executed:false`. |
+| Closeout `--check-evidence` with both successful evidence files | Both exit 0; all covered commands, counts, digests and package hashes byte-match the regenerated standalone digest. |
+| Final closeout `--check`; finance vectors `--check` | Exit 0; standalone and embedded copies agree and finance bytes reproduce. |
+| Parent preservation and protected bytes | All five branch-only and 66 main-only paths retain their parent contents/deletions. Five vendor files match the SHA256 manifest; they, the manifest and legacy export match both parents. `.aiops/` remains unchanged. |
+| Final Git and documentation checks | No unmerged entries or tracked conflict markers; both whitespace checks and `scripts/docs_surface.py --check` pass. |
+
+Browser outputs from each run are archived under this task's ignored build
+directory; the two tracked report symlinks are restored byte-for-byte to main.
+The merge remains staged and uncommitted for the supervisor. No abort, reset,
+rebase, commit, push or external publication was performed.
 ### facts-verifier-input-bounds — PR fix round 2 (2026-11-16 KST)
 
 Accepted and fixed both blocking findings. The reader now checks the pathname
@@ -9557,6 +10980,34 @@ digest is `1ca7f8ce394f88ab077b206da117163867983294efa8e4d119cb657684d46174`.
 The standalone closeout matched the acceptance evidence and its embedded copy
 in the regenerated finance vectors.
 
+## Draw order rehearsal PR fix round 3 (2026-11-26)
+
+The pending merge uses `origin/main` at `3b92675`. Its verification workflow
+selects `ubuntu-24.04` for both `browser` and `acceptance`, which still run
+`npx playwright install --with-deps chromium`. The reported failure occurred
+during Playwright 1.58.2 setup on Ubuntu 26.04. A local platform-overridden dry
+run resolved the Ubuntu 24.04 Chromium installation plan and reproduced the
+Ubuntu 26.04 missing-dependencies diagnostic. Hosted CI is unverified.
+
+The resolved tree uses main's adopted `8ba7f6c` Protocol bundle. Its manifest
+and all 69 SHA256-locked files match `origin/main` byte for byte. The legacy
+export byte guard passed in full unit discovery.
+
+The standalone closeout and its embedded finance-vector copy were regenerated
+from the passing `build/draw-order-round3/acceptance-first.json` under
+`CAPITAL-CLOSEOUT-REGEN-V1`. Its nine stages passed with 1,672 unit tests,
+22 storage checks, eight vendor tests, 113 Chromium tests and seven simulated
+journeys. A second local ladder recorded a T06 request timeout and a browser
+expectation timeout and was excluded from regeneration. The independent full
+unit rerun passed all 1,672 tests. A separate `npm run test:browser` rerun in
+an isolated loopback namespace passed all 113 Chromium tests on Python 3.12.15
+with the checked-in Playwright configuration. The 26 focused rehearsal tests
+also passed on Python 3.12.15. The separate `sim_journeys.py --check` rerun
+matched all seven journey pins, including T06. Vendor discovery passed eight
+tests. Python compilation, JavaScript syntax and `docs_surface.py --check`
+passed. The regenerated closeout matches the passing evidence and its embedded
+copy. Two local Python 3.12 package builds matched byte for byte and passed all
+11 smoke checks.
 ## Repayment and recovery merge verification (2026-11-24 KST)
 
 The pending merge of `2dd92f3` and `aeca0ad` runs T03-sim–T06-sim and
@@ -9652,6 +11103,38 @@ Local evidence and logs are under `build/finance-property-fuzz-merge-round2/`.
 The packaged simulation SHA256 is
 `f686212a36563b9f4a43d736c3084076e150d1f3ca86a1ad0037d3d5e1d57d92`.
 
+## Residual obligation review page — supervised merge with 449e73b (2026-11-28 KST)
+
+The merge combines the reviewed renderer and handbook coverage from
+`2019032` with main `449e73b`, including the bounded facts collector and
+verifier, cross-cut evidence check, UC3 replay, finance properties, slice
+registry and journey, and both decision notes. The vendor tree and its
+69 SHA256 locks at `8ba7f6c` match both parents. The legacy export and
+golden files match incoming main. The historical root decision file has
+SHA256 `d307ba913bbd1328619fbc23066fbc4e30e5ce2bc393d1a32f0a2d1e91f4983f`.
+
+Acceptance runs use isolated loopback. The local Playwright launcher sends
+reports and results to `build/residual-review-merge-round-1/` to preserve
+the tracked report symlinks. The initial run passed eight stages and 112
+Chromium tests. A roughly 50-second gap between actions in the underwriting
+test trace used up that test's timeout. The same test passed in isolation
+in 4.7 seconds with the existing assertions and time limit. The failed run
+and trace are retained in the local evidence directory.
+
+| Local verification | Result |
+| --- | --- |
+| `python3 scripts/acceptance.py` on retry | All nine stages passed. Full unit discovery passed 1,696 tests. The pinned vendor stage passed eight, storage conformance passed 19, Chromium passed 113, and all seven journeys passed. The local claim stage recorded 283 passes and two documented divergences. The evidence records `SIMULATED` and `funds_executed: false`. |
+| Residual report and renderer discovery, handbook and docs tests | 40 residual tests and 31 handbook and docs tests passed. A local Chromium smoke opened a simulated CLOSED case and displayed the original journal reference from a native disclosure. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Both passed. |
+| `python3 scripts/docs_surface.py --check` | Passed for 38 routes, 277 artifacts, and nine acceptance stages. |
+| `python3 scripts/closeout_digest.py --check`, `--check-evidence` against the retry, and `python3 scripts/finance_vectors.py --check` | Passed. The 8,097-byte closeout matches the copy in the 106,682-byte finance pack. |
+
+Both vectors were regenerated from the successful retry under
+`CAPITAL-CLOSEOUT-REGEN-V1`. The closeout changes incoming main's unit
+counts and packaged simulation SHA256 to
+`c39cb27e36a67d370ccfd3edc786c4f294ab5a88d6d136dd03c28b1d8636984c`.
+The eight finance candidates and the seven groups outside the embedded
+closeout match incoming main.
 ## Offline settlement-delay funding gaps
 
 `scripts/funding_gap.py` audited the pinned workspace bytes and reproduced the canonical reports on repeated runs. The day-60 arena obligation was 10,115 KRW, comprising 10,000 KRW outstanding principal and 115 KRW whole contractual interest. Hall's prospective allocation from 1,164,000,000 KRW of undistributed cash was 1,140,000,000 KRW to the organizer and 24,000,000 KRW to the platform. The report labeled the allocation `SHADOW_NOT_APPLIED` and used only the scheduled organizer releases as daily inflows.
@@ -9758,6 +11241,32 @@ saved with the logs and both original symlinks were restored.
 The packaged simulation SHA256 is
 `f2d0c882898b4b66a7dd35f6c4fbe0787e6e4b2fbb6f326e154cb7797d3f3b9c`.
 
+## Draw order rehearsal — pending merge verification (2026-12-03)
+
+The pending merge combines reviewed draw-order head `3aea617` with `9b8ae2c`.
+It includes the offline rehearsal, the portfolio cashflow desk and the producer
+value isolation checks. The finance vector generator embedded the closeout
+produced from the passing combined-tree run. The candidate inventory and the
+other seven finance groups match both parents.
+
+| Local verification | Result |
+| --- | --- |
+| `python3 scripts/acceptance.py` in a loopback-only namespace | All nine stages passed before and after regeneration. Both runs recorded 1,742 unit tests, 22 storage checks, eight pinned vendor tests, 123 Chromium tests and seven matching simulated journeys. Both evidence files record `SIMULATED` and `funds_executed: false`. |
+| Rehearsal and vector-focused unit tests | All 26 rehearsal cases and 116 post-regeneration closeout and finance vector cases passed. |
+| Closeout `--check` and `--check-evidence`, finance and pack vector checks, and `docs_surface.py --check` | Passed. The 8,097-byte closeout matches its copy in the 106,682-byte finance pack. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Passed. |
+| Vendor SHA256 and parent byte checks | The active `8ba7f6c` manifest, all 69 references and the legacy export match both parents byte for byte. The historical five-file `7481b0e` manifest verifies at `687c2d9`. |
+
+The first ladder run recorded a Chromium timeout in the slice-registry observer
+fixture setup during high host load. The case passed by itself with the same
+configuration, then passed in the clean full run. The failed evidence and trace
+are retained separately in `build/draw-order-conflict-fix-round2/`. The clean
+`acceptance-retry.json` supplied the regenerated digest, and `--check-evidence`
+confirmed that `acceptance-confirm.json` reproduces it byte for byte. Both runs
+recorded 283 passing upstream claim checks and two documented divergences. The
+optional read-model comparison was skipped without an external Protocol checkout.
+The packaged simulation SHA256 is
+`df9ef47b62eb2bfa77b4515bb3fac127a35fec9b66522313ca8aa14d8fa7c724`.
 ## Repayment and recovery journeys merge verification (2026-11-29 KST)
 
 The pending merge combines `d2158a2` with incoming main `9b8ae2c`. The
@@ -9802,6 +11311,153 @@ from the final evidence reproduced both staged files byte for byte. The
 `SIMULATED` evidence is in
 `build/repayment-recovery-round2-verify.9DMOtc/acceptance.json`.
 
+## Residual obligation review page — conflict fix round 1 (2026-12-03 KST)
+
+The pending merge combines renderer branch `6f8bb72` with main `9cb7d13`.
+The offline renderer, residual report, and journal evidence tests are retained
+alongside main's observation adapter, producer isolation, SQLite cross-check,
+portfolio cashflow desk, and N3/N4 servicing journeys. The generated conflicts
+were resolved by deriving a fresh closeout from the combined acceptance run
+and embedding it in the finance pack. The other seven finance groups and all
+eight candidate entries match both parents.
+
+The first worktree run hit a loopback timeout in the load harness and a
+Chromium fixture startup timeout. A separate full unit retry hit a facts
+collector response timeout. The Chromium and facts collector cases passed
+focused reruns with the existing assertions. Both passing ladder runs used a
+byte-verified copy of 688 tracked paths, isolated loopback, and memory-backed
+scratch space outside the checkout. Tools were Python 3.13.5, Node v24.22.1,
+npm 11.21.1, and Playwright 1.58.2 with Chromium 145.0.7632.6.
+
+| Local verification | Result |
+| --- | --- |
+| Acceptance ladder | All nine stages passed before and after regeneration. Full unit discovery passed 1,778 tests, storage conformance passed 19, the pinned vendor suite passed eight, and all 123 Chromium tests passed. Package smoke passed 11 checks, the seeded demo passed, and all nine simulated journeys matched. |
+| Local claim checks | 283 passes and two documented divergences across 285 evaluated checks. The optional external read-model check reported `SKIPPED`. |
+| Residual report and renderer | All 40 tests passed. An offline Chromium smoke followed a CLOSED case's evidence link and displayed the original journal reference. |
+| Documentation, syntax, and vectors | The docs surface, Python compilation, JavaScript syntax, closeout, finance, pack, facts and UC3 vector checks passed. All 149 focused closeout, finance and documentation tests passed after regeneration. |
+| Protected files | The active `8ba7f6c` manifest and all 69 vendor files match both parents. The five historical `7481b0e` locks verify against the pre-repin tree. The legacy export matches both parents, and the root decision file matches its recorded SHA256. |
+
+Both passing runs reproduce the closeout byte for byte, and the finance pack
+embeds that same digest. Local logs and acceptance evidence are under
+`build/residual-review-conflict-fix-1/`.
+The package SHA256 is
+`11e76de203d07e02711ccd0cb9db19d6e9a8c39086d7385af14f29e9e322caeb`.
+Evidence is labeled `SIMULATED` and records `funds_executed: false`.
+Local logs are under `build/residual-review-conflict-fix-1/`.
+## overlay-outcome-metrics
+
+`GET /api/metrics` exposes 78 process-local cells under
+`counters.overlay_commands`. Scripted loopback requests compare the full
+matrix after every attempt. They cover clock and write-off dispatch, repayment,
+recovery, slice registration and opening, and external facts. The tests also
+check HTTP status-class totals, the five JSONL keys, and metric label privacy.
+When an external fact occupies a generated terms entry ID, slice registration
+and clock advancement each return JSON `409 IDEMPOTENCY_CONFLICT` and increment
+one `CONFLICT` cell. The workspace and overlay entries stay identical.
+
+A principal repayment adds one journal entry and one derived F04 receipt
+with a single overlay success. Repeating it leaves workspace bytes,
+fingerprints, F04 and overlay state digests, and manifest content digest
+identical. Reopening the workspace resets all 78 cells. Retrying the stored
+command in that instance increments only `REPLAY`. The file-workspace test
+injects permission failures into atomic replacement and temporary-file cleanup.
+The endpoint returns `503 WORKSPACE_WRITE_FAILED`. For principal repayments the
+journal and derived receipt roll back, and the persisted workspace and in-memory
+overlay entries stay identical. The failed save increments
+`PERSISTENCE_FAILURE` and the next degraded-workspace attempt increments
+`REFUSAL`. These checks use `SIMULATED` fixtures.
+
+| Local command | Result |
+| --- | --- |
+| `python3 scripts/finance_vectors.py --write` before full discovery | Exit 0. Refreshed the facade contract group. |
+| `python3 -m unittest discover -s tests -p 'test_observability.py' -v` | 23 passed in 10.607 s on the final focused run. |
+| `python3 -m unittest discover -s tests -p 'test_facade_contract.py' -v` | 7 passed in 0.715 s. |
+| `python3 -m unittest tests.test_provider_capture_recon -v` | 41 passed in 2.382 s. |
+| `python3 -m unittest discover -s tests -v` | 1,773 passed in 500.707 s. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Both exited 0. |
+| `npm run test:browser` | 123 passed in 3.7 min. |
+| `python3 scripts/build_release.py --out build/overlay-metrics-release-a`, repeated with `build/overlay-metrics-release-b`, then `cmp` and `python3 scripts/smoke_release.py build/overlay-metrics-release-a/capital-*.pyz` | The builds were byte-identical. All 11 smoke checks passed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0. Covered 38 routes, 277 artifacts, and nine stages. |
+| `python3 scripts/acceptance.py --evidence build/overlay-metrics-first.json` | All nine stages passed. The evidence records `ok: true`, `SIMULATED`, and `funds_executed: false`. |
+| `python3 scripts/closeout_digest.py --write --evidence build/overlay-metrics-first.json` then `python3 scripts/finance_vectors.py --write` | Both exited 0. The finance pack changed only in `facade_read_model` and `closeout_digest`. |
+| `python3 scripts/acceptance.py --evidence build/overlay-metrics-final.json` | All nine stages passed again, including 1,773 unit tests, 19 storage checks, 8 vendor tests, 123 Chromium tests, 11 package smoke checks, the seeded demo, and 9 simulated journeys. |
+| `python3 scripts/closeout_digest.py --check-evidence --evidence build/overlay-metrics-final.json` | The final evidence reproduced the 8,097-byte closeout digest. |
+| `python3 scripts/closeout_digest.py --check`, `python3 scripts/finance_vectors.py --check`, and `python3 scripts/docs_surface.py --check` | All exited 0. The closeout matches its embedded copy, and the 106,732-byte finance pack reproduced. |
+
+The branch fast-forwarded five commits to `origin/main` at `9cb7d13`.
+All 69 current vendor locks verified, and the five historical `7481b0e`
+locks verified in the pre-repin Git tree. The vendor directory and legacy
+export match `origin/main` byte for byte.
+
+Browser and acceptance commands use isolated loopback networking because
+another local service owns port 8765. The offline npm cache lacked a
+Playwright tarball, so the browser ran with the locally installed Playwright
+1.58.2 and cached Chromium. The package SHA256 is
+`b2919955b3949b128f170e444f14c782146a3a34ada03f6a7d8638b97c05c534`.
+
+The acceptance claim stage records 283 passes and two documented
+divergences. The optional external read-model citation check reported
+`SKIPPED`. The private namespace had zero listening TCP sockets after
+verification. Logs are in `build/overlay-metrics-logs/`.
+
+### Fix round 1
+
+The two loopback regressions reproduced against `a6bb109` and passed after
+the fixes. The pending merge incorporates `origin/main` at `031c5e8`.
+The finance vector incorporates the merged facade contract.
+
+Two Chromium tests timed out on the first acceptance run. Both passed on
+two focused reruns with the original timeouts. The full repeat passed all
+nine stages in an isolated loopback namespace, including 1,804 unit tests,
+19 storage checks, eight pinned vendor tests, 123 Chromium tests, 11 package
+smoke checks and nine simulated journeys. The `SIMULATED` evidence is in
+`build/overlay-metrics-fix1/acceptance-retry.json`. The closeout digest matches
+that evidence and its embedded copy in the finance vector.
+
+### Fix round 2
+
+The service requires the interest posting kind when reconstructing a clock
+receipt from the clock's interest ID prefix. The `SIMULATED` loopback regression
+reproduced a dropped response before the fix with the external fact recorded
+on either side of the tick. It now checks that the first tick increments only
+`NEW_SUCCESS`, the identical retry increments only `REPLAY`, and receipt
+lookup returns the same interest postings. The saved workspace compares equal
+before and after the retry.
+
+The pending merge incorporates `origin/main` at `8432a90`. The local acceptance
+run passed eight stages, including 1,809 unit tests, 19 storage checks, eight
+pinned F04 tests, 11 packaged smoke checks, and nine simulated journeys. Its
+Chromium stage reached the 600-second limit. The unanchored recovery case
+passed on a focused rerun, and the standalone `npm run test:browser` passed
+all 150 cases in 5.9 minutes with the existing test settings. Both runs used
+an isolated loopback namespace. Python compilation, JavaScript syntax, and
+`python3 scripts/docs_surface.py --check` passed. Two package builds matched
+byte for byte. The evidence and browser logs are under
+`build/overlay-metrics-fix2/`.
+
+### Fix round 3
+
+`CapitalService._overlay_operation_receipt` now also requires `KIND_TERMS`
+when reconstructing `terms_bound_by_this_command` from `<operation_id>:terms`,
+leaving the byte-guarded `capital/overlay.py` unchanged. The `SIMULATED`
+loopback regression (`test_clock_receipts_ignore_external_facts_with_terms_id`)
+reproduced `terms_bound_by_this_command: true` on replay before the fix and now
+verifies both orderings (external fact `<later-tick-id>:terms` recorded before
+and after the later tick): initial `NEW_SUCCESS`, identical `REPLAY`, and
+`GET /api/overlay?operation_id=<later-tick-id>` all keep
+`terms_bound_by_this_command: false`, external fact lookup and initial binding
+tick replay/lookup remain intact, and the saved workspace stays identical.
+
+Local `SIMULATED` verification passed: `python3 -m unittest discover -s tests -v`
+(1,810 passed), `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v`
+(8 passed), `python3 -m compileall -q capital`, `node --check capital/static/app.js`,
+`python3 scripts/docs_surface.py --check` (38 routes, 277 artifacts, 9 stages),
+`python3 scripts/closeout_digest.py --check`, `python3 scripts/finance_vectors.py --check`,
+and `npm run test:browser` inside an isolated loopback network namespace (150
+Chromium tests passed in 5.6 min because host port 8765 was occupied by an
+unrelated local service).
+
 ## Workspace boundary isolation (2026-12-04 KST)
 
 The builder fast-forwarded from `449e73b` to `origin/main` at `9cb7d13`.
@@ -9835,3 +11491,82 @@ The worktree used cached Playwright 1.58.2 and Chromium revision 1208.
 Unit discovery and Chromium reported zero skipped tests. The unit suite
 exercised the expected citation skip responses for commands run without a
 Protocol checkout. Verification logs are under `build/workspace-boundary-isolation/`.
+
+## Recovery order rehearsal (2026-12-05 KST)
+
+The pinned reversal fixture starts with 150,000 KRW of observed eligible cash.
+Recorded recovery accounts for 30,000 KRW and the active holder protects
+20,000 KRW. Both orders recover 100,000 KRW in total. The first advance
+recovers 80,000 KRW and the second recovers 20,000 KRW. Taking A-first minus
+B-first gives +60,000 KRW for A, −60,000 KRW for B, and zero total difference.
+The exhaustion fixture starts with 80,000 KRW available after the same
+deductions, including 20,000 KRW retained by a resolved holder. In A-first,
+B records `SOURCE_EXHAUSTED` on S and `BENEFICIARY_MISMATCH` on T. T retains
+40,000 KRW and B retains its 80,000 KRW claim.
+
+The focused tests reconcile active and resolved holder service, outside
+recovery and slice recourse, both journals and recorded receipt hashes.
+They cover unlisted, capped and refused primary sources, the 40M + 20M KRW
+approval example, threshold equality, earlier successes in the same bucket,
+missing anchored history, interest-first allocation and tick-attached
+writeoff. They also compare repeated CLI stdout under a held lock and
+check that workspace, context, order and lock bytes stay identical.
+
+The current workspace schema gives standalone slice commands a slice
+bucket. Waiver and advance-linked slice history are `NOT_BOUND` for this
+schema. Unknown records fail closed at audit. All measured amounts and
+approval labels come from SIMULATED fixtures.
+
+| Command | Local result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_recovery_compare.py -v` | 12 passed |
+| `python3 -m unittest discover -s tests -p test_workspace_audit.py -v` | 17 passed |
+| `python3 -m unittest discover -s tests -p test_coverage.py -v` | 7 passed after moving the requirements section below the guarded header |
+| `python3 -m unittest discover -s tests -p test_seams.py -v` | 6 passed after documenting the new service parameters |
+| `python3 scripts/docs_surface.py --check` | 38 routes, 285 artifacts, 9 stages |
+| `python3 scripts/decision_bindings.py --check` | Passed |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Passed |
+| `npm ci` | Installed the locked browser runner |
+| `PLAYWRIGHT_BROWSERS_PATH=/home/box/.cache/ms-playwright unshare --user --map-root-user --net sh -c 'ip link set lo up && npm run test:browser'` | 150 Chromium tests passed. The initial host run hit an occupied port 8765 |
+| `python3 scripts/build_release.py --out /tmp/capital-recovery-compare-dist`, repeated for `/tmp/capital-recovery-compare-dist2` | Archive bytes matched with `cmp` |
+| `python3 scripts/smoke_release.py /tmp/capital-recovery-compare-dist/capital-*.pyz` | 11 smoke checks passed |
+| `git diff --exit-code origin/main -- capital/vendor capital/export.py .aiops DECISION_REQUIRED.md` | Protected paths matched the baseline |
+| `python3 scripts/finance_properties.py --seeds 200 --check` | 6 properties, 200 cases each, 0 violations |
+| `python3 scripts/acceptance.py` in the isolated loopback namespace | The unit stage reached the runner's 900-second timeout. All eight other stages passed, including 150 Chromium tests and nine simulated journeys |
+| `python3 -m unittest discover -s tests -p test_workspace_vectors.py -v` | 9 passed after the workspace-vector subprocess timed out during a Python 3.13 full run |
+| `python3.12 -m unittest discover -s tests -v` | 1,810 passed with Python 3.12.15, the CI interpreter series |
+## interest-trace-desk (2026-12-08 KST)
+
+Fast-forwarded `agent/capital-interest-trace-desk` from `402e747` to
+`origin/main` at `aada2b9` to resolve `V1Unchanged` baseline drift and integrate
+`recovery-posting-desk`. Added the read-only, `SIMULATED` `#desk-interest-trace`
+panel to `capital/static/index.html`, `capital/static/app.js`, and
+`capital/static/style.css` consuming
+`GET /api/cases/{advance_id}/interest-trace?instance_id=`, with zero client-side
+financial arithmetic, zero command POSTs, `UNVERIFIED_ASSERTED` payment labels,
+evidence drill-down to `#desk-audit-chain` / `#desk-timeline-rows` / in-panel
+verbatim inspector, distinct accessible states (`idle`, `loading`, `ready`,
+`empty`, `unavailable`, `error`, `forbidden`), and race-free invalidation across
+case switches, refresh, and role changes. All data is local `SIMULATED` /
+`READ_ONLY_FIXTURE`; `funds_executed: false`; unbound terms (`NOT_BOUND`),
+external settlement, and production authentication remain `NOT_BOUND`.
+
+| Command | Result |
+| --- | --- |
+| `git merge --ff-only origin/main` | Fast-forwarded 5 commits from `402e747` to `aada2b9`. |
+| `PYTHONPATH=tests python3 -m unittest tests.test_interest_trace_desk tests.test_operator_desk tests.test_portfolio_cashflow_desk tests.test_risk_scenario_desk tests.test_handbook tests.test_docs_surface tests.test_coverage tests.test_closeout_digest tests.test_finance_vectors -v` | Exit 0; 179 tests passed. |
+| `python3 scripts/docs_surface.py --check` | Exit 0; 38 routes, 289 artifacts, 9 stages. |
+| `python3 scripts/auth_matrix.py --check` and `python3 scripts/decision_bindings.py --check` | Exit 0 each. |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Exit 0 each. |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | Exit 0; 8 pinned mock tests passed. |
+| `npm ci --ignore-scripts --no-audit --no-fund` | Exit 0; restored gitignored `node_modules/` (`@playwright/test@1.58.2`); `package.json` and `package-lock.json` unchanged. |
+| `unshare --user --map-root-user --net sh -c 'ip link set lo up && npx playwright test tests/browser/interest-trace-desk.spec.cjs'` | Exit 0; 9 Chromium tests passed in 18.3s. |
+| `unshare --user --map-root-user --net sh -c 'ip link set lo up && npm run test:browser'` | Exit 0; all 159 Chromium tests passed in 4.5m. |
+| `python3 -m unittest discover -s tests -v` | Exit 0; all 1,833 unit tests passed in 527.639s. |
+
+Browser tests ran in an isolated loopback network namespace
+(`unshare --user --map-root-user --net`) with unmodified `playwright.config.cjs`
+and cached Chromium 1208 because an unrelated host listener occupied port 8765.
+No server routes, contracts, exports, vendor files, `.aiops/`, `docs/decisions/`,
+or historical root `DECISION_REQUIRED.md` were modified.

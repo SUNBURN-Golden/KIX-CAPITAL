@@ -6,7 +6,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from capital import audit, store
 from capital.server import make_server
 from capital.service import ApiError, CapitalService
 from capital.store import (
@@ -40,13 +42,20 @@ class MemoryPortTests(unittest.TestCase):
             ('receipt', 'outcome', []), ('receipt', 'funds_executed', True),
             ('receipt', 'provenance', 'OTHER'), ('result', 'economic_finality_claimed', 1),
             ('credit', 'bank_debit_observed', True),
+            ('credit', 'ownership_mutated', True), ('credit', 'ticket_ownership_authoritative', True),
+            ('credit', 'ownership_mutated', 0), ('credit', 'ticket_ownership_authoritative', None),
+            ('credit', 'ownership_mutated', ...), ('credit', 'ticket_ownership_authoritative', ...),
+            ('credit', 'durable', True), ('result', 'interest_defined', True),
         ):
-            with self.subTest(field=field):
+            with self.subTest(where=where, field=field, value=value):
                 payload = storage.load()['payload']
                 receipt = payload['receipts']['offer-a']['receipt']
                 rows = {'journal': payload['journal'][0], 'receipt': receipt,
                         'result': receipt['result'], 'credit': receipt['result']['credit']}
-                rows[where][field] = value
+                if value is ...:
+                    del rows[where][field]
+                else:
+                    rows[where][field] = value
                 changed = InMemoryStorage()
                 changed.writer_instance = 'simulation'
                 changed.save(payload)
@@ -111,6 +120,72 @@ class FileWorkspaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ApiError, 'WORKSPACE_WRITE_FAILED'):
             command(first, 'offer', 'sim-a', 'first', fixture_id='sim-committed', amount=1)
         self.assertEqual(second.storage.path.read_bytes(), before)
+
+    def test_close_keeps_writer_lock_until_in_flight_save_finishes(self):
+        port = self.service().storage
+        serializing, resume = threading.Event(), threading.Event()
+        closing, closed = threading.Event(), threading.Event()
+        envelope = store.envelope
+
+        def pause(*args):
+            serializing.set()
+            if not resume.wait(5):
+                raise TimeoutError('serialization was never released')
+            return envelope(*args)
+
+        def shutdown():
+            closing.set()
+            port.close()
+            closed.set()
+
+        # Pause after the initial open check but before the file is replaced.
+        writer = threading.Thread(target=port.save, args=({'version': 1},))
+        closer = threading.Thread(target=shutdown)
+        with patch.object(store, 'envelope', side_effect=pause):
+            writer.start()
+            try:
+                self.assertTrue(serializing.wait(5))
+                closer.start()
+                self.assertTrue(closing.wait(5))
+                self.assertFalse(closed.wait(0.1))
+                with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_LOCKED'):
+                    self.occupy(FileWorkspace.open(self.dir))
+            finally:
+                resume.set()
+                writer.join(5)
+                if closer.ident is not None:
+                    closer.join(5)
+        self.assertTrue(closed.is_set())
+        self.assertFalse(writer.is_alive())
+        with FileWorkspace.open(self.dir) as successor:
+            self.assertEqual(successor.load()['payload'], {'version': 1})
+            successor.writer_instance = 'next'
+            successor.save({'version': 2})
+            with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_WRITE_FAILED'):
+                port.save({'version': 3})
+            self.assertEqual(successor.load()['payload'], {'version': 2})
+
+    def test_linked_lock_and_nonregular_or_linked_workspace_are_unreadable(self):
+        target = self.dir / 'target'
+        target.write_bytes(b'untouched')
+        lock = self.dir / store.LOCK_NAME
+        lock.symlink_to(target)
+        with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_UNREADABLE'):
+            self.occupy(FileWorkspace.open(self.dir))
+        lock.unlink()
+        with FileWorkspace.open(self.dir) as port:
+            port.writer_instance = 'first'
+            port.save({'value': 1})
+            port.path.replace(target)
+            port.path.symlink_to(target)
+            with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_UNREADABLE'):
+                port.load()
+            self.assertEqual(audit.audit_workspace(self.dir)['failed_check'], 'workspace_file')
+            port.path.unlink()
+            os.mkfifo(port.path)
+            with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_UNREADABLE'):
+                port.load()
+            self.assertIsNone(audit.capture_workspace(self.dir))
 
     def test_dangling_workspace_link_is_unreadable_and_never_replaced(self):
         path = self.dir / 'workspace.json'
@@ -232,6 +307,9 @@ class FileWorkspaceTests(unittest.TestCase):
             self.assertEqual(service.snapshot()['workspace']['kind'], 'LOCAL_FILE_WORKSPACE')
             with self.assertRaises(ApiError) as caught:
                 command(service, 'offer', 'sim-b', 'offer-b', fixture_id='sim-committed', amount=100)
+            self.assertEqual((caught.exception.code, caught.exception.status), ('WORKSPACE_UNREADABLE', 503))
+            with self.assertRaises(ApiError) as caught:
+                service.risk_refund_frontier(service.instance_id)
             self.assertEqual((caught.exception.code, caught.exception.status), ('WORKSPACE_UNREADABLE', 503))
             self.assertEqual(path.read_bytes(), before)
             self.assertNotIn('.tmp', ''.join(names(self.dir)))
@@ -374,6 +452,14 @@ class HttpWorkspaceTests(unittest.TestCase):
                                           'advance_id': 'sim-new', 'args': {'fixture_id': 'sim-committed', 'amount': 50}})
         self.assertEqual(status, 503)
         self.assertEqual(json.loads(raw)['error'], 'WORKSPACE_UNREADABLE')
+        headers = {'X-Capital-Token': state['local_token']}
+        status, raw = self.request(server, 'GET',
+                                   f"/api/risk?refund_frontier=1&instance_id={state['instance_id']}",
+                                   headers=headers)
+        self.assertEqual((status, json.loads(raw)), (503, {'error': 'WORKSPACE_UNREADABLE'}))
+        status, raw = self.request(server, 'GET', '/api/risk', headers=headers)
+        self.assertEqual(status, 200)
+        self.assertNotIn('refund_frontier', json.loads(raw))
         self.assertEqual(path.read_bytes(), damaged)
         self.assertEqual(self.request(server, 'GET', '/api/evidence')[0], 200)
 

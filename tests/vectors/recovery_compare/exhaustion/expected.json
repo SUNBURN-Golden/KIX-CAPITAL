@@ -1,0 +1,27 @@
+{
+  "source_s_opening": {"O": 130000, "C": 30000, "H": 20000, "available_krw": 80000},
+  "a-first": [
+    ["sim-a", "S", "SIMULATED", null, 80000, 0, 0],
+    ["sim-b", "S", "NO_EFFECT", "SOURCE_EXHAUSTED", 0, 0, 80000],
+    ["sim-b", "T", "REFUSED", "BENEFICIARY_MISMATCH", 0, 40000, 80000]
+  ],
+  "b-first": [
+    ["sim-b", "S", "SIMULATED", null, 80000, 0, 0],
+    ["sim-b", "T", "REFUSED", "BENEFICIARY_MISMATCH", 0, 40000, 0],
+    ["sim-a", "S", "NO_EFFECT", "SOURCE_EXHAUSTED", 0, 0, 80000]
+  ],
+  "totals": {"a-first": 80000, "b-first": 80000},
+  "delta": {
+    "earlier": "a-first",
+    "later": "b-first",
+    "advances": {
+      "sim-a": {"recovery_krw": 80000, "residual_claim_krw": -80000},
+      "sim-b": {"recovery_krw": -80000, "residual_claim_krw": 80000}
+    },
+    "sources": {
+      "S": {"consumption_krw": 0, "remainder_krw": 0},
+      "T": {"consumption_krw": 0, "remainder_krw": 0}
+    },
+    "total_recovery_krw": 0
+  }
+}

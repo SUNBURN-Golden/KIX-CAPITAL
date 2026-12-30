@@ -10,6 +10,7 @@ not be its own oracle.
 """
 import base64
 import contextlib
+from email.message import Message
 import importlib.util
 import io
 import json
@@ -225,6 +226,31 @@ class ShapeTests(unittest.TestCase):
                 self.assertEqual((expect['status'], expect['code']), (status, code))
 
 
+class FakeHandlerTests(unittest.TestCase):
+    def test_both_local_fakes_reject_ambiguous_or_unbounded_requests(self):
+        from capital.gate_producer import load_fake_gate
+        from capital.observation_http import load_fake_observation
+
+        for handler in (load_fake_gate().Handler, load_fake_observation().Handler):
+            for length, extra, body, expected in (
+                ('9' * 5000, {}, b'{}', 'BODY_TOO_LARGE'),
+                ('2', {'Transfer-Encoding': ''}, b'{}', 'INVALID_LENGTH'),
+                ('2', {'Content-Type': 'application/json'}, b'{}', 'JSON_REQUIRED'),
+                ('3', {}, b'{}', 'INVALID_LENGTH'),
+                ('5', {}, b'1e999', 'INVALID_JSON'),
+            ):
+                with self.subTest(handler=handler, expected=expected):
+                    request = handler.__new__(handler)
+                    request.headers = Message()
+                    request.headers['Content-Type'] = 'application/json'
+                    request.headers['Content-Length'] = length
+                    for name, value in extra.items():
+                        request.headers[name] = value
+                    request.connection = mock.Mock()
+                    request.rfile = io.BytesIO(body)
+                    self.assertEqual(request._read_json(), (None, expected))
+
+
 class ReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -264,6 +290,47 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(after['operation_count'], self.baseline['operation_count'])
         self._probe_health()
 
+    def _post_raw(self, path, token, body, length):
+        headers = conformance._post_headers(conformance._host(self.port), token, length)
+        raw = conformance._exchange(self.port, conformance._join_request('POST', path, headers, body))
+        self._assert_clean(raw)
+        status, payload = conformance._split_response(raw)
+        self._assert_post_state()
+        return status, json.loads(payload)
+
+    def test_complete_json_before_declared_end_never_executes(self):
+        service = self.server.service
+        before = service.overlay_state()
+        commands = [
+            ('/api/commands', 'execute', dict(op='offer', advance_id='sim-short',
+                                               args=dict(fixture_id='sim-committed', amount=90000))),
+            ('/api/overlay/commands', 'overlay_command',
+             dict(op='advance_day', from_sim_day=0, to_sim_day=1, reason='short')),
+        ]
+        for path, method, command in commands:
+            with self.subTest(path=path), mock.patch.object(service, method) as execute:
+                body = json.dumps(dict(command, instance_id=service.instance_id, operation_id='short')).encode()
+                status, payload = self._post_raw(path, self.token, body, len(body) + 1)
+                self.assertEqual((status, payload['error']), (400, 'INVALID_JSON'))
+                execute.assert_not_called()
+                self.assertEqual(service.overlay_state(), before)
+                self.assertEqual(service.overlay_state('short')['operation']['outcome'], 'UNKNOWN')
+
+    def test_denial_precedes_framing_and_json_errors(self):
+        for path, permission in (('/api/commands', 'command:submit'), ('/api/overlay/commands', 'overlay:command')):
+            for body, length, error in ((b'{', 1, 'INVALID_JSON'), (b'{}', 'bad', 'INVALID_LENGTH'),
+                                        (b'{"op":"default"}', 17, 'INVALID_JSON')):
+                with self.subTest(path=path, length=length):
+                    status, payload = self._post_raw(path, self.token, body, length)
+                    self.assertEqual((status, payload['error']), (400, error))
+                for role in ('auditor', 'observer', 'agent'):
+                    with self.subTest(path=path, length=length, role=role):
+                        token = self.server.authorizer.bind_role(role)
+                        status, payload = self._post_raw(path, token, body, length)
+                        self.assertEqual((status, payload['error']), (403, 'ROLE_FORBIDDEN'))
+                        self.assertEqual((payload['role'], payload['permission']), (role, permission))
+                        self.assertIn(role, payload['reason'])
+
     def test_invalid_framing_or_json_never_executes_a_command(self):
         payload = json.dumps({
             'instance_id': self.baseline['instance_id'], 'operation_id': 'framing',
@@ -271,7 +338,6 @@ class ReplayTests(unittest.TestCase):
             'args': {'fixture_id': 'sim-committed', 'amount': 1},
         }).encode()
         for body, length, extra, status, code in (
-            (payload, len(payload) + 1, [], 400, 'INVALID_JSON'),
             (payload, '9' * 5000, [], 413, 'BODY_TOO_LARGE'),
             (payload, None, [('Content-Type', 'text/plain')], 415, 'JSON_REQUIRED'),
             (payload, None, [('Transfer-Encoding', '')], 400, 'INVALID_LENGTH'),

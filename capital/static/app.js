@@ -59,7 +59,22 @@ function recoveryFence(){
  $('recovery-copy').textContent=copy;
 }
 function fence(){const blocked=busy||!!pending||writesBlocked();document.querySelectorAll('#offer-form button,#offer-form input,#offer-form select,#actions button,#repay,#repay-amount,#unbound-draw').forEach(b=>b.disabled=blocked);document.querySelectorAll('#refresh,#cases button').forEach(b=>b.disabled=busy);if($('role'))$('role').setAttribute('aria-disabled',String(busy&&!refreshInFlight));document.querySelectorAll('[data-op]').forEach(el=>applyRoleGate(el,`command:${el.dataset.op}`,blocked));document.querySelectorAll('[data-permission]').forEach(el=>applyRoleGate(el,el.dataset.permission,busy));recoveryFence();renderRoleBar();deskFence();comparisonControls();}
-async function request(path, options={}) {const headers=new Headers(options.headers||{});if(sessionToken&&!headers.has('X-Capital-Token'))headers.set('X-Capital-Token',sessionToken);const response=await fetch(path,{...options,headers,signal:AbortSignal.timeout(7000),cache:'no-store'});const body=await response.json();if(!response.ok)throw Object.assign(Error(body.error||'HTTP_ERROR'),{knownRejection:response.status>=400&&response.status<500&&typeof body.error==='string',detail:body});return body;}
+async function request(path,{current=()=>true,...options}={}){
+ const generation=refreshGeneration,headers=new Headers(options.headers||{});
+ if(sessionToken&&!headers.has('X-Capital-Token'))headers.set('X-Capital-Token',sessionToken);
+ const response=await fetch(path,{...options,headers,signal:AbortSignal.timeout(7000),cache:'no-store'});
+ const body=await response.json();
+ if(response.ok)return body;
+ const knownRejection=response.status>=400&&response.status<500&&typeof body.error==='string';
+ const sessionError=knownRejection&&['LOCAL_TOKEN_REQUIRED','SESSION_REQUIRED','ROLE_MISMATCH','SESSION_CHANGED'].includes(body.error);
+ const error=Object.assign(Error(body.error||'HTTP_ERROR'),{knownRejection,sessionError,detail:body});
+ if(sessionError&&generation===refreshGeneration&&headers.get('X-Capital-Token')===sessionToken&&current(body.error)){
+  // Optional reads catch their own failures. A stale session invalidates the whole refresh.
+  if(refreshInFlight)refreshSessionError??=error;
+  invalidateDeskDiag('세션이 바뀌어 이전 진단 값을 지웠습니다. 페이지를 다시 열어 로컬 세션을 조회하세요.');
+ }
+ throw error;
+}
 function validateState(next){const ws=next.workspace;if(next.mode!=='LOCAL_SIMULATION'||next.provenance!=='MOCK_CREDIT_F04_ONLY'||next.funds_executed!==false||!Array.isArray(next.cases)||!next.auth||next.auth.identity!=='NOT_BOUND'||next.auth.authentication!=='NOT_BOUND'||!syntheticRoles.includes(next.auth.role)||typeof next.local_token!=='string'||!next.local_token||!next.auth.permissions)throw Error('INVALID_STATE');if(!ws||(ws.kind!=='MEMORY'&&ws.kind!=='LOCAL_FILE_WORKSPACE')||typeof ws.status!=='string'||!(ws.path===null||typeof ws.path==='string'))throw Error('INVALID_STATE');if(ws.kind==='MEMORY'&&(next.durable!==false||ws.path!==null||ws.status!=='ACTIVE'))throw Error('INVALID_STATE');if(ws.kind==='LOCAL_FILE_WORKSPACE'&&(next.durable!=='LOCAL_FILE_WORKSPACE'||typeof ws.path!=='string'||!ws.path))throw Error('INVALID_STATE');}
 async function bindSession(role,current=()=>true){const opened=await request('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});if(opened.role!==role||opened.identity!=='NOT_BOUND'||opened.authentication!=='NOT_BOUND'||opened.role_provenance!=='SYNTHETIC_LOCAL_ROLE'||typeof opened.local_token!=='string'||!opened.local_token)throw Error('INVALID_SESSION');if(!current())throw Error('OBSOLETE_REFRESH');sessionToken=opened.local_token;return opened;}
 function projectionValid(projection,next){
@@ -161,33 +176,42 @@ function renderStatement(result){
  $('statement-refund-total').textContent=`환불 액면 ${number(refund.refund_face)} · 미이행 ${number(refund.refund_outstanding)} · READ_ONLY_FIXTURE`;
  $('statement-sales').replaceChildren(...data.not_bound.map(row=>{const li=document.createElement('li');li.textContent=`${row.id} · ${row.status} · ${row.meaning||''}`;return li;}),textElement('li','최초 판매와 리셀은 합산하지 않습니다. actual_paid는 NOT_BOUND입니다.'));
 }
-async function loadDiagnostics(next){
+async function loadDiagnostics(next,current){
  const reconDecision=next.auth.permissions['reconciliation:read'];
  const statementDecision=next.auth.permissions['statement:read'];
  let recon,statement;
  if(!reconDecision?.allowed)recon={error:reconDecision?.reason||`${next.auth.role} 역할은 reconciliation:read 권한이 없습니다.`};
  else{try{const body=await request('/api/reconciliation');recon=reconValid(body,next)?{report:body}:{error:'대사 예외 응답이 현재 절단면 또는 NOT_BOUND 표기와 맞지 않습니다. 숫자를 은행 대사로 표시하지 않습니다.'};}catch{recon={error:'대사 예외를 확인하지 못했습니다. 제안 상태는 유지하며 검사 결과를 표시하지 않습니다.'};}}
+ if(!current())return null;
  if(!statementDecision?.allowed)statement={error:statementDecision?.reason||`${next.auth.role} 역할은 statement:read 권한이 없습니다.`};
  else{try{const body=await request('/api/statement');statement=statementValid(body,next)?{statement:body}:{error:'명세서 응답이 현재 절단면 또는 NOT_BOUND 표기와 맞지 않습니다. 최초 판매와 리셀을 합산하지 않습니다.'};}catch{statement={error:'명세서를 확인하지 못했습니다. 제안 상태는 유지하며 금액을 표시하지 않습니다.'};}}
  return {recon,statement};
 }
 let refreshInFlight=false,refreshDone=Promise.resolve(),refreshGeneration=0,sessionGeneration=0;
+let refreshSessionError=null;
 function invalidateRefresh(){refreshGeneration++;deskEpoch++;}
 function refresh(){
  invalidatePaymentPreview();
  paymentNeedsRefresh=true;
  invalidateSlices('STALE_REFRESH · 상태 재조회 중; 이전 견적 없음');
+ typeof invalidateInterestTrace==='function'&&invalidateInterestTrace('refresh');
  invalidateComparison();
  deskEpoch++;
  const generation=++refreshGeneration,session=sessionGeneration,role=currentRole(),open=deskOpen();
  const current=()=>generation===refreshGeneration&&session===sessionGeneration&&role===currentRole()&&open===deskOpen();
+ refreshSessionError=null;
  refreshInFlight=true;
  fence();
  const task=(async()=>{
-  try{await refreshCore(current);return current();}
+  try{
+   await refreshCore(()=>current()&&!refreshSessionError);
+   if(current()&&refreshSessionError)throw refreshSessionError;
+   return current();
+  }
   catch(error){
    if(!current())return false;
    paymentNeedsRefresh=true;
+   invalidateDeskDiag('새로고침에 실패해 이전 진단 값을 지웠습니다. 진단 새로고침으로 다시 조회하세요.');
    invalidateSlices(sliceReadError(error));
    if(open&&!deskData)$('desk-error').textContent='운영 데스크를 조회하지 못했습니다.';
    throw error;
@@ -197,16 +221,22 @@ function refresh(){
  return task;
 }
 async function refreshCore(current){
+ const clearIfRestarted=next=>{
+  if(state&&next.instance_id!==state.instance_id)invalidateDeskDiag('세션이 바뀌어 이전 진단 값을 지웠습니다. 진단 새로고침으로 다시 조회하세요.');
+ };
  let next=await request('/api/state');
  if(!current())return;
  validateState(next);
+ clearIfRestarted(next);
  if(!sessionToken)sessionToken=next.local_token;
  if(next.auth.role!==currentRole()){
   await bindSession(currentRole(),current);
   if(!current())return;
   next=await request('/api/state');
   if(!current())return;
-  validateState(next);if(next.auth.role!==currentRole())throw Error('INVALID_STATE');
+  validateState(next);
+  clearIfRestarted(next);
+  if(next.auth.role!==currentRole())throw Error('INVALID_STATE');
  }
  sessionToken=next.local_token;
  const projectionDecision=next.auth.permissions['projection:read'];
@@ -220,15 +250,15 @@ async function refreshCore(current){
   projection=await loadProjection(next);
   if(!current())return;
  }
- const diagnostics=await loadDiagnostics(next);if(!current())return;
+ const diagnostics=await loadDiagnostics(next,current);if(!current())return;
  const terms=await loadTerms(next);if(!current())return;
- const policyView=await loadPolicy(next);if(!current())return;
+ const policyView=await loadPolicy(next,current);if(!current())return;
  const portfolio=await loadPortfolio(next);if(!current())return;
  const riskView=deskOpen()?null:await loadRisk(next);if(!current())return;
  const deskView=deskOpen()?await loadDesk(next,evidence,diagnostics.recon,current):null;
  if(!current())return;
  paymentNeedsRefresh=false;
- state=next;deskData=deskView;
+ state=next;deskData=deskView;diagUnavailable=null;
  sliceChoices(evidence);
  if(evidence)paintEvidence(evidence);
  else{$('evidence-rows').replaceChildren();$('evidence-json').textContent='';$('evidence-scope').textContent=projection.error;}
@@ -328,7 +358,7 @@ async function loadComparisonCatalogue(){
  const epoch=++comparison.epoch,role=currentRole(),instance=state.instance_id;
  const current=()=>epoch===comparison.epoch&&!comparison.suspended&&comparisonAllowed()&&currentRole()===role&&state.instance_id===instance;
  try{
-  const body=await request('/api/risk/scenarios');if(!current())return;
+  const body=await request('/api/risk/scenarios',{current});if(!current())return;
   if(!comparisonScenarioEnvelope(body,instance)||!Array.isArray(body.scenarios)||body.scenarios.map(row=>row.scenario_id).join(',')!==comparisonIds.join(',')
    ||body.scenarios.some(row=>typeof row.title!=='string'||typeof row.assumption!=='string'||row.applied!==false||row.enforced!==false))throw Error('INVALID_CATALOGUE');
   comparison.catalogue=body;
@@ -392,8 +422,8 @@ async function captureComparison(capture){
  comparisonClear('loading','SIMULATED_WHATIF · 읽기 전용 비교 조회 중');comparisonControls();
  try{
   let snapshot=comparison.snapshot;
-  if(capture){snapshot=await request(`/api/portfolio/snapshot?instance_id=${encodeURIComponent(instance)}`);if(!current())return;if(!comparisonSnapshotValid(snapshot,instance))throw Error('INVALID_SNAPSHOT');comparison.snapshot=snapshot;}
-  const scenario=await request(`/api/risk/scenarios/${encodeURIComponent(id)}`);if(!current())return;
+  if(capture){snapshot=await request(`/api/portfolio/snapshot?instance_id=${encodeURIComponent(instance)}`,{current});if(!current())return;if(!comparisonSnapshotValid(snapshot,instance))throw Error('INVALID_SNAPSHOT');comparison.snapshot=snapshot;}
+  const scenario=await request(`/api/risk/scenarios/${encodeURIComponent(id)}`,{current});if(!current())return;
   if(!comparisonScenarioEnvelope(scenario,instance)||scenario.scenario?.scenario_id!==id||typeof scenario.scenario.title!=='string'||typeof scenario.scenario.assumption!=='string'||typeof scenario.evaluated!=='boolean')throw Error('INVALID_SCENARIO');
   const metadata=()=>{$('risk-comparison-details').append(textElement('p',`${scenario.scenario.title} · ${scenario.scenario.assumption}`));};
   if(scenario.status==='NOT_BOUND'){
@@ -470,11 +500,12 @@ async function loadTerms(next){
 function policyEnvelopeOk(body, next){
  return body&&body.label===POLICY_LABEL&&body.mode==='SIMULATED_POLICY_APPLICATION'&&body.funds_executed===false&&body.workspace_mutated===false&&body.write_authorized===false&&body.instance_id===next.instance_id&&body.observed_state_digest===next.state_digest&&body.provisional===true;
 }
-async function loadPolicy(next){
+async function loadPolicy(next,current){
  const decision=next.auth.permissions['projection:read'];
  if(!decision?.allowed)return {error:decision?.reason||`${next.auth.role} 역할은 projection:read 권한이 없습니다.`};
  try{
   const status=await request('/api/policy');
+  if(!current())return null;
   const simulation=await request('/api/policy/simulation');
   if(!policyEnvelopeOk(status, next)||!policyEnvelopeOk(simulation, next))return {error:'정책 시뮬레이션 응답이 라벨 또는 절단면과 맞지 않습니다. 실행된 배분으로 표시하지 않습니다.'};
   if((simulation.unsupported||[]).some(item=>item.computed!==false||item.status!=='UNSUPPORTED_BY_PINNED_FSM'))return {error:'표현할 수 없는 정책 항목이 계산된 것처럼 보입니다. 숫자를 표시하지 않습니다.'};
@@ -606,7 +637,7 @@ async function loadCaseTerms(){
  if(!selectedCase){$('case-terms-label').textContent='';$('case-terms-facts').replaceChildren();error.hidden=true;return;}
  if(!can('projection:read')){error.hidden=false;error.textContent=permissionReason('projection:read');$('case-terms-label').textContent='';$('case-terms-facts').replaceChildren();return;}
  try{
-  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}?${termsQuery()}`);
+  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}?${termsQuery()}`,{current:()=>epoch===termsEpoch});
   if(epoch!==termsEpoch)return;
   if(body.label!==OVERLAY_LABEL||body.advance_id!==selectedCase.advance_id||body.funds_executed!==false||body.workspace_mutated!==false||body.write_authorized!==false||body.observed_state_digest!==state.state_digest)throw Error('INVALID_TERMS');
   error.hidden=true;$('case-terms-label').textContent=body.label;paintTermsFacts(body);
@@ -657,7 +688,7 @@ async function loadCaseSetoff(){
  if(!selectedCase){$('case-setoff-label').textContent='';$('case-setoff-facts').replaceChildren();paintSetoffLines([]);$('case-setoff-body').hidden=true;error.hidden=true;return;}
  if(!can('projection:read')){error.hidden=false;error.textContent=permissionReason('projection:read');$('case-setoff-label').textContent='';$('case-setoff-facts').replaceChildren();paintSetoffLines([]);$('case-setoff-body').hidden=true;return;}
  try{
-  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}/setoff?${termsQuery()}`);
+  const body=await request(`/api/terms/${encodeURIComponent(selectedCase.advance_id)}/setoff?${termsQuery()}`,{current:()=>epoch===setoffEpoch});
   if(epoch!==setoffEpoch)return;
   if(body.label!==OVERLAY_LABEL||body.mode!=='SIMULATED_OVERLAY'||body.advance_id!==selectedCase.advance_id||body.proposal_only!==true||body.applied!==false||body.funds_executed!==false||body.workspace_mutated!==false||body.write_authorized!==false||body.observed_state_digest!==state.state_digest)throw Error('INVALID_SETOFF');
   error.hidden=true;$('case-setoff-label').textContent=body.label;$('case-setoff-body').hidden=false;
@@ -722,7 +753,7 @@ function paintUnderwrite(prefix,body){
 }
 async function runUnderwrite(prefix,isCurrent,advanceId,params,expected){
  try{
-  const body=await request(`/api/underwrite/${encodeURIComponent(advanceId)}?${params}`);
+  const body=await request(`/api/underwrite/${encodeURIComponent(advanceId)}?${params}`,{current:isCurrent});
   if(!isCurrent())return;
   if(!underwriteOk(body,expected))throw Error('INVALID_UNDERWRITE');
   paintUnderwrite(prefix,body);
@@ -762,7 +793,8 @@ function paintStorage(){const ws=state.workspace,label=$('storage-label'),note=$
 function render(){
  paintStorage();
  if(reconcileCase!==selected){$('reconcile-result').textContent='';reconcileCase=selected;}
- $('session').textContent=`SESSION ${state.instance_id.slice(0,8)} · ${state.operation_count}/${state.operation_capacity}`;
+ const capacity=diagCounts(state,['operation_count','operation_capacity'])?`${state.operation_count}/${state.operation_capacity}`:'unavailable';
+ $('session').textContent=`SESSION ${state.instance_id.slice(0,8)} · ${capacity}`;
  $('source').textContent=`Protocol ${state.source_commit.slice(0,12)}`;
  $('active-count').textContent=number(state.cases.filter(c=>!c.terminal).length);
  $('exposure').textContent=number(state.cases.reduce((sum,c)=>sum+BigInt(c.outstanding_exposure),0n));
@@ -790,28 +822,34 @@ function render(){
  fence();
 }
 function showReceipt(receipt){if(receipt.outcome==='REJECTED')notice(`${errors[receipt.error]||'명령이 거절됐습니다.'} (${receipt.error})`,true);else if(receipt.result?.applied==='reconcile'){notice('저널 재생이 현재 상태와 일치합니다. 은행 대사·내구 복구 검증은 아닙니다.');$('reconcile-result').textContent=`재생 일치 · 항목 ${receipt.result.entry_count} · UNKNOWN을 해소하지 않습니다.`;}else notice('모의 기록을 반영했습니다. 실제 자금·티켓 소유권은 바뀌지 않습니다.');}
+function validateDefaultEvidence(receipt,body,credit){
+ const {approvals=[]}=body;
+ if(credit.phase!=='DEFAULTED'||!Array.isArray(approvals)||approvals.length>16||
+    !approvals.every(a=>a&&Object.keys(a).length===1&&typeof a.approver_label==='string'&&RECOVERY_LABEL.test(a.approver_label)))throw Error('INVALID_RECEIPT');
+ // Pre-overlay defaults can lack evidence. Only the recovery view establishes a day anchor.
+ if(!Object.hasOwn(receipt,'approvals')&&!approvals.length)return;
+ const canonical=[...new Set(approvals.map(a=>a.approver_label))].sort().map(approver_label=>({approver_label}));
+ const authority=receipt.recovery_authority;
+ if(!sameRecoveryValue(receipt.approvals,canonical)||!authority||
+    !sameRecoveryValue(Object.keys(authority).sort(),['policy_digest','principal_krw','two_person_threshold_krw']))throw Error('INVALID_RECEIPT');
+ const {principal_krw:principal,two_person_threshold_krw:threshold,policy_digest:digest}=authority;
+ if(!Number.isSafeInteger(principal)||principal<0||principal!==credit.outstanding_exposure||
+    !Number.isSafeInteger(threshold)||threshold<=0||(principal>threshold&&canonical.length<2)||
+    typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))throw Error('INVALID_RECEIPT');
+}
 function validateReceipt(receipt,body){
  const accepted=receipt?.outcome==='ACCEPTED';
  const fields=['operation_id','instance_id','provenance','funds_executed','economic_finality_claimed','transport_duplicate','role','role_provenance','outcome',accepted?'result':'error'];
- // Overlay defaults include the policy snapshot. The case form sends no approvals.
- if(accepted&&body.op==='default'&&(Object.hasOwn(receipt,'approvals')||Object.hasOwn(receipt,'recovery_authority'))){
-  fields.push('approvals','recovery_authority');
-  const authority=receipt.recovery_authority,credit=receipt.result?.credit;
-  if(!Array.isArray(receipt.approvals)||receipt.approvals.length||!authority
-   ||Object.keys(authority).sort().join()!=='policy_digest,principal_krw,two_person_threshold_krw'
-   ||!comparisonDigest(authority.policy_digest)||credit?.phase!=='DEFAULTED'
-   ||!paymentInteger(authority.principal_krw)||authority.principal_krw!==credit.outstanding_exposure
-   ||!paymentInteger(authority.two_person_threshold_krw)||authority.two_person_threshold_krw<1
-   ||authority.principal_krw>authority.two_person_threshold_krw)throw Error('INVALID_RECEIPT');
- }
+ if(accepted&&body.op==='default'&&Object.hasOwn(receipt,'approvals'))fields.push('approvals','recovery_authority');
  const labeled=syntheticRoles.includes(receipt?.role)&&receipt?.role_provenance==='SYNTHETIC_LOCAL_ROLE';
  const historical=receipt?.role==='UNLABELED'&&receipt?.role_provenance==='UNLABELED';
- if(!receipt||Object.keys(receipt).sort().join()!==fields.sort().join()||receipt.operation_id!==body.operation_id||receipt.instance_id!==body.instance_id||receipt.provenance!=='MOCK_CREDIT_F04_ONLY'||receipt.funds_executed!==false||receipt.economic_finality_claimed!==false||typeof receipt.transport_duplicate!=='boolean'||!['ACCEPTED','REJECTED'].includes(receipt.outcome)||!(labeled||historical))throw Error('INVALID_RECEIPT');
+ if(!receipt||!sameRecoveryValue(Object.keys(receipt).sort(),fields.sort())||receipt.operation_id!==body.operation_id||receipt.instance_id!==body.instance_id||receipt.provenance!=='MOCK_CREDIT_F04_ONLY'||receipt.funds_executed!==false||receipt.economic_finality_claimed!==false||typeof receipt.transport_duplicate!=='boolean'||!['ACCEPTED','REJECTED'].includes(receipt.outcome)||!(labeled||historical))throw Error('INVALID_RECEIPT');
  if(!accepted){if(typeof receipt.error!=='string'||!receipt.error)throw Error('INVALID_RECEIPT');return;}
  const r=receipt.result,c=r?.credit;
  if(!r||r.provenance!=='MOCK_CREDIT_F04_ONLY'||r.applied!==body.op||r.lifecycle_authority!=='IN_MEMORY_FSM'||!c||c.advance_id!==body.advance_id||c.provenance!=='MOCK_CREDIT_F04_ONLY'||!Object.hasOwn(phaseNames,c.phase))throw Error('INVALID_RECEIPT');
  for(const flag of ['funds_executed','economic_finality_claimed','bank_debit_observed','repayment_observed','interest_defined','underwriting_executed','kyc_executed'])if(r[flag]!==false||c[flag]!==false)throw Error('INVALID_RECEIPT');
  if(c.ownership_mutated!==false||c.ticket_ownership_authoritative!==false||c.durable!==false)throw Error('INVALID_RECEIPT');
+ if(body.op==='default')validateDefaultEvidence(receipt,body,c);
  if(body.op==='reconcile'&&(r.matched!==true||typeof r.state_digest!=='string'||!Number.isSafeInteger(r.entry_count)))throw Error('INVALID_RECEIPT');
 }
 
@@ -840,7 +878,7 @@ async function command(op,advance_id,args){
 // DESK BEGIN
 const MEMO_LABEL='SIMULATED memo ledger — not a payment, not a receivable, not an F04 journal entry';
 const DESK_DAYS=/^[1-9]\d{0,5}$/;
-let deskData=null,deskExtra={},deskEpoch=0;
+let deskData=null,deskExtra={},deskEpoch=0,diagUnavailable=null;
 function deskOpen(){return location.hash==='#desk';}
 function applyDeskVisibility(){const open=deskOpen();document.body.classList.toggle('desk-open',open);$('desk').hidden=!open;}
 function resetDeskView(){
@@ -849,8 +887,41 @@ function resetDeskView(){
  $('desk-error').hidden=false;
  $('desk-error').textContent='운영 데스크를 불러오는 중입니다.';
  deskData=null;deskExtra={};
+ paintDeskDiag();
 }
 function overlayOk(body,next){return !!body&&body.mode==='SIMULATED_OVERLAY'&&body.label===MEMO_LABEL&&body.funds_executed===false&&body.workspace_mutated===false&&body.write_authorized===false&&body.f04_journal_written===false&&body.instance_id===next.instance_id&&body.observed_state_digest===next.state_digest&&Number.isSafeInteger(body.sim_day)&&Array.isArray(body.advances)&&!!body.margin;}
+function healthOk(body){return !!body&&body.mode==='LOCAL_OBSERVABILITY'&&(body.status==='ok'||body.status==='degraded')&&diagCount(body.uptime_seconds)&&typeof body.workspace_status==='string';}
+const diagCount=value=>Number.isSafeInteger(value)&&value>=0;
+const diagRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const diagCounts=(row,keys)=>diagRecord(row)&&keys.every(key=>diagCount(row[key]));
+function metricsOk(body,next){
+ if(!body||body.mode!=='LOCAL_OBSERVABILITY'||body.label!=='SIMULATED'||body.instance_id!==next.instance_id||
+    !diagCount(body.uptime_seconds)||body.funds_executed!==false||body.external_exporters!=='NOT_BOUND'||
+    body.tracing!=='NOT_BOUND'||body.alerting!=='NOT_BOUND'||body.network_sinks!=='NOT_BOUND'||
+    typeof body.workspace?.kind!=='string'||typeof body.workspace.status!=='string'||!diagRecord(body.counters))return false;
+ const {commands,event_log,operation_lookups,rejections,http_requests}=body.counters;
+ const rowsOk=(rows,keys)=>diagRecord(rows)&&Object.hasOwn(rows,'other')&&Object.values(rows).every(row=>diagCounts(row,keys));
+ return rowsOk(commands,['ACCEPTED','REJECTED'])&&rowsOk(http_requests,['2xx','4xx','5xx'])&&
+  diagCounts(operation_lookups,['KNOWN','UNKNOWN'])&&diagRecord(rejections)&&Object.values(rejections).every(diagCount)&&
+  diagCounts(event_log,['written','errors','dropped','max_bytes'])&&typeof event_log.enabled==='boolean';
+}
+const capacityLabel='DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY';
+const capacityGroups=['entries','decision_records','agent_proposals'];
+const capacityBounds=['entry_max_bytes','sim_day_max','max_step_days','envelope_max_bytes'];
+function overlayCapacityOk(cap){
+ return cap?.label===capacityLabel&&diagCounts(cap,capacityBounds)&&capacityGroups.every(key=>diagCounts(cap[key],['current','max']));
+}
+async function loadDeskDiagnostics(next,current){
+ const diag={instance_id:next.instance_id};
+ const healthDecision=next.auth.permissions['health:read'];
+ if(!healthDecision?.allowed)diag.healthError=healthDecision?.reason||`${next.auth.role} 역할은 health:read 권한이 없습니다.`;
+ else{try{const body=await request('/api/health');if(healthOk(body))diag.health=body;else diag.healthError='건강 응답이 LOCAL_OBSERVABILITY 모양과 맞지 않습니다. 표시하지 않습니다.';}catch{diag.healthError='건강 상태를 확인하지 못했습니다.';}}
+ if(!current())return null;
+ const metricsDecision=next.auth.permissions['metrics:read'];
+ if(!metricsDecision?.allowed)diag.metricsError=metricsDecision?.reason||`${next.auth.role} 역할은 metrics:read 권한이 없습니다.`;
+ else{try{const body=await request('/api/metrics');if(metricsOk(body,next))diag.metrics=body;else diag.metricsError='진단 응답이 LOCAL_OBSERVABILITY 모양과 맞지 않습니다. 카운터를 표시하지 않습니다.';}catch{diag.metricsError='진단 카운터를 확인하지 못했습니다.';}}
+ return diag;
+}
 const CASH_BUCKETS=['0-7','8-30','31-60','61-90','91+'];
 const CASH_STREAMS=['SETTLEMENT_CASH_IN','PRINCIPAL','CONTRACT_INTEREST'];
 const digestOk=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -881,9 +952,11 @@ function snapshotComponentsOk(body){
  return f.reconciliation?.matched===true&&c.reconciliation?.matched===true&&r.reconciliation?.matched===true;
 }
 async function loadDesk(next,evidence,reconciliation,current){
+ const diag=await loadDeskDiagnostics(next,current);
+ if(!current())return null;
  const decision=next.auth.permissions['projection:read'];
- if(!decision?.allowed)return {forbidden:decision?.reason||`${next.auth.role} 역할은 projection:read 권한이 없습니다.`};
- const view={audit:{evidence,reconciliation}};
+ if(!decision?.allowed)return {forbidden:decision?.reason||`${next.auth.role} 역할은 projection:read 권한이 없습니다.`,diag};
+ const view={audit:{evidence,reconciliation},diag};
  try{
   const body=await request(`/api/portfolio/snapshot?instance_id=${encodeURIComponent(next.instance_id)}`);
   if(!current())return null;
@@ -896,8 +969,10 @@ async function loadDesk(next,evidence,reconciliation,current){
  }catch{if(!current())return null;view.snapshotError='INCOMPLETE · portfolio snapshot unavailable';}
  try{
   const body=await request('/api/overlay');if(!current())return null;
-  if(overlayOk(body,next)){
-   if(view.cashflow&&body.sim_day===view.cashflow.cut.sim_day&&body.overlay_state_digest===view.cashflow.cut.overlay_state_digest)view.overlay=body;
+  const valid=overlayOk(body,next);
+  if(valid)diag.overlayCapacity=body.capacity;
+  if(view.cashflow&&valid&&body.sim_day===view.cashflow.cut.sim_day&&body.overlay_state_digest===view.cashflow.cut.overlay_state_digest)view.overlay=body;
+  if(valid){
    const cut=view.snapshot?.cut;
    // Recovery uses the overlay directly, including disposable books without a portfolio cut.
    if(!cut||(body.sim_day===cut.sim_day&&body.overlay_state_digest===cut.overlay_state_digest))view.recoveryOverlay=body;
@@ -978,7 +1053,7 @@ function deskAdvanceState(){
  if(!overlay)return {enabled:false,reason:deskData?.overlayError||'오버레이를 불러오는 중입니다.'};
  if(overlay.status!=='BOUND')return {enabled:false,reason:overlay.reason?`${overlay.status} · ${overlay.reason}`:overlay.status};
  if(overlay.workspace_status!=='ACTIVE')return {enabled:false,reason:`workspace_status=${overlay.workspace_status}`};
- const step=typeof overlay.capacity==='object'?` · max_step_days=${overlay.capacity.max_step_days}`:'';
+ const step=diagCount(overlay.capacity?.max_step_days)?` · max_step_days=${overlay.capacity.max_step_days}`:'';
  return {enabled:true,reason:`${state.auth.permissions['overlay:command'].reason}${step}`};
 }
 function deskKey(c){return `${state.instance_id}:${state.state_digest}:${c.advance_id}:${deskData?.cashflow?.snapshot_digest}:${sessionGeneration}`;}
@@ -1052,6 +1127,7 @@ function deskAct(op){
 }
 function deskFence(){
  $('desk-dossier').disabled=busy||!can('projection:read')||!state?.cases?.some(item=>item.advance_id===selected);
+ $('desk-diag-refresh').disabled=busy;
  if(!$('desk')||$('desk').hidden)return;
  const blocked=busy||!!pending||writesBlocked();
  $('desk-refresh').disabled=busy;$('desk-case').disabled=busy;
@@ -1061,6 +1137,7 @@ function deskFence(){
  const recovery=recoveryView();
  document.querySelectorAll('#desk-recovery-controls input,#desk-recovery-controls select,#desk-recovery-controls button').forEach(control=>{control.disabled=blocked||!can('overlay:command')||!recovery.enabled;});
  $('desk-recovery-post').disabled=blocked||!can('overlay:command')||!recovery.enabled||!recovery.row?.quotes.length;
+ updateTraceControls();
 }
 async function deskAdvance(){
  const gate=deskAdvanceState();
@@ -1184,28 +1261,56 @@ function paintDeskOverlay(){
   return tr;
  }));
 }
-function timelineRows(manifest,c){
+function timelineRows(manifest,c,cases){
  const rows=[];
  manifest.sections.journal.body.entries.forEach((entry,index)=>{
-  if(entry.advance_id===c.advance_id)rows.push({key:[index,1,index],cells:[`#${index}`,'F04 저널','—',entry.op,entry.idempotency_key]});
+  if(!c||entry.advance_id!==c.advance_id)return;
+  const reason=manifest.sections.receipts?.body.receipts[entry.idempotency_key]?.receipt?.operator_reason;
+  rows.push({key:[index,1,index],cells:[`#${index}`,'F04 저널','—',entry.op,entry.idempotency_key,typeof reason==='string'?reason:'—'],journalIndex:index,operationId:entry.idempotency_key});
  });
  const overlay=manifest.sections.overlay?manifest.sections.overlay.body.journal:[];
  overlay.forEach((entry,n)=>{
   const payload=entry.payload||{};
-  const own=payload.advance_id===c.advance_id||payload.advance_ref===c.advance_id,global=entry.kind==='clock'||entry.kind==='terms_binding';
+  const reason=typeof payload.operator_reason==='string'?payload.operator_reason:null;
+  const advance=Object.hasOwn(payload,'advance_id')?payload.advance_id:payload.advance_ref;
+  const claimContext=advance===undefined&&reason!==null&&typeof payload.claim_id==='string';
+  const matchesClaim=item=>payload.claim_id===item.claim_id||payload.claim_id===item.settlement_id;
+  const own=c&&(advance===c.advance_id||(claimContext&&matchesClaim(c)));
+  const global=entry.kind==='clock'||entry.kind==='terms_binding'||(claimContext&&!cases.some(matchesClaim));
   if(!own&&!global)return;
-  const detail=`operation_id=${entry.overlay_id} · `+Object.entries(payload).filter(([key,value])=>key!=='advance_id'&&['string','number','boolean'].includes(typeof value)).map(([key,value])=>`${key}=${value}`).join(' · ')+(payload.allocation?` · recorded allocation=${JSON.stringify(payload.allocation)}`:'');
-  rows.push({key:[entry.after_journal_index,0,n],cells:[`@${entry.after_journal_index}`,own?'오버레이':'오버레이 · 전역',String(entry.sim_day),entry.kind,detail]});
+  const detail=`operation_id=${entry.overlay_id} · `+Object.entries(payload).filter(([key,value])=>key!=='advance_id'&&key!=='advance_ref'&&key!=='operator_reason'&&['string','number','boolean'].includes(typeof value)).map(([key,value])=>`${key}=${value}`).join(' · ')+(payload.allocation?` · recorded allocation=${JSON.stringify(payload.allocation)}`:'');
+  rows.push({key:[entry.after_journal_index,0,n],cells:[`@${entry.after_journal_index}`,own?'오버레이':'오버레이 · 전역',String(entry.sim_day),entry.kind,detail,reason??'—'],overlayIndex:n,overlayId:entry.overlay_id});
  });
  rows.sort((a,b)=>a.key[0]-b.key[0]||a.key[1]-b.key[1]||a.key[2]-b.key[2]);
  return rows;
 }
+function timelineRowElement(row){
+ const tr=document.createElement('tr');
+ tr.tabIndex=-1;
+ tr.dataset.source=row.cells[1];
+ if(row.overlayId!==undefined){tr.dataset.overlayId=String(row.overlayId);tr.dataset.overlayIndex=String(row.overlayIndex);}
+ if(row.operationId!==undefined){tr.dataset.operationId=String(row.operationId);tr.dataset.journalIndex=String(row.journalIndex);}
+ for(const value of row.cells)tr.append(textElement('td',value));
+ return tr;
+}
+function receiptsWithoutJournalRows(manifest){
+ const keys=new Set(manifest.sections.journal.body.entries.map(entry=>entry.idempotency_key));
+ return Object.entries(manifest.sections.receipts.body.receipts).filter(([key])=>!keys.has(key));
+}
 function paintDeskTimeline(c){
  const body=$('desk-timeline-rows'),note=$('desk-timeline-note');
- if(!c||!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
- const rows=timelineRows(deskData.manifest,c);
- note.textContent=`${c.advance_id} · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
- body.replaceChildren(...rows.map(row=>{const tr=document.createElement('tr');tr.dataset.source=row.cells[1];for(const value of row.cells)tr.append(textElement('td',value));return tr;}));
+ const reasons=deskData.manifest?receiptsWithoutJournalRows(deskData.manifest)
+  .filter(([,value])=>typeof value?.receipt?.operator_reason==='string'):[];
+ $('desk-workspace-reasons').hidden=!reasons.length;
+ $('desk-workspace-receipts').replaceChildren(...reasons.map(([key,{receipt}])=>{
+  const item=textElement('li',`${key} · ${receipt.outcome} · `);
+  item.append(textElement('span',receipt.operator_reason));
+  return item;
+ }));
+ if(!deskData.manifest){body.replaceChildren();note.textContent=deskData.timelineError||'';return;}
+ const rows=timelineRows(deskData.manifest,c,state.cases);
+ note.textContent=`${c?c.advance_id+' 및 ':''}작업공간 이벤트 · 행 ${rows.length}건 · F04 저널과 오버레이를 같은 순서 기준(after_journal_index)으로 합쳤습니다. 오버레이 이벤트는 같은 위치의 F04 행 앞에 옵니다.`;
+ body.replaceChildren(...rows.map(timelineRowElement));
 }
 
 // Repayment desk: server values only. No quote is treated as a posting promise.
@@ -1322,7 +1427,7 @@ $('desk-payment-preview').onclick=async()=>{
  paymentLoading=true;paymentFence();$('desk-payment-status').textContent='가정 배정 조회 중 · SIMULATED';
  try{
   const query=new URLSearchParams({instance_id:context.instance,draw_day:String(row.draw_day),as_of_day:String(overlay.sim_day),cash:$('desk-payment-amount').value});
-  const body=await request(`/api/terms/${encodeURIComponent(selected)}/allocation?${query}`);
+  const body=await request(`/api/terms/${encodeURIComponent(selected)}/allocation?${query}`,{current:()=>epoch===paymentEpoch&&identity===paymentIdentity()});
   if(epoch!==paymentEpoch||identity!==paymentIdentity())return;
   if(!paymentQuoteValid(body,context))throw Error('INVALID_ALLOCATION');
   paymentPreview={identity,body};
@@ -1361,30 +1466,89 @@ function paintDeskAudit(c){
  $('desk-audit-content').hidden=!compatible;
  if(!compatible)return;
  $('desk-audit-scope').textContent=`${manifest.label} · ${manifest.status} · cut=${report.cut} · overlay_state_digest=${overlay?.overlay_state_digest??'—'} · bank_reconciliation=${report.bank_reconciliation}`;
+ $('desk-audit-chain').replaceChildren(...timelineRows(manifest,c,state.cases).map(row=>{
+  const tr=timelineRowElement(row);
+  const entry=row.cells[1]==='F04 저널'?entries[row.key[0]]:null;
+  const receipt=entry?receipts[entry.idempotency_key]?.receipt:null;
+  tr.append(textElement('td',receipt?JSON.stringify(receipt):'—'));
+  return tr;
+ }));
  if(c){
-  $('desk-audit-chain').replaceChildren(...timelineRows(manifest,c).map(row=>{
-   const tr=document.createElement('tr');
-   const entry=row.cells[1]==='F04 저널'?entries[row.key[0]]:null;
-   const receipt=entry?receipts[entry.idempotency_key]?.receipt:null;
-   for(const value of [...row.cells,receipt?JSON.stringify(receipt):'—'])tr.append(textElement('td',value));
-   return tr;
-  }));
   const fixture=audit.evidence.rows.filter(row=>typeof c.claim_id==='string'&&row.claim_id===c.claim_id||typeof c.settlement_id==='string'&&row.claim_id===c.settlement_id);
   $('desk-audit-fixture').textContent=fixture.length?JSON.stringify(fixture,null,2):'READ_ONLY_FIXTURE · 선택 사례의 서버 식별자와 연결된 근거 없음';
  }
- const keys=new Set(entries.map(entry=>entry.idempotency_key));
- $('desk-audit-receipts').replaceChildren(...Object.entries(receipts).filter(([key])=>!keys.has(key)).map(([key,value])=>textElement('li',`${key} · no F04 journal row · ${JSON.stringify(value.receipt)}`)));
+ $('desk-audit-receipts').replaceChildren(...receiptsWithoutJournalRows(manifest).map(([key,value])=>textElement('li',`${key} · no F04 journal row · ${JSON.stringify(value.receipt)}`)));
  $('desk-audit-checks').replaceChildren(...report.checks.map(check=>{const tr=document.createElement('tr');for(const value of [check.id,check.status,check.detail??'—'])tr.append(textElement('td',value));return tr;}));
  $('desk-audit-gaps').replaceChildren(...report.not_bound.map(row=>textElement('li',`${row.id} · ${row.status} · ${row.meaning??'—'}`)));
  $('desk-audit-unknown').textContent=JSON.stringify({unknown_policy:report.unknown_policy,unknown_unresolved:report.unknown_unresolved},null,2);
 }
+function invalidateDeskDiag(reason){
+ // Keep the first reason until a successful refresh commits new values.
+ if(!diagUnavailable)diagUnavailable=reason;
+ paintDeskDiag();
+}
+function paintDeskDiag(){
+ const label=$('desk-diag-label'),health=$('desk-diag-health'),capacity=$('desk-diag-capacity-rows'),commands=$('desk-diag-command-rows'),eventlog=$('desk-diag-eventlog'),gaps=$('desk-diag-gaps');
+ health.replaceChildren();capacity.replaceChildren();commands.replaceChildren();eventlog.replaceChildren();gaps.replaceChildren();
+ $('desk-diag-note').textContent='프로세스 로컬 카운터입니다. 서버 재시작 시 0부터 다시 셉니다. ACCEPTED와 REJECTED는 반환된 receipt의 결과에 따라 셉니다. 수락된 요청의 transport duplicate도 반환할 때마다 ACCEPTED에 더합니다. other.REJECTED에는 receipt 없이 HTTP 400으로 거절된 미지원 명령(UNSUPPORTED_OPERATION)도 포함됩니다. metrics 응답은 그 조회 요청 자신을 세지 않습니다. health ok는 대사 일치·내구성·출시 준비를 뜻하지 않습니다. 데스크를 열거나 역할을 바꾸거나 데스크를 새로고침하면 진단 값도 갱신됩니다. 자동 폴링·재시도·복구 조작은 없습니다. 조회 실패나 세션 변경 시 이전 값을 지우고 unavailable로 표시합니다.';
+ const deniedRow=(name,text)=>{const tr=document.createElement('tr');tr.append(textElement('td',name));const cell=textElement('td',text,'unavailable');cell.colSpan=2;tr.append(cell);return tr;};
+ const diagRow=(name,value,tag)=>{const tr=document.createElement('tr');for(const item of [name,value,tag])tr.append(textElement('td',item));return tr;};
+ if(diagUnavailable){
+  label.textContent=`진단 값을 사용할 수 없습니다. ${diagUnavailable}`;
+  health.append(textElement('dt','health'),textElement('dd','unavailable','unavailable'));
+  capacity.append(deniedRow('capacity','unavailable'));
+  commands.append(deniedRow('metrics','unavailable'));
+  eventlog.append(textElement('dt','event_log'),textElement('dd','unavailable','unavailable'));
+  gaps.append(textElement('li','unavailable · 이전 값을 표시하지 않습니다'));
+  return;
+ }
+ const diag=deskData?.diag;
+ if(!diag){label.textContent='진단을 불러오는 중입니다.';return;}
+ if(diag.instance_id!==state?.instance_id){label.textContent='세션이 바뀌어 이전 진단 값을 지웠습니다. 진단 새로고침으로 다시 조회하세요.';return;}
+ label.textContent='마지막 조회 시점의 프로세스 진단입니다. LOCAL_OBSERVABILITY · SIMULATED.';
+ const h=diag.health;
+ if(h)for(const [name,value] of [['health_status',h.status],['workspace_status',h.workspace_status],['uptime_seconds',h.uptime_seconds],['mode',h.mode]])health.append(textElement('dt',name),textElement('dd',String(value)));
+ else health.append(textElement('dt','health'),textElement('dd',diag.healthError||'unavailable','unavailable'));
+ if(!can('metrics:read')){
+  const reason=diag.metricsError||permissionReason('metrics:read');
+  capacity.append(deniedRow('capacity',reason));
+  commands.append(deniedRow('metrics',reason));
+  return;
+ }
+ if(diagCounts(state,['operation_count','operation_capacity']))capacity.append(diagRow('commands.receipts',`${number(state.operation_count)}/${number(state.operation_capacity)}`,capacityLabel));
+ else capacity.append(deniedRow('commands.receipts','unavailable'));
+ const cap=diag.overlayCapacity;
+ if(overlayCapacityOk(cap)){
+  for(const name of capacityGroups)capacity.append(diagRow(`overlay.${name}`,`${number(cap[name].current)}/${number(cap[name].max)}`,cap.label));
+  for(const name of capacityBounds)capacity.append(diagRow(`overlay.${name}`,number(cap[name]),cap.label));
+ }else if(cap==='NOT_BOUND')capacity.append(diagRow('overlay.capacity','NOT_BOUND','NOT_BOUND'));
+ else capacity.append(deniedRow('overlay.capacity','unavailable'));
+ const m=diag.metrics;
+ if(!m){
+  const reason=diag.metricsError||'unavailable';
+  commands.append(deniedRow('metrics',reason));
+  eventlog.append(textElement('dt','event_log'),textElement('dd','unavailable','unavailable'));
+  return;
+ }
+ for(const [op,counts] of Object.entries(m.counters.commands)){const tr=document.createElement('tr');for(const value of [op,number(counts.ACCEPTED),number(counts.REJECTED)])tr.append(textElement('td',value));commands.append(tr);}
+ const el=m.counters.event_log;
+ const lookups=m.counters.operation_lookups;
+ const rejections=Object.entries(m.counters.rejections).map(([code,count])=>`${code} ${count}`).join(' · ')||'없음';
+ for(const [name,value] of [['workspace',`${m.workspace.kind} · ${m.workspace.status}`],['event_log.enabled',el.enabled],['event_log.written',el.written],['event_log.errors',el.errors],['event_log.dropped',el.dropped],['event_log.max_bytes',el.max_bytes],['rejections',rejections],['operation_lookups',`KNOWN ${lookups.KNOWN} · UNKNOWN ${lookups.UNKNOWN}`]])eventlog.append(textElement('dt',name),textElement('dd',typeof value==='number'?number(value):String(value)));
+ const http=Object.entries(m.counters.http_requests).filter(([,classes])=>classes['2xx']||classes['4xx']||classes['5xx']).map(([route,classes])=>`${route} 2xx ${classes['2xx']} · 4xx ${classes['4xx']} · 5xx ${classes['5xx']}`).join('\n');
+ if(http)eventlog.append(textElement('dt','http_requests'),textElement('dd',http));
+ for(const name of ['external_exporters','tracing','alerting','network_sinks'])gaps.append(textElement('li',`${name} · ${m[name]}`));
+}
 function renderDesk(){
+ syncInterestTrace();
  if(!can('projection:read'))clearRecoveryDraft();
  if($('desk-dossier').dataset.case!==selected){$('desk-dossier').dataset.case=selected??'';$('desk-dossier-note').textContent='';$('desk-dossier-result').textContent='';$('desk-dossier-result').hidden=true;}
  $('desk-dossier').hidden=!can('projection:read');
  $('desk-dossier').disabled=busy||!can('projection:read')||!state?.cases?.some(item=>item.advance_id===selected);
  paintDeskAudit(state?.cases?.find(item=>item.advance_id===selected));
- if(!deskOpen()||!state||!deskData)return;
+ if(!deskOpen())return;
+ paintDeskDiag();
+ if(!state||!deskData)return;
  const forbidden=$('desk-forbidden'),panel=$('desk-body');
  $('desk-error').hidden=true;
  if(deskData.forbidden){panel.hidden=true;forbidden.textContent=`운영 데스크를 표시하지 않습니다 · ${deskData.forbidden}`;forbidden.hidden=false;return;}
@@ -1423,7 +1587,7 @@ async function loadDeskCase(){
  renderDeskActions();
  if(c.phase==='APPROVED'&&c.settlement_id){
   try{
-   const body=await request(`/api/preview/${encodeURIComponent(id)}?instance_id=${encodeURIComponent(instance)}`);
+   const body=await request(`/api/preview/${encodeURIComponent(id)}?instance_id=${encodeURIComponent(instance)}`,{current});
    if(!current())return;
    if(body.instance_id!==instance||body.advance_id!==id||body.workspace_mutated!==false||body.write_authorized!==false||body.observed_state_digest!==digest)throw Error('INVALID_PREVIEW');
    deskExtra.preview=body;
@@ -1432,7 +1596,7 @@ async function loadDeskCase(){
  if((c.phase==='OFFERED'||c.phase==='APPROVED')&&deskData.overlay){
   const day=deskData.overlay.sim_day;
   try{
-   const body=await request(`/api/underwrite/${encodeURIComponent(id)}?${new URLSearchParams({instance_id:instance,sim_day:String(day)})}`);
+   const body=await request(`/api/underwrite/${encodeURIComponent(id)}?${new URLSearchParams({instance_id:instance,sim_day:String(day)})}`,{current});
    if(!current())return;
    if(!underwriteOk(body,{advance_id:id,candidate:false,sim_day:day}))throw Error('INVALID_UNDERWRITE');
    deskExtra.underwrite=body;
@@ -1442,6 +1606,7 @@ async function loadDeskCase(){
 }
 $('desk-advance').onclick=()=>{void deskAdvance();};
 $('desk-refresh').onclick=async()=>{if(busy)return;busy=true;fence();try{if(!await refresh())return;notice('운영 데스크를 다시 조회했습니다. 조회만으로 UNKNOWN을 해소하지 않습니다.');}catch{notice('운영 데스크 조회에 실패했습니다.',true);}finally{fence();}};
+$('desk-diag-refresh').onclick=async()=>{if(busy)return;busy=true;fence();try{if(!await refresh())return;notice('진단 값을 다시 조회했습니다. 프로세스 카운터만 표시되며 UNKNOWN을 해소하지 않습니다.');}catch{notice('진단 조회에 실패했습니다.',true);}finally{fence();}};
 $('desk-case').onchange=()=>{selected=$('desk-case').value;syncCaseUrl(selected);render();renderDesk();void loadDeskCase();void loadCaseTerms();void loadCaseSetoff();void loadCaseUnderwrite();};
 function updateDeskRoute(){
  const wasOpen=!$('desk').hidden;
@@ -1449,6 +1614,7 @@ function updateDeskRoute(){
  const reading=refreshInFlight;
  invalidateRefresh();
  invalidateSlices('STALE_NAVIGATION · 데스크 이동; 이전 견적 없음');
+ invalidateInterestTrace('nav');
  resetDeskView();
  applyDeskVisibility();
  if((state||reading)&&(!busy||reading)){busy=true;fence();refresh().catch(()=>notice('운영 데스크를 조회하지 못했습니다.',true)).finally(()=>{fence();});}
@@ -1545,7 +1711,7 @@ function paintSlices(body){
 function sliceReadError(error){
  const code=error.message||'UNAVAILABLE';
  const detail=error.detail?.detail?` · ${JSON.stringify(error.detail.detail)}`:'';
- if(/SESSION|TOKEN|ROLE|INSTANCE/.test(code))return `STALE_SESSION · ${code} · 역할을 확인하고 페이지를 다시 열어 로컬 세션을 조회하세요.`;
+ if(error.sessionError)return `STALE_SESSION · ${code} · 역할을 확인하고 페이지를 다시 열어 로컬 세션을 조회하세요.`;
  if(/CAPACITY/.test(code))return `CAPACITY · ${code}${detail} · 서버 용량 응답; 새 한도를 추정하지 않습니다.`;
  return `UNAVAILABLE · ${code} · 이전 견적은 current가 아닙니다. 새로고침 후 다시 검사하세요.`;
 }
@@ -1563,10 +1729,10 @@ async function loadSlices(inspect=false){
  slicesRows=[];$('slices-rows').replaceChildren();$('slice-detail').hidden=true;$('slices-capacity').textContent='';$('slices-freshness').textContent='';
  $('slices-status').textContent='READING · 등록부 조회 중';$('slices-reload-session').hidden=true;
  try{
-  const before=await request('/api/overlay');if(!current())return;
+  const before=await request('/api/overlay',{current});if(!current())return;
   if(!overlayOk(before,captured)||typeof before.overlay_state_digest!=='string')throw Error('STALE_SNAPSHOT');
-  const body=await request('/api/overlay/slices'+query);if(!current())return;
-  const after=await request('/api/overlay');if(!current())return;
+  const body=await request('/api/overlay/slices'+query,{current});if(!current())return;
+  const after=await request('/api/overlay',{current});if(!current())return;
   if(!overlayOk(after,captured)||before.overlay_state_digest!==after.overlay_state_digest||before.sim_day!==after.sim_day||body.status==='BOUND'&&body.sim_day!==after.sim_day)throw Error('STALE_SNAPSHOT');
   if(!slicesValid(body)||inspect&&body.status==='BOUND'&&!sliceQuoteValid(body.quote))throw Error('INVALID_SLICE_RESPONSE');
   paintSlices(body);
@@ -1586,6 +1752,469 @@ $('slices-refresh').onclick=()=>{if(!busy)void loadSlices();};
 $('slices-inspect').onclick=()=>{if(!busy)void loadSlices(true);};
 for(const id of ['slices-claim','slices-payee','slices-days'])$(id).addEventListener('input',()=>{clearSliceQuote('STALE_INPUT · 입력이 바뀌었습니다. 다시 검사하세요.');if($('slices-status').textContent.startsWith('READING'))$('slices-status').textContent='STALE_INPUT · 조회가 취소되었습니다. 다시 검사하거나 새로고침하세요.';if(id==='slices-claim')slicePayees();});
 // SLICE INSPECTION END
+// INTEREST TRACE BEGIN
+const traceState={open:false,epoch:0,caseId:null,cutKey:null,stateRef:null,deskRef:null,status:'idle',data:null};
+const TRACE_EVENT_KINDS=['margin_call','margin_cure','margin_acceleration','default_eligible_proposal','default_anchor','WRITEOFF','acceleration_event'];
+const TRACE_DIAG_SCOPES=['computed','segments','payments'];
+const TRACE_DIAG_STATUSES=['NOT_BOUND','NOT_APPLICABLE'];
+const traceObj=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+const traceInt=value=>Number.isSafeInteger(value)&&value>=0;
+const traceStr=value=>typeof value==='string'&&value.length>0;
+const traceFrac=value=>typeof value==='string'&&/^(0|[1-9][0-9]*)\/[1-9][0-9]*$/.test(value);
+const traceDigits=value=>typeof value==='string'&&/^(0|[1-9][0-9]*)$/.test(value);
+const traceStatusBlock=value=>traceObj(value)&&Object.keys(value).sort().join()==='reason,status'&&['NOT_BOUND','NOT_APPLICABLE'].includes(value.status)&&traceStr(value.reason)&&(value.status!=='NOT_APPLICABLE'||value.reason==='NOT_DRAWN');
+const traceComp=value=>traceObj(value)&&Object.keys(value).length===8&&traceInt(value.days)&&traceInt(value.rate_bps)&&traceInt(value.posted_krw)&&traceFrac(value.cumulative_before)&&traceFrac(value.cumulative_after)&&traceFrac(value.exact_increment)&&traceFrac(value.remainder_before)&&traceFrac(value.remainder_after);
+const fmtRaw=value=>value===null||value===undefined?'—':String(value);
+const fmtKrw=value=>Number.isSafeInteger(value)?number(value):'—';
+function traceAllowed(){return deskOpen()&&['organizer','auditor'].includes(currentRole())&&state?.auth?.role===currentRole()&&can('projection:read');}
+function traceCut(desk){
+ // overlay is absent when the portfolio snapshot is INCOMPLETE (or for
+ // disposable books whose cut never matches the cashflow section), so fall
+ // back to the cut recovery already verified against the same overlay.
+ return desk?.overlay||desk?.recoveryOverlay||desk?.snapshot?.cut||null;
+}
+function traceCutKey(){
+ if(!state||!deskData)return null;
+ const cut=traceCut(deskData);
+ const ov=cut?.overlay_state_digest??'';
+ const day=cut?.sim_day??'';
+ const man=deskData.manifest?.content_digest??'';
+ return `${state.instance_id}|${state.state_digest}|${ov}|${day}|${man}|${sessionGeneration}|${currentRole()}`;
+}
+function clearEvidenceHighlights(){
+ for(const id of ['desk-audit-chain','desk-timeline-rows']){
+  const tbody=$(id);
+  if(!tbody)continue;
+  for(const tr of tbody.rows)tr.removeAttribute('data-evidence-selected');
+ }
+}
+function clearTraceContent(){
+ clearEvidenceHighlights();
+ for(const id of ['desk-trace-cut','desk-trace-totals','desk-trace-diagnostics','desk-trace-segments','desk-trace-payments','desk-trace-events']){
+  const el=$(id);
+  if(el)el.replaceChildren();
+ }
+ if($('desk-trace-nav-status'))$('desk-trace-nav-status').textContent='';
+ if($('desk-trace-drilldown'))$('desk-trace-drilldown').hidden=true;
+ if($('desk-trace-drilldown-json'))$('desk-trace-drilldown-json').textContent='';
+ if($('desk-trace-raw'))$('desk-trace-raw').textContent='';
+ if($('desk-trace-body'))$('desk-trace-body').hidden=true;
+}
+function traceSetState(nextStatus,message){
+ traceState.status=nextStatus;
+ const panel=$('desk-interest-trace'),body=$('desk-trace-body'),status=$('desk-trace-status');
+ if(panel){panel.dataset.state=nextStatus;panel.setAttribute('aria-busy',String(nextStatus==='loading'));}
+ if(body)body.setAttribute('aria-busy',String(nextStatus==='loading'));
+ if(status)status.textContent=message;
+}
+function updateTraceControls(){
+ const openBtn=$('desk-trace-open'),closeBtn=$('desk-trace-close'),body=$('desk-trace-body');
+ if(!openBtn||!closeBtn)return;
+ const hasCase=!!state?.cases?.some(item=>item.advance_id===selected);
+ const allowed=traceAllowed();
+ openBtn.disabled=busy||refreshInFlight||!allowed||!hasCase||traceState.status==='loading';
+ openBtn.setAttribute('aria-expanded',String(traceState.open&&!!body&&!body.hidden));
+ openBtn.textContent=traceState.open?'이자 설명 다시 조회 (GET)':'이자 설명 열기 (GET)';
+ closeBtn.hidden=!traceState.open&&traceState.status!=='loading';
+ closeBtn.disabled=busy||refreshInFlight;
+}
+function invalidateInterestTrace(reason){
+ ++traceState.epoch;
+ traceState.open=false;traceState.data=null;traceState.caseId=null;traceState.cutKey=null;traceState.stateRef=null;traceState.deskRef=null;
+ clearTraceContent();
+ if(reason==='forbidden'){
+  traceSetState('forbidden',`${currentRole()} · ${permissionReason('projection:read')} · 이자 설명 요청을 보내지 않습니다.`);
+ }else if(reason==='refresh'){
+  traceSetState('idle','상태를 다시 조회하는 중입니다. 이전 이자 설명을 비웠습니다.');
+ }else if(reason==='role'){
+  traceSetState('idle','역할이 변경되어 이전 이자 설명을 비웠습니다.');
+ }else if(reason==='nav'){
+  traceSetState('idle','운영 데스크를 벗어나 이전 이자 설명을 비웠습니다.');
+ }else{
+  traceSetState('idle','사례를 선택한 뒤 이자 설명 열기(GET)를 눌러 서버 기록을 조회하세요.');
+ }
+ updateTraceControls();
+}
+function traceTermsBindingValid(binding){
+ return binding===null||(traceObj(binding)&&Object.keys(binding).length===3&&traceStr(binding.terms_version)&&traceStr(binding.status)&&traceInt(binding.sim_day));
+}
+function traceTotalsValid(totals){
+ if(traceStatusBlock(totals))return true;
+ if(!traceObj(totals)||totals.status!=='COMPUTED'||totals.reconciled!==true)return false;
+ if(!traceObj(totals.posted_krw)||!traceInt(totals.posted_krw.contract)||!traceInt(totals.posted_krw.default))return false;
+ if(!traceObj(totals.cumulative_exact)||!traceFrac(totals.cumulative_exact.contract)||!traceFrac(totals.cumulative_exact.default))return false;
+ if(!traceObj(totals.repayment)||!['paid_default_krw','paid_interest_krw','principal_krw','unapplied_cash_krw','postings'].every(key=>traceInt(totals.repayment[key])))return false;
+ if(!traceObj(totals.recovery_paid)||!['paid_default_krw','paid_interest_krw','principal_recovered_krw'].every(key=>traceInt(totals.recovery_paid[key])))return false;
+ if(!traceObj(totals.writeoff_adjustments)||!['writeoff_principal_krw','accrued_interest_reversed_krw','suspended_interest_released_krw'].every(key=>traceInt(totals.writeoff_adjustments[key])))return false;
+ if(!traceInt(totals.residual_recovery_krw))return false;
+ const rf=totals.recovery_fold;
+ if(!traceObj(rf)||!['principal_recovered_krw','paid_interest_krw','paid_default_krw','written_off_krw'].every(key=>traceInt(rf[key])))return false;
+ if(!(rf.residual_claim_krw===null||traceInt(rf.residual_claim_krw))||!(rf.writeoff_sim_day===null||traceInt(rf.writeoff_sim_day)))return false;
+ const dr=totals.due_reader;
+ if(!traceObj(dr)||!traceInt(dr.interest_due_krw)||!traceInt(dr.default_interest_due_krw))return false;
+ const rp=dr.recovery_position;
+ return rp===null||(traceObj(rp)&&['principal_krw','interest_krw','default_interest_krw','claim_krw'].every(key=>traceInt(rp[key])));
+}
+function traceSegmentValid(seg,advanceId,totalsStatus){
+ if(!traceObj(seg)||!traceInt(seg.overlay_index)||!traceStr(seg.overlay_id)||!traceInt(seg.after_journal_index)||!traceInt(seg.sim_day))return false;
+ const p=seg.recorded_payload;
+ if(!traceObj(p)||p.advance_id!==advanceId||!traceStr(p.tier)||!traceStr(p.terms_version))return false;
+ if(!['principal','draw_day','maturity_day','from_day','to_day','contractual_days','default_days','contract_bps','default_bps','posted_contract_krw','posted_default_krw'].every(key=>traceInt(p[key])))return false;
+ if(!traceFrac(p.cumulative_contract_exact)||!traceFrac(p.cumulative_default_exact))return false;
+ if(p.recovery_witness!==undefined){
+  const rw=p.recovery_witness;
+  if(!traceObj(rw)||rw.policy_version!=='DEFAULT_RECOVERY_V1'||!traceInt(rw.denominator)||!(rw.stop_day===null||traceInt(rw.stop_day)))return false;
+ }
+ const comp=seg.components;
+ if(totalsStatus==='COMPUTED')return traceObj(comp)&&comp.status==='COMPUTED'&&traceComp(comp.contract)&&traceComp(comp.default);
+ return traceStatusBlock(comp)&&comp.status===totalsStatus;
+}
+function tracePaymentValid(pay,advanceId){
+ if(!traceObj(pay)||!traceInt(pay.overlay_index)||!traceStr(pay.overlay_id)||!traceInt(pay.after_journal_index)||!traceInt(pay.sim_day))return false;
+ if(pay.payment_basis!=='UNVERIFIED_ASSERTED'||!['repayment','RECOVERY'].includes(pay.kind))return false;
+ const p=pay.recorded_payload;
+ if(!traceObj(p))return false;
+ if(pay.kind==='repayment'){
+  if(p.advance_ref!==advanceId||p.label!=='SIMULATED'||p.basis!=='SIM_REPAY_MEMO')return false;
+  if(!traceInt(p.amount_krw)||!traceInt(p.unapplied_before_krw))return false;
+  if(!traceObj(p.allocation)||!['default_interest_krw','interest_krw','principal_krw','unapplied_after_krw'].every(key=>traceInt(p.allocation[key])))return false;
+  if(!traceObj(p.witness)||!['denominator','paid_interest_krw','paid_default_krw','principal_before_krw'].every(key=>traceInt(p.witness[key]))||!traceDigits(p.witness.accrued_interest_num)||!traceDigits(p.witness.accrued_default_num))return false;
+  if(!traceObj(p.terms_binding)||!traceStr(p.terms_binding.terms_version))return false;
+  if(!(p.f04_operation_id===null||traceStr(p.f04_operation_id))||!(p.f04_receipt_ref===null||traceStr(p.f04_receipt_ref)))return false;
+  if(p.evidence_ref!==undefined&&typeof p.evidence_ref!=='string')return false;
+  if(p.proposal_id!==undefined&&typeof p.proposal_id!=='string')return false;
+ }else{
+  if(p.advance_id!==advanceId||!traceInt(p.amount_krw)||!['POST_DEFAULT','POST_WRITEOFF'].includes(p.phase))return false;
+  if(p.phase==='POST_DEFAULT'&&(!traceObj(p.allocation)||!['default_interest_krw','interest_krw','principal_krw'].every(key=>traceInt(p.allocation[key]))))return false;
+  if(p.phase==='POST_WRITEOFF'&&p.residual_claim_krw!==undefined&&!traceInt(p.residual_claim_krw))return false;
+ }
+ if(pay.f04_receipt!==null&&(!traceObj(pay.f04_receipt)||!traceStr(pay.f04_receipt.operation_id)||pay.f04_receipt.outcome!=='ACCEPTED'||pay.f04_receipt.funds_executed!==false||pay.f04_receipt.economic_finality_claimed!==false))return false;
+ if(pay.f04_journal_row!==null&&(!traceObj(pay.f04_journal_row)||!traceInt(pay.f04_journal_row.journal_index)||!traceObj(pay.f04_journal_row.entry)||!traceStr(pay.f04_journal_row.entry.op)||!traceStr(pay.f04_journal_row.entry.idempotency_key)||pay.f04_journal_row.entry.advance_id!==advanceId))return false;
+ return true;
+}
+function traceEventValid(ev){
+ return traceObj(ev)&&traceInt(ev.overlay_index)&&traceStr(ev.overlay_id)&&traceInt(ev.after_journal_index)&&traceInt(ev.sim_day)&&TRACE_EVENT_KINDS.includes(ev.kind)&&traceObj(ev.recorded_payload);
+}
+function traceDiagValid(diag){
+ return traceObj(diag)&&TRACE_DIAG_SCOPES.includes(diag.scope)&&TRACE_DIAG_STATUSES.includes(diag.status)&&traceStr(diag.reason);
+}
+function traceValid(body,expected){
+ if(!traceObj(body)||body.format!=='KIX_CAPITAL_INTEREST_TRACE_V1'||body.label!=='SIMULATED'||body.mode!=='READ_ONLY_INTEREST_TRACE'||body.clock_source!=='SIM_LOGICAL_CLOCK')return false;
+ if(body.funds_executed!==false||body.workspace_mutated!==false||body.write_authorized!==false)return false;
+ if(typeof body.drawn!=='boolean'||!traceInt(body.sim_day))return false;
+ if(body.advance_id!==expected.advanceId||body.instance_id!==expected.instanceId)return false;
+ if(!digestOk(body.trace_digest)||!digestOk(body.observed_state_digest))return false;
+ const cut=body.cut;
+ if(!traceObj(cut)||!digestOk(cut.state_digest)||!digestOk(cut.overlay_state_digest)||!traceInt(cut.journal_length)||!traceInt(cut.overlay_journal_length)||!traceTermsBindingValid(cut.terms_binding))return false;
+ if(cut.state_digest!==body.observed_state_digest||cut.state_digest!==expected.stateDigest)return false;
+ if(!traceTotalsValid(body.totals))return false;
+ if(expected.overlayCut){
+  if(cut.overlay_state_digest!==expected.overlayCut.overlay_state_digest||body.sim_day!==expected.overlayCut.sim_day)return false;
+ }else{
+  if(!expected.termsUnavailable||!traceStatusBlock(body.totals)||body.totals.status!=='NOT_BOUND')return false;
+ }
+ if(expected.manifest){
+  const entries=expected.manifest.sections?.journal?.body?.entries;
+  if(!Array.isArray(entries)||entries.length!==cut.journal_length)return false;
+  if(expected.manifest.format==='KIX_CAPITAL_EXPORT_MANIFEST_V3'){
+   const ov=expected.manifest.sections?.overlay?.body;
+   if(!ov||ov.overlay_state_digest!==cut.overlay_state_digest||!Array.isArray(ov.journal)||ov.journal.length!==cut.overlay_journal_length)return false;
+  }else if(cut.overlay_journal_length!==0)return false;
+ }
+ if(!Array.isArray(body.segments)||!Array.isArray(body.payments)||!Array.isArray(body.events)||!Array.isArray(body.diagnostics))return false;
+ if(!body.segments.every(seg=>traceSegmentValid(seg,body.advance_id,body.totals.status)))return false;
+ if(!body.payments.every(pay=>tracePaymentValid(pay,body.advance_id)))return false;
+ if(!body.events.every(traceEventValid)||!body.diagnostics.every(traceDiagValid))return false;
+ return true;
+}
+function traceManifestMatches(trace,manifest){
+ if(!trace||!manifest||!manifest.sections)return false;
+ const entries=manifest.sections.journal?.body?.entries;
+ if(!Array.isArray(entries)||entries.length!==trace.cut.journal_length)return false;
+ if(manifest.format==='KIX_CAPITAL_EXPORT_MANIFEST_V3'){
+  const ov=manifest.sections.overlay?.body;
+  return !!ov&&ov.overlay_state_digest===trace.cut.overlay_state_digest&&Array.isArray(ov.journal)&&ov.journal.length===trace.cut.overlay_journal_length;
+ }
+ return trace.cut.overlay_journal_length===0;
+}
+function navigateTraceEvidence(ref){
+ if(!traceState.data||traceState.data.advance_id!==selected)return;
+ clearEvidenceHighlights();
+ const drilldown=$('desk-trace-drilldown'),title=$('desk-trace-drilldown-title'),pre=$('desk-trace-drilldown-json'),nav=$('desk-trace-nav-status');
+ drilldown.hidden=false;
+ title.textContent=`선택한 근거 상세 · ${ref.label}`;
+ pre.textContent=JSON.stringify(ref.detail,null,2);
+ if(ref.unlinkedF04){
+  nav.textContent=`F04 영수증·저널 연계 없음 (${ref.label}) · 패널 상세에 오버레이 기록 원본을 표시했습니다.`;
+  drilldown.focus();
+  return;
+ }
+ if(!traceManifestMatches(traceState.data,deskData?.manifest)){
+  nav.textContent=`매니페스트 근거 표를 사용할 수 없거나 절단면이 다릅니다 (${ref.label}) · 패널 상세에 원본을 표시했습니다.`;
+  drilldown.focus();
+  return;
+ }
+ const auditVisible=!$('desk-audit').hidden&&!$('desk-audit-content').hidden&&$('desk-audit-chain').rows.length>0;
+ const timelineVisible=$('desk-timeline-rows').rows.length>0;
+ const matchRow=tbody=>{
+  const rows=[...tbody.rows];
+  if(ref.matchKind==='overlay')return rows.find(tr=>tr.dataset.overlayId===String(ref.overlayId)&&tr.dataset.overlayIndex===String(ref.overlayIndex));
+  if(ref.matchKind==='f04')return rows.find(tr=>tr.dataset.operationId===String(ref.operationId)&&(ref.journalIndex===null||tr.dataset.journalIndex===String(ref.journalIndex)));
+  return null;
+ };
+ let target=null,where='';
+ if(auditVisible){
+  target=matchRow($('desk-audit-chain'));
+  if(target)where='auditor 근거 체인(#desk-audit-chain)';
+ }
+ if(!target&&timelineVisible){
+  target=matchRow($('desk-timeline-rows'));
+  if(target)where=auditVisible?'사례 타임라인(#desk-timeline-rows · auditor 체인 대체)':(currentRole()==='auditor'?'사례 타임라인(#desk-timeline-rows · auditor 체인 비활성 대체)':'사례 타임라인(#desk-timeline-rows)');
+ }
+ if(target){
+  target.dataset.evidenceSelected='true';
+  target.scrollIntoView({block:'nearest'});
+  target.focus();
+  nav.textContent=`근거 이동 완료 · ${ref.label} → ${where} (패널 상세에도 원본 표시)`;
+ }else{
+  nav.textContent=`일치하는 근거 행을 찾지 못했습니다 (${ref.label}) · 패널 상세에 기록 원본을 표시했습니다.`;
+  drilldown.focus();
+ }
+}
+function traceFacts(targetId,rows){
+ $(targetId).replaceChildren(...rows.flatMap(([field,label,value])=>{
+  const dt=textElement('dt',label),dd=textElement('dd',value);
+  dd.dataset.field=field;
+  return [dt,dd];
+ }));
+}
+function traceRefButton(label,ariaLabel,ref){
+ const button=textElement('button',label);
+ button.type='button';
+ button.setAttribute('aria-label',ariaLabel);
+ button.onclick=()=>navigateTraceEvidence(ref);
+ return button;
+}
+function paintInterestTrace(body){
+ traceState.data=body;
+ const t=body.totals;
+ const nextState=t.status==='NOT_BOUND'?'unavailable':(t.status==='NOT_APPLICABLE'||(body.segments.length===0&&body.payments.length===0&&body.events.length===0))?'empty':'ready';
+ const statusMsg=nextState==='unavailable'
+  ?`SIMULATED · NOT_BOUND · ${body.advance_id} · ${fmtRaw(t.reason)} · 계산된 합계·구성 수치를 표시하지 않습니다.`
+  :nextState==='empty'
+   ?(t.status==='NOT_APPLICABLE'
+     ?`SIMULATED · EMPTY · ${body.advance_id} · NOT_APPLICABLE (${fmtRaw(t.reason)}) · 인출 전 사례라 발생 이력이 없습니다.`
+     :`SIMULATED · EMPTY · ${body.advance_id} · COMPUTED · ${body.diagnostics.map(d=>d.reason).join(' · ')||'NO_POSTINGS_YET'} · 아직 게시된 이자 구간이 없습니다.`)
+   :`SIMULATED · READY · ${body.advance_id} · sim_day=${fmtRaw(body.sim_day)} · 구간 ${fmtRaw(body.segments.length)}건 · 지급·회수 ${fmtRaw(body.payments.length)}건 · 이벤트 ${fmtRaw(body.events.length)}건 · 서버 기록 그대로 표시(브라우저 계산 없음)`;
+ traceSetState(nextState,statusMsg);
+ $('desk-trace-body').hidden=false;
+ const binding=body.cut.terms_binding;
+ traceFacts('desk-trace-cut',[
+  ['advance_id','advance_id',fmtRaw(body.advance_id)],
+  ['label_mode','label · mode',`${fmtRaw(body.label)} · ${fmtRaw(body.mode)}`],
+  ['drawn_clock','drawn · sim_day · clock_source',`drawn=${fmtRaw(body.drawn)} · sim_day=${fmtRaw(body.sim_day)} · ${fmtRaw(body.clock_source)}`],
+  ['trace_digest','trace_digest',fmtRaw(body.trace_digest)],
+  ['state_digest','cut.state_digest',fmtRaw(body.cut.state_digest)],
+  ['overlay_state_digest','cut.overlay_state_digest',fmtRaw(body.cut.overlay_state_digest)],
+  ['lengths','journal_length · overlay_journal_length',`journal=${fmtRaw(body.cut.journal_length)} · overlay=${fmtRaw(body.cut.overlay_journal_length)}`],
+  ['terms_binding','cut.terms_binding',binding?`${fmtRaw(binding.terms_version)} · ${fmtRaw(binding.status)} · sim_day=${fmtRaw(binding.sim_day)}`:'null'],
+  ['non_execution','non-execution flags',`funds_executed=${fmtRaw(body.funds_executed)} · workspace_mutated=${fmtRaw(body.workspace_mutated)} · write_authorized=${fmtRaw(body.write_authorized)}`],
+ ]);
+ if(t.status!=='COMPUTED'){
+  traceFacts('desk-trace-totals',[
+   ['status','totals.status',fmtRaw(t.status)],
+   ['reason','totals.reason',fmtRaw(t.reason)],
+  ]);
+ }else{
+  const rp=t.due_reader.recovery_position;
+  traceFacts('desk-trace-totals',[
+   ['status','totals.status · reconciled',`${fmtRaw(t.status)} · reconciled=${fmtRaw(t.reconciled)}`],
+   ['posted_krw','posted_krw (계약 · 연체 분리)',`contract=${fmtKrw(t.posted_krw.contract)} KRW · default=${fmtKrw(t.posted_krw.default)} KRW`],
+   ['cumulative_exact','cumulative_exact (정확 분수)',`contract=${fmtRaw(t.cumulative_exact.contract)} · default=${fmtRaw(t.cumulative_exact.default)}`],
+   ['due_reader','due_reader (미지급 잔액)',`interest_due_krw=${fmtKrw(t.due_reader.interest_due_krw)} KRW · default_interest_due_krw=${fmtKrw(t.due_reader.default_interest_due_krw)} KRW`],
+   ['repayment','repayment (UNVERIFIED_ASSERTED)',`postings=${fmtRaw(t.repayment.postings)} · default=${fmtKrw(t.repayment.paid_default_krw)} KRW · interest=${fmtKrw(t.repayment.paid_interest_krw)} KRW · principal=${fmtKrw(t.repayment.principal_krw)} KRW · unapplied=${fmtKrw(t.repayment.unapplied_cash_krw)} KRW`],
+   ['recovery_paid','recovery_paid (UNVERIFIED_ASSERTED)',`default=${fmtKrw(t.recovery_paid.paid_default_krw)} KRW · interest=${fmtKrw(t.recovery_paid.paid_interest_krw)} KRW · principal=${fmtKrw(t.recovery_paid.principal_recovered_krw)} KRW`],
+   ['writeoff_adjustments','writeoff_adjustments',`principal=${fmtKrw(t.writeoff_adjustments.writeoff_principal_krw)} KRW · accrued_reversed=${fmtKrw(t.writeoff_adjustments.accrued_interest_reversed_krw)} KRW · suspended_released=${fmtKrw(t.writeoff_adjustments.suspended_interest_released_krw)} KRW`],
+   ['residual_recovery_krw','residual_recovery_krw',`${fmtKrw(t.residual_recovery_krw)} KRW`],
+   ['recovery_fold','recovery_fold',`written_off=${fmtKrw(t.recovery_fold.written_off_krw)} KRW · residual_claim=${t.recovery_fold.residual_claim_krw===null?'—':`${fmtKrw(t.recovery_fold.residual_claim_krw)} KRW`} · writeoff_sim_day=${fmtRaw(t.recovery_fold.writeoff_sim_day)}`],
+   ['recovery_position','due_reader.recovery_position',rp?`principal=${fmtKrw(rp.principal_krw)} KRW · interest=${fmtKrw(rp.interest_krw)} KRW · default=${fmtKrw(rp.default_interest_krw)} KRW · claim=${fmtKrw(rp.claim_krw)} KRW`:'null'],
+  ]);
+ }
+ $('desk-trace-diagnostics').replaceChildren(...(body.diagnostics.length
+  ?body.diagnostics.map(d=>textElement('li',`${fmtRaw(d.scope)} · ${fmtRaw(d.status)} · ${fmtRaw(d.reason)}`))
+  :[textElement('li','진단 경고 없음')]));
+ const segBody=$('desk-trace-segments');
+ if(!body.segments.length){
+  const tr=document.createElement('tr'),td=textElement('td',`기록된 발생 구간 없음 (${body.diagnostics.map(d=>d.reason).join(' · ')||'empty'})`);
+  td.colSpan=6;tr.append(td);segBody.replaceChildren(tr);
+ }else{
+  segBody.replaceChildren(...body.segments.map(seg=>{
+   const tr=document.createElement('tr'),p=seg.recorded_payload,comp=seg.components;
+   tr.dataset.overlayIndex=String(seg.overlay_index);tr.dataset.overlayId=seg.overlay_id;
+   const formatBucket=bucket=>{
+    if(comp.status!=='COMPUTED')return `${fmtRaw(comp.status)} · ${fmtRaw(comp.reason)}`;
+    const c=comp[bucket];
+    return `posted=${fmtKrw(c.posted_krw)} KRW · inc=${fmtRaw(c.exact_increment)} · cum=${fmtRaw(c.cumulative_before)}→${fmtRaw(c.cumulative_after)} · rem=${fmtRaw(c.remainder_before)}→${fmtRaw(c.remainder_after)}`;
+   };
+   const witness=p.recovery_witness?` · stop_day=${fmtRaw(p.recovery_witness.stop_day)}`:'';
+   const cells=[
+    `#${fmtRaw(seg.overlay_index)} · ${fmtRaw(seg.overlay_id)} · @${fmtRaw(seg.after_journal_index)} · sim_day=${fmtRaw(seg.sim_day)}`,
+    `from=${fmtRaw(p.from_day)}→to=${fmtRaw(p.to_day)} · draw=${fmtRaw(p.draw_day)} · maturity=${fmtRaw(p.maturity_day)} · tier=${fmtRaw(p.tier)}${witness}`,
+    `principal=${fmtKrw(p.principal)} KRW · contract=${fmtRaw(p.contract_bps)}bps(${fmtRaw(p.contractual_days)}d) · default=${fmtRaw(p.default_bps)}bps(${fmtRaw(p.default_days)}d)`,
+    formatBucket('contract'),
+    formatBucket('default'),
+   ];
+   for(const value of cells)tr.append(textElement('td',value));
+   const refTd=document.createElement('td'),links=document.createElement('div');
+   links.className='trace-links';
+   links.append(traceRefButton(`오버레이 #${fmtRaw(seg.overlay_index)}`,`구간 오버레이 항목 ${seg.overlay_index} (${seg.overlay_id}) 근거 이동`,{
+    matchKind:'overlay',overlayId:seg.overlay_id,overlayIndex:seg.overlay_index,
+    label:`segment #${seg.overlay_index} (${seg.overlay_id})`,detail:seg,
+   }));
+   refTd.append(links);tr.append(refTd);
+   return tr;
+  }));
+ }
+ const payBody=$('desk-trace-payments');
+ if(!body.payments.length){
+  const tr=document.createElement('tr'),td=textElement('td','기록된 상환·회수 증거 없음');
+  td.colSpan=5;tr.append(td);payBody.replaceChildren(tr);
+ }else{
+  payBody.replaceChildren(...body.payments.map(pay=>{
+   const tr=document.createElement('tr'),p=pay.recorded_payload;
+   tr.dataset.overlayIndex=String(pay.overlay_index);tr.dataset.overlayId=pay.overlay_id;tr.dataset.kind=pay.kind;
+   const amountText=pay.kind==='repayment'
+    ?`amount=${fmtKrw(p.amount_krw)} KRW · default=${fmtKrw(p.allocation.default_interest_krw)} KRW · interest=${fmtKrw(p.allocation.interest_krw)} KRW · principal=${fmtKrw(p.allocation.principal_krw)} KRW · unapplied=${fmtKrw(p.unapplied_before_krw)}→${fmtKrw(p.allocation.unapplied_after_krw)} KRW`
+    :(p.phase==='POST_DEFAULT'
+      ?`amount=${fmtKrw(p.amount_krw)} KRW · default=${fmtKrw(p.allocation.default_interest_krw)} KRW · interest=${fmtKrw(p.allocation.interest_krw)} KRW · principal=${fmtKrw(p.allocation.principal_krw)} KRW · ${fmtRaw(p.waterfall_step)}`
+      :`amount=${fmtKrw(p.amount_krw)} KRW · POST_WRITEOFF · residual_claim=${p.residual_claim_krw===undefined?'—':`${fmtKrw(p.residual_claim_krw)} KRW`} · ${fmtRaw(p.waterfall_step)}`);
+   const witnessText=pay.kind==='repayment'
+    ?`f04_op=${fmtRaw(p.f04_operation_id)} · f04_rcpt=${fmtRaw(p.f04_receipt_ref)}${p.evidence_ref?` · evidence=${fmtRaw(p.evidence_ref)}`:''}${p.proposal_id?` · proposal=${fmtRaw(p.proposal_id)}`:''} · denom=${fmtRaw(p.witness.denominator)}`
+    :`quote_ref=${fmtRaw(p.quote_ref)} · f04_op=null`;
+   const cells=[
+    `#${fmtRaw(pay.overlay_index)} · ${fmtRaw(pay.overlay_id)} · @${fmtRaw(pay.after_journal_index)} · sim_day=${fmtRaw(pay.sim_day)}`,
+    `${fmtRaw(pay.kind)} · ${fmtRaw(pay.payment_basis)}${pay.kind==='RECOVERY'?` · ${fmtRaw(p.phase)}`:''}`,
+    amountText,
+    witnessText,
+   ];
+   for(const value of cells)tr.append(textElement('td',value));
+   const refTd=document.createElement('td'),links=document.createElement('div');
+   links.className='trace-links';
+   links.append(traceRefButton(`오버레이 #${fmtRaw(pay.overlay_index)}`,`지급 오버레이 항목 ${pay.overlay_index} (${pay.overlay_id}) 근거 이동`,{
+    matchKind:'overlay',overlayId:pay.overlay_id,overlayIndex:pay.overlay_index,
+    label:`${pay.kind} #${pay.overlay_index} (${pay.overlay_id})`,detail:pay,
+   }));
+   const linkedOp=pay.f04_journal_row?.entry?.idempotency_key??(pay.kind==='repayment'?p.f04_operation_id:null);
+   if(linkedOp){
+    const jIdx=pay.f04_journal_row?pay.f04_journal_row.journal_index:null;
+    links.append(traceRefButton(`F04 영수증 #${jIdx===null?'—':fmtRaw(jIdx)}`,`연결 F04 영수증 ${linkedOp} 근거 이동`,{
+     matchKind:'f04',operationId:linkedOp,journalIndex:jIdx,
+     label:`F04 receipt ${linkedOp}`,detail:{f04_receipt:pay.f04_receipt,f04_journal_row:pay.f04_journal_row,recorded_payload:pay.recorded_payload},
+    }));
+   }else{
+    links.append(traceRefButton('F04 연계 없음 (상세)',`지급 ${pay.overlay_id} F04 연계 없음 상세 보기`,{
+     unlinkedF04:true,label:`${pay.kind} #${pay.overlay_index} (${pay.overlay_id}) · f04=null`,detail:pay,
+    }));
+   }
+   refTd.append(links);tr.append(refTd);
+   return tr;
+  }));
+ }
+ const evBody=$('desk-trace-events');
+ if(!body.events.length){
+  const tr=document.createElement('tr'),td=textElement('td','기록된 맥락 이벤트 없음');
+  td.colSpan=5;tr.append(td);evBody.replaceChildren(tr);
+ }else{
+  evBody.replaceChildren(...body.events.map(ev=>{
+   const tr=document.createElement('tr');
+   tr.dataset.overlayIndex=String(ev.overlay_index);tr.dataset.overlayId=ev.overlay_id;tr.dataset.kind=ev.kind;
+   const scalars=Object.entries(ev.recorded_payload).filter(([key,val])=>key!=='advance_id'&&['string','number','boolean'].includes(typeof val)).map(([key,val])=>`${key}=${val}`).join(' · ');
+   const cells=[
+    `#${fmtRaw(ev.overlay_index)} · ${fmtRaw(ev.overlay_id)} · @${fmtRaw(ev.after_journal_index)}`,
+    fmtRaw(ev.sim_day),
+    fmtRaw(ev.kind),
+    scalars||JSON.stringify(ev.recorded_payload),
+   ];
+   for(const value of cells)tr.append(textElement('td',value));
+   const refTd=document.createElement('td'),links=document.createElement('div');
+   links.className='trace-links';
+   links.append(traceRefButton(`오버레이 #${fmtRaw(ev.overlay_index)}`,`이벤트 오버레이 항목 ${ev.overlay_index} (${ev.overlay_id}) 근거 이동`,{
+    matchKind:'overlay',overlayId:ev.overlay_id,overlayIndex:ev.overlay_index,
+    label:`event ${ev.kind} #${ev.overlay_index} (${ev.overlay_id})`,detail:ev,
+   }));
+   refTd.append(links);tr.append(refTd);
+   return tr;
+  }));
+ }
+ $('desk-trace-raw').textContent=JSON.stringify(body,null,2);
+ $('desk-trace-nav-status').textContent='';
+ $('desk-trace-drilldown').hidden=true;
+ $('desk-trace-drilldown-json').textContent='';
+}
+async function loadInterestTrace(){
+ if(busy||refreshInFlight||!deskOpen()||!traceAllowed()||!selected||!state||!deskData||deskData.forbidden)return;
+ const epoch=++traceState.epoch;
+ const capturedState=state,capturedDesk=deskData,capturedToken=sessionToken;
+ const capturedRole=currentRole(),capturedSession=sessionGeneration,capturedRefresh=refreshGeneration;
+ const id=selected,cutKey=traceCutKey();
+ const current=()=>epoch===traceState.epoch&&deskOpen()&&traceAllowed()&&!refreshInFlight&&state===capturedState&&deskData===capturedDesk&&sessionToken===capturedToken&&currentRole()===capturedRole&&sessionGeneration===capturedSession&&refreshGeneration===capturedRefresh&&selected===id;
+ traceState.open=true;traceState.data=null;traceState.caseId=id;traceState.cutKey=cutKey;traceState.stateRef=capturedState;traceState.deskRef=capturedDesk;
+ clearTraceContent();
+ traceSetState('loading',`${id} · SIMULATED 이자 설명을 조회하는 중입니다…`);
+ updateTraceControls();
+ try{
+  const body=await request(`/api/cases/${encodeURIComponent(id)}/interest-trace?instance_id=${encodeURIComponent(capturedState.instance_id)}`,{current});
+  if(!current())return;
+  const snapReasons=Array.isArray(capturedDesk.snapshot?.completeness?.reasons)?capturedDesk.snapshot.completeness.reasons:[];
+  const termsUnavailable=capturedState.terms?.status==='NOT_BOUND'||capturedDesk.snapshot?.completeness?.terms==='NOT_BOUND'||snapReasons.includes('TERMS_NOT_BOUND')||snapReasons.includes('DRAW_RECEIPT_GATE_MISSING');
+  const expected={
+   advanceId:id,instanceId:capturedState.instance_id,stateDigest:capturedState.state_digest,
+   overlayCut:traceCut(capturedDesk),manifest:capturedDesk.manifest||null,termsUnavailable,
+  };
+  if(!traceValid(body,expected))throw Error('INVALID_INTEREST_TRACE');
+  paintInterestTrace(body);
+ }catch(error){
+  if(!current())return;
+  clearTraceContent();
+  traceState.data=null;
+  const code=error?.message||'REQUEST_FAILED';
+  const detail=error?.knownRejection&&error?.detail?.reason?` · ${error.detail.reason}`:'';
+  traceSetState('error',`${id} · 이자 설명 조회·검증 실패 (${code}${detail}) · 부분·이전 수치를 표시하지 않습니다. 다시 시도하거나 데스크를 새로고침하세요.`);
+ }finally{
+  if(epoch===traceState.epoch)updateTraceControls();
+ }
+}
+function syncInterestTrace(){
+ if(!deskOpen()||!state){invalidateInterestTrace('idle');return;}
+ if(!traceAllowed()){invalidateInterestTrace('forbidden');return;}
+ if(!deskData||deskData.forbidden){invalidateInterestTrace(deskData?.forbidden?'forbidden':'idle');return;}
+ const cutKey=traceCutKey();
+ const changed=traceState.caseId!==selected||traceState.cutKey!==cutKey||traceState.stateRef!==state||traceState.deskRef!==deskData;
+ if(!changed){updateTraceControls();return;}
+ const wasOpen=traceState.open;
+ ++traceState.epoch;
+ traceState.data=null;traceState.caseId=selected??null;traceState.cutKey=cutKey;traceState.stateRef=state;traceState.deskRef=deskData;
+ clearTraceContent();
+ if(wasOpen&&selected&&!busy&&!refreshInFlight){
+  traceState.open=true;
+  void loadInterestTrace();
+ }else{
+  traceState.open=false;
+  traceSetState('idle',selected?`${selected} · 이자 설명 열기(GET)를 눌러 서버 기록을 조회하세요.`:'사례를 선택한 뒤 이자 설명 열기(GET)를 눌러 서버 기록을 조회하세요.');
+  updateTraceControls();
+ }
+}
+function closeInterestTrace(){
+ ++traceState.epoch;
+ traceState.open=false;traceState.data=null;
+ clearTraceContent();
+ traceSetState('idle',selected?`${selected} · 이자 설명을 닫았습니다. 다시 보려면 이자 설명 열기(GET)를 누르세요.`:'이자 설명을 닫았습니다.');
+ updateTraceControls();
+ $('desk-trace-open')?.focus();
+}
+$('desk-trace-open').onclick=()=>{void loadInterestTrace();};
+$('desk-trace-close').onclick=()=>{closeInterestTrace();};
+// INTEREST TRACE END
 // DESK END
 $('offer-form').onsubmit=event=>{event.preventDefault();const amount=Number($('amount').value);if(!Number.isSafeInteger(amount)||amount<1||amount>1e12){notice('금액은 1부터 10¹² 사이의 정수여야 합니다.',true);return;}command('offer','sim-'+crypto.randomUUID().slice(0,12),{fixture_id:$('fixture').value,amount});};
 $('repay').onclick=()=>{const c=state.cases.find(item=>item.advance_id===selected);const amount=Number($('repay-amount').value);if(!Number.isSafeInteger(amount)||amount<1){notice('상환 메모 금액은 양의 정수여야 합니다.',true);return;}command('repay',selected,{amount,sequence:c.next_repayment_sequence});};
@@ -1628,7 +2257,9 @@ $('recover').onclick=()=>pendingAction(async original=>{
     notice('SIMULATED · 원 오버레이 요청이 서버에 반영되어 있습니다.');
    }
   }else{
-   const receipt=await request(`/api/operations/${encodeURIComponent(original.operation_id)}?instance_id=${encodeURIComponent(original.instance_id)}`);
+   // Looking up a pending command from an older instance can legitimately return SESSION_CHANGED.
+   const current=code=>code!=='SESSION_CHANGED'||original.instance_id===state.instance_id;
+   const receipt=await request(`/api/operations/${encodeURIComponent(original.operation_id)}?instance_id=${encodeURIComponent(original.instance_id)}`,{current});
    validateReceipt(receipt,original);clearMatching(original);showReceipt(receipt);
   }
   return true;
@@ -1682,14 +2313,14 @@ $('scenario-select').onchange=async()=>{
  const id=$('scenario-select').value,epoch=++scenarioEpoch;$('scenario-detail').hidden=true;$('scenario-comparison').replaceChildren();
  if(!id){$('scenario-description').textContent='';return;}
  try{
-  const response=await request(`/api/scenarios/${encodeURIComponent(id)}`);
+  const response=await request(`/api/scenarios/${encodeURIComponent(id)}`,{current:()=>epoch===scenarioEpoch});
   if(epoch!==scenarioEpoch)return;
   if(response.instance_id!==state.instance_id||response.source_commit!==state.source_commit||response.scenario?.id!==id||response.scenario.workspace_mutated!==false||response.scenario.funds_executed!==false)throw Error('INVALID_SCENARIO');
   scenarioData=response;const sc=response.scenario;$('scenario-description').textContent=sc.description;
   $('scenario-steps').replaceChildren(...['청구 인식',...sc.steps.map(s=>s.label)].map((label,i)=>{const li=document.createElement('li'),b=textElement('button',`${i}. ${label}`);b.onclick=()=>renderScenarioStep(i);li.append(b);return li;}));
   $('scenario-detail').hidden=false;renderScenarioStep(sc.steps.length);
   if(id.startsWith('shortfall-')){
-   const otherId=id==='shortfall-platform'?'shortfall-organizer':'shortfall-platform';const other=await request(`/api/scenarios/${otherId}`);
+   const otherId=id==='shortfall-platform'?'shortfall-organizer':'shortfall-platform';const other=await request(`/api/scenarios/${otherId}`,{current:()=>epoch===scenarioEpoch});
    if(epoch!==scenarioEpoch)return;
    if(other.instance_id!==response.instance_id||other.source_commit!==response.source_commit||other.scenario?.id!==otherId)throw Error('INVALID_COMPARISON');
    const table=document.createElement('table');table.className='comparison-table';table.append(textElement('caption','고정 시험 순서 비교 · 어느 쪽도 운영 기본 정책이 아닙니다. 잔여 의무 KRW 합성 단위'));
@@ -1703,7 +2334,7 @@ $('preview-draw').onclick=async()=>{
  if(!originalCase)return;
  if(!can('projection:read')){notice(`역할 경계: ${permissionReason('projection:read')}`,true);return;}
  $('preview-draw').disabled=true;
- try{const r=await request(`/api/preview/${encodeURIComponent(originalCase)}?instance_id=${encodeURIComponent(instance)}`);
+ try{const r=await request(`/api/preview/${encodeURIComponent(originalCase)}?instance_id=${encodeURIComponent(instance)}`,{current:()=>selected===originalCase});
   if(selected!==originalCase||state.instance_id!==instance)return;
   if(r.instance_id!==instance||r.advance_id!==originalCase||r.workspace_mutated!==false||r.write_authorized!==false)throw Error('INVALID_PREVIEW');
   if(r.observed_state_digest!==digest||state.state_digest!==digest){$('preview-result').textContent='조회 중 상태가 바뀌었습니다. 최신 상태를 확인한 뒤 다시 점검하세요. 새 실행을 허용하지 않습니다.';return;}
@@ -1717,6 +2348,8 @@ $('role').addEventListener('change',async()=>{
   return;
  }
  const role=currentRole();rememberRole(role);sessionGeneration++;invalidateRefresh();
+ invalidateDeskDiag('역할이 바뀌어 이전 진단 값을 지웠습니다.');
+ invalidateInterestTrace('role');
  if(deskOpen())resetDeskView();
  busy=true;fence();
  try{

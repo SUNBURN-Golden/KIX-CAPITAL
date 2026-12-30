@@ -23,22 +23,37 @@ from settlement_variance import VarianceObservationError, observe_settlement_var
 from shared_exposure import SharedExposureError, observe_shared_exposure
 
 PROVENANCE = 'MOCK_CREDIT_F04_ONLY'
+_OWNERSHIP_FLAGS = ('ownership_mutated', 'ticket_ownership_authoritative')
+_FALSE_FLAGS = (
+    'funds_executed', 'economic_finality_claimed', 'bank_debit_observed', 'repayment_observed',
+    'underwriting_executed', 'kyc_executed', 'effects_executed', 'interest_defined', 'durable',
+    *_OWNERSHIP_FLAGS,
+)
 
 
-def simulated_receipt(receipt):
-    """Legacy rows may lack labels, but cannot assert real effects."""
+def receipt_violation(receipt):
+    """Path to a contradictory simulation claim, or None for a consistent receipt."""
     result = receipt.get('result')
     credit = result.get('credit') if type(result) is dict else None
-    for row in (receipt, result, credit):
+    for path, row in (((), receipt), (('result',), result), (('result', 'credit'), credit)):
         if type(row) is not dict:
             continue
         if row.get('provenance', PROVENANCE) != PROVENANCE:
-            return False
-        if any(row.get(flag, False) is not False for flag in (
-                'funds_executed', 'economic_finality_claimed', 'bank_debit_observed',
-                'repayment_observed', 'underwriting_executed', 'kyc_executed', 'effects_executed')):
-            return False
-    return True
+            return (*path, 'provenance')
+        for flag in _FALSE_FLAGS:
+            if row.get(flag, False) is not False:
+                return (*path, flag)
+    # Current F04 credit views carry both explicit ownership disclaimers.
+    # A legacy partial view may lack the credit provenance and these fields.
+    if type(credit) is dict and credit.get('provenance') == PROVENANCE:
+        for flag in _OWNERSHIP_FLAGS:
+            if flag not in credit:
+                return ('result', 'credit', flag)
+    return None
+
+
+def simulated_receipt(receipt):
+    return receipt_violation(receipt) is None
 
 
 def matches_workspace_state_digest(book, expected):

@@ -336,6 +336,236 @@ class AuditBytesTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), raw)
 
 
+
+def seed_reason_workspace(directory):
+    from capital.service import CapitalService
+    from tests.test_provider_capture_recon import command, payload
+    from tests.test_capital import OperatorReasonTests
+    from tests.test_repayment_posting import body
+    from tests.test_overlay import draw_book
+    port = FileWorkspace.open(directory)
+    try:
+        service = CapitalService(port)
+        service.execute(OperatorReasonTests.command(service, operator_reason='SIMULATED offer context'))
+        draw_book(service)
+        service.overlay_command(dict(instance_id=service.instance_id, operation_id='reason-clock', op='advance_day',
+            from_sim_day=0, to_sim_day=1, reason='SIMULATED tick', operator_reason='SIMULATED clock context'))
+        service.overlay_command(body(service, 'reason-payment', 1, operator_reason='SIMULATED payment context'))
+        fact = command(service, 'reason-fact',
+                       payload(sim_day=1, effective_sim_day=1, captured_sim_day=1), at_sim_day=1)
+        service.overlay_command({**fact, 'operator_reason': 'SIMULATED fact context'})
+    finally:
+        port.close()
+
+
+class OperatorReasonAuditTests(unittest.TestCase):
+    def _assert_restore_and_audit(self, storage, raw, *, oversized):
+        from unittest.mock import patch
+        from capital.evidence import pack_document
+
+        storage.path.write_bytes(raw)
+        status = 'WORKSPACE_UNREADABLE' if oversized else 'ACTIVE'
+        self.assertEqual(CapitalService(storage).workspace_status, status)
+        with patch('capital.service.overlay.load_bounds', return_value=None):
+            self.assertEqual(CapitalService(storage).workspace_status, status)
+        report = audit_workspace(storage.directory)
+        self.assertEqual(report['failed_check'], 'service_restore' if oversized else None, report)
+        self.assertEqual(report['reason'], 'WORKSPACE_UNREADABLE' if oversized else None)
+        self.assertEqual(report['recon_status'], 'NOT_CHECKED' if oversized else 'MATCHED')
+        pack = pack_document(storage.directory)
+        self.assertEqual(pack['status'], 'INCOMPLETE' if oversized else 'COMPLETE')
+        self.assertEqual(pack['sections']['workspace_audit']['body']['document'], report)
+        self.assertEqual(storage.path.read_bytes(), raw)
+
+    def test_resealed_clock_reason_must_fit_the_canonical_envelope(self):
+        from capital import overlay
+
+        service = CapitalService()
+        limit = service.overlay_bounds['ENVELOPE_MAX_BYTES']
+        self.assertEqual(limit, 4 * 1024 * 1024)
+        # Build a full clock journal in one fold. The required Unicode clock
+        # reason and printable operator context both expand in canonical JSON.
+        service.overlay_command(dict(instance_id=service.instance_id, operation_id='clock-1',
+            op='advance_day', from_sim_day=0, to_sim_day=1, reason='\U0001f550' * 120, operator_reason='x'))
+        document = service.storage.load()
+        terms, clock = document['overlay']['journal']
+        clocks = [
+            {**clock, 'overlay_id': f'clock-{day}', 'sim_day': day,
+             'payload': {**clock['payload'], 'from_sim_day': day - 1, 'to_sim_day': day}}
+            for day in range(1, service.overlay_bounds['OVERLAY_MAX_ENTRIES'])
+        ]
+        section = document['overlay'] = overlay.build_section([terms, *clocks])
+        per_clock, remainder = divmod(limit - len(canonical_bytes(document)), len(clocks))
+        for index, entry in enumerate(section['journal'][1:]):
+            extra = per_clock + (index < remainder)
+            entry['payload']['operator_reason'] += '\\' * (extra // 2) + 'x' * (extra % 2)
+        last = section['journal'][-1]['payload']
+        self.assertLess(len(last['operator_reason']), 200)
+
+        with tempfile.TemporaryDirectory() as directory, FileWorkspace.open(directory) as storage:
+            for suffix in ('', 'x'):
+                last['operator_reason'] += suffix
+                section['section_sha256'] = section_checksum(section)
+                canonical = canonical_bytes(document)
+                self.assertEqual(len(canonical), limit + len(suffix))
+                # Whitespace can put a valid file over the limit on disk. Literal
+                # UTF-8 can make an invalid one look small until canonicalized.
+                raw = json.dumps(document, ensure_ascii=False).encode() if suffix else canonical + b'\n'
+                self.assertEqual(len(raw) < limit, bool(suffix))
+                self._assert_restore_and_audit(storage, raw, oversized=bool(suffix))
+
+    def test_receipt_only_restore_counts_the_stored_envelope_metadata(self):
+        from capital.store import InMemoryStorage
+        from tests.test_capital import OperatorReasonTests
+
+        service = CapitalService()
+        service.execute(OperatorReasonTests.command(service, operator_reason='SIMULATED offer'))
+        document = service.storage.load()
+        document['saved_by_instance'] = 'original-writer'
+        limit = len(canonical_bytes(document))
+        bounds = {**service.overlay_bounds, 'ENVELOPE_MAX_BYTES': limit}
+        for suffix in ('', 'x'):
+            document['saved_by_instance'] += suffix
+            restored = CapitalService(InMemoryStorage.from_envelope(document), overlay_bounds=bounds)
+            self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE' if suffix else 'ACTIVE')
+
+    def _assert_resealed_entry_limit(self, service, limit):
+        document = service.storage.load()
+        section = document['overlay']
+        entry = section['journal'][-1]
+        self.assertEqual(entry['payload']['operator_reason'], 'x')
+        available = limit - len(canonical_bytes(entry)) + 1
+        reason = '\\' * (available // 2) + 'x' * (available % 2)
+        self.assertTrue(1 <= len(reason) < 200)
+        with tempfile.TemporaryDirectory() as directory, FileWorkspace.open(directory) as storage:
+            for extra in ('', 'x'):
+                entry['payload']['operator_reason'] = reason + extra
+                self.assertEqual(len(canonical_bytes(entry)), limit + len(extra))
+                section['section_sha256'] = section_checksum(section)
+                self._assert_restore_and_audit(storage, canonical_bytes(document), oversized=bool(extra))
+
+    def test_resealed_recovery_reason_must_fit_the_global_entry_limit(self):
+        from tests.test_overlay import draw_book
+
+        service = CapitalService()
+        draw_book(service)
+        tick(service, 'reason-setup', 0, 1)
+        event = service.recovery_policy['values']['acceleration_interest_rebase']['applies_to_events'][1]
+        # A valid, large authority witness puts this entry within one reason of the cap.
+        labels = [{'approver_label': f'sim-{n:02d}-' + 'x' * 57} for n in range(14)]
+        service.overlay_command(dict(instance_id=service.instance_id, op='record_acceleration',
+            operation_id='reason-accelerate', at_sim_day=1, advance_ref='sim-a',
+            event=event, approvals=labels, operator_reason='x'))
+        self._assert_resealed_entry_limit(service, service.overlay_bounds['OVERLAY_ENTRY_MAX_BYTES'])
+
+    def test_resealed_repayment_reason_must_fit_the_canonical_entry_limit(self):
+        from tests.test_repayment_posting import drawn, pay
+
+        for amount in (1, 100):  # interest only, then a payment with a linked F04 repay
+            with self.subTest(amount=amount):
+                service = drawn(1)
+                pay(service, 'reason-pay', amount, evidence_ref='x' * 64, operator_reason='x')
+                entry = service.storage.load()['overlay']['journal'][-1]
+                self.assertEqual(entry['payload']['f04_operation_id'] is None, amount == 1)
+                self._assert_resealed_entry_limit(service, service.repayment_bounds['entry_canonical_bytes_max'])
+
+    def test_resealed_slice_reason_cannot_raise_its_own_string_limit(self):
+        from unittest.mock import patch
+        from capital import facts, overlay
+        from capital.verify import verify_manifest
+        from scripts import seed_overlay_slices as seed
+
+        service = CapitalService()
+        seed.register(service, 'reason-slice', 100)
+        with tempfile.TemporaryDirectory() as directory, FileWorkspace.open(directory) as storage:
+            for kind in ('SLICE_PROPOSE', 'SLICE_OPEN'):
+                if kind == 'SLICE_OPEN':
+                    seed.open_slice(service, 'reason-slice')
+                document = service.storage.load()
+                entries = document['overlay']['journal']
+                self.assertEqual(entries[-1]['kind'], kind)
+                for entry in entries:
+                    if entry['kind'] in ('SLICE_PROPOSE', 'SLICE_OPEN'):
+                        entry['payload']['policy']['bounds']['max_string_bytes'] = 200
+                for size in (64, 65):
+                    with self.subTest(kind=kind, size=size):
+                        entries[-1]['payload']['operator_reason'] = 'x' * size
+                        # Rebuild both copies of the stamped policy, the fold digest and checksum.
+                        document['overlay'] = overlay.build_section(entries)
+                        self.assertLess(overlay.entry_size(entries[-1]), service.overlay_bounds['OVERLAY_ENTRY_MAX_BYTES'])
+                        self._assert_restore_and_audit(storage, canonical_bytes(document), oversized=size > 64)
+                        # Give the other readers matching live and persisted data, including
+                        # freshly computed manifest and facts hashes.
+                        with patch.object(service, 'overlay_entries', entries), patch.object(service, 'storage', storage):
+                            manifest = service.export_manifest()
+                            page = service.export_facts('instance_id=' + service.instance_id)
+                        report = manifest['sections']['reconciliation']['body']
+                        self.assertEqual(report['status'], 'MATCHED' if size == 64 else 'RECON_MISMATCH')
+                        self.assertEqual(verify_manifest(manifest)['reason'],
+                                         None if size == 64 else 'OVERLAY_FOLD_MISMATCH')
+                        verified = facts.verify_raw_pages([('page-0000.json', canonical_bytes(page))])
+                        self.assertEqual(verified['reason'], None if size == 64 else 'OVERLAY_LINK_MISMATCH')
+
+    def test_resealed_external_fact_reason_must_fit_the_string_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            seed_reason_workspace(directory)
+            document = json.loads((Path(directory) / FILE_NAME).read_bytes())
+            section = document['overlay']
+            fact = next(e for e in section['journal'] if e['overlay_id'] == 'reason-fact')
+            for size in (64, 65):
+                fact['payload']['operator_reason'] = 'x' * size
+                section['section_sha256'] = section_checksum(section)
+                report = audit_workspace_bytes(canonical_bytes(document), workspace=directory)
+                self.assertEqual(report['failed_check'], None if size == 64 else 'service_restore', report)
+
+    def test_reason_digest_restore_validation_and_tamper_limits(self):
+        import copy
+        from capital.service import digest
+        with tempfile.TemporaryDirectory() as directory:
+            seed_reason_workspace(directory)
+            path = Path(directory) / FILE_NAME
+            original = json.loads(path.read_bytes())
+            before = path.read_bytes()
+            report = audit_workspace(directory)
+            self.assertTrue(report['ok'], report)
+            self.assertEqual(report['checks']['receipt_journal_fingerprints'], 'MATCHED')
+            self.assertEqual(report['recon_status'], 'MATCHED')
+            reasons = {'f04': {'reason-offer': 'SIMULATED offer context'},
+                       'overlay': {'reason-clock': 'SIMULATED clock context', 'reason-payment': 'SIMULATED payment context',
+                                   'reason-fact': 'SIMULATED fact context'}}
+            self.assertEqual(report['operator_reasons'], {'count': 4, 'sha256': digest(reasons)})
+            self.assertEqual(path.read_bytes(), before)
+            for target, invalid, reseal, expected in [
+                ('f04', False, False, 'payload_sha256'),
+                ('overlay', False, False, 'service_restore'),
+                ('f04', True, True, 'service_restore'),
+                ('overlay', True, True, 'service_restore'),
+                ('f04', False, True, None),
+                ('overlay', False, True, None),
+                ('external_fact', False, False, 'service_restore'),
+                ('external_fact', True, True, 'service_restore'),
+                ('external_fact', False, True, None),
+            ]:
+                with self.subTest(target=target, invalid=invalid, reseal=reseal):
+                    doc = copy.deepcopy(original)
+                    reason = '\n' if invalid else 'SIMULATED edited context'
+                    if target == 'f04':
+                        doc['payload']['receipts']['reason-offer']['receipt']['operator_reason'] = reason
+                        if reseal: doc['payload_sha256'] = digest(doc['payload'])
+                    else:
+                        overlay_id = 'reason-fact' if target == 'external_fact' else 'reason-clock'
+                        entry = next(e for e in doc['overlay']['journal'] if e['overlay_id'] == overlay_id)
+                        entry['payload']['operator_reason'] = reason
+                        if reseal: doc['overlay']['section_sha256'] = section_checksum(doc['overlay'])
+                    path.write_bytes(canonical_bytes(doc))
+                    damaged = path.read_bytes()
+                    result = audit_workspace(directory)
+                    self.assertEqual(result['failed_check'], expected, result)
+                    if expected is None:
+                        self.assertTrue(result['ok'])
+                        self.assertNotEqual(result['operator_reasons']['sha256'], report['operator_reasons']['sha256'])
+                    self.assertEqual(path.read_bytes(), damaged)
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -374,7 +604,7 @@ class CandidateAllowanceAuditTests(unittest.TestCase):
             storage = FileWorkspace.open(directory)
             try:
                 from capital.service import CapitalService
-                from test_overlay import draw_book, run
+                from tests.test_overlay import draw_book, run
                 service = CapitalService(storage)
                 draw_book(service, amount=66)
                 draw_book(service, advance='sim-b', amount=66, prefix='b')

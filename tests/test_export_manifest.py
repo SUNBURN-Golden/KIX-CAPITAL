@@ -10,6 +10,7 @@ import threading
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
 from capital.auth import route_permission
 from capital.export import (
@@ -277,6 +278,8 @@ class ManifestTests(unittest.TestCase):
         for service, name in ((live, 'a'), (other, 'b')):
             command(service, 'offer', 'sim-' + name, 'op-' + name, fixture_id='sim-committed', amount=60000)
         self.assertEqual(live.export_manifest()['status'], 'COMPLETE')
+        with patch.object(live, '_replay_journal', return_value=(live.machine.export_journal(), False)):
+            self.assertEqual(live.export_manifest()['status'], 'INCOMPLETE')
         for document in (other.storage.load(), None):
             storage.document = document
             manifest = live.export_manifest()

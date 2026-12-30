@@ -1,5 +1,9 @@
 """Offline audit evidence pack and its verifier.
 
+Optional operator_reason context is included verbatim in export_manifest receipts
+and overlay entries, and in the workspace_audit operator_reasons digest. Section
+hashes cover this context; it is not authentication or approval evidence.
+
 `scripts/evidence_pack.py --workspace DIR --out DIR` composes one JSON document
 (format KIX_CAPITAL_EVIDENCE_PACK_V1) over DIR/workspace.json bytes: the export
 manifest, the offline workspace audit, the reconciliation report, the decision
@@ -371,7 +375,7 @@ def verify_pack(document):
 def verify_path(path):
     """Read FILE bytes strictly and verify. PACK_UNREADABLE when it cannot parse."""
     try:
-        raw = Path(path).read_bytes()
+        raw = store.read_regular_bytes(Path(path))
         document = loads(raw)
     except (OSError, UnicodeError, ValueError, json.JSONDecodeError, RecursionError):
         pending = {name: 'NOT_CHECKED' for name in PACK_SECTION_IDS}

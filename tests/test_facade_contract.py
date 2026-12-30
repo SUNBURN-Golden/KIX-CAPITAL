@@ -1,4 +1,5 @@
 """Local facade schema: real journey responses, unknown fields, catalogue names."""
+import copy
 import hashlib
 import importlib.util
 import json
@@ -53,6 +54,18 @@ class FacadeContractTests(unittest.TestCase):
         cls.server.server_close()
         cls.worker.join(timeout=2)
 
+    def test_refund_frontier_is_optional_on_both_risk_envelopes(self):
+        for name in ('risk_bound', 'risk_not_bound'):
+            definition = self.doc['definitions'][name]
+            self.assertIn('refund_frontier', definition['properties'])
+            self.assertNotIn('refund_frontier', definition['required'])
+        route = self.route('GET', '/api/risk')
+        self.assertEqual(route['query'], ['refund_frontier', 'instance_id'])
+        self.assertIn('SESSION_CHANGED', route['errors'])
+        self.assertIn('INVALID_ARGUMENTS', route['errors'])
+        self.assertTrue({'WORKSPACE_UNREADABLE', 'WORKSPACE_LOCKED', 'WORKSPACE_WRITE_FAILED'}
+                        <= set(route['errors']))
+
     def request(self, method, path, body=None, token=None):
         headers = {}
         payload = None
@@ -77,6 +90,32 @@ class FacadeContractTests(unittest.TestCase):
 
     def check(self, value, schema):
         validate(value, schema, self.doc)
+
+    def test_live_overlay_metrics_require_closed_nonnegative_integer_counts(self):
+        status, metrics = self.request('GET', '/api/metrics')
+        self.assertEqual(status, 200, metrics)
+        schema = self.route('GET', '/api/metrics')['response']
+        self.check(metrics, schema)
+        counters = metrics['counters']
+        matrix = counters['overlay_commands']
+        row = matrix['advance_day']
+        self.assertEqual(len(matrix), 13)
+        self.assertTrue(all(len(counts) == 6 for counts in matrix.values()))
+        self.assertEqual(self.doc['definitions']['overlay_outcome_counts']['properties'],
+                         {key: {'type': 'integer', 'minimum': 0} for key in row})
+        for mutate in (
+            lambda counters: counters.pop('overlay_commands'),
+            lambda counters: counters['overlay_commands'].pop('advance_day'),
+            lambda counters: counters['overlay_commands'].update(unbounded=row),
+            lambda counters: counters['overlay_commands']['advance_day'].pop('NEW_SUCCESS'),
+            lambda counters: counters['overlay_commands']['advance_day'].update(EXTRA=0),
+            lambda counters: counters['overlay_commands']['advance_day'].update(NEW_SUCCESS=1.5),
+            lambda counters: counters['overlay_commands']['advance_day'].update(NEW_SUCCESS=True),
+        ):
+            invalid = copy.deepcopy(metrics)
+            mutate(invalid['counters'])
+            with self.assertRaises(SchemaError):
+                self.check(invalid, schema)
 
     def test_namespace_is_local_and_not_a_conformance_claim(self):
         self.assertEqual(self.doc['namespace'], 'capital-local-facade/1')
@@ -112,10 +151,13 @@ class FacadeContractTests(unittest.TestCase):
         used = set()
         for row in self.doc['routes']:
             self.assertTrue(row['errors'])
-            self.assertTrue(
-                set(self.doc['errorGroups']['boundary']) <= set(row['errors']),
-                (row['method'], row['path'], 'missing shared boundary errors'),
-            )
+            if row['path'] == '/api/agent/query_case':
+                self.assertEqual(row['errors'], ['CASE_BRIEF_UNAVAILABLE'])
+                self.assertEqual(row['failureStatus'], 200)
+            else:
+                self.assertTrue(
+                    set(self.doc['errorGroups']['boundary']) <= set(row['errors']),
+                    (row['method'], row['path'], 'missing shared boundary errors'))
             unknown = set(row['errors']) - codes
             self.assertFalse(unknown, unknown)
             used.update(row['errors'])

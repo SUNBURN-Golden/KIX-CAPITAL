@@ -64,6 +64,7 @@ _STAGE_ANCHOR = 'stage id'
 # one prose sentence that names them — the generated matrix repeats those
 # names and is stripped before the search.
 ROUTE_NEEDLES = {
+    ('POST', '/api/agent/query_case'): ('`POST /api/agent/query_case`:',),
     ('GET', '/api/cases/'): ('`GET /api/cases/{advance_id}/dossier',
                            '`GET /api/cases/{advance_id}/interest-trace'),
     ('GET', '/api/state'): ('- `GET /api/state`:',),
@@ -119,17 +120,27 @@ ROUTE_NEEDLES = {
 
 # Every file under tests/vectors/ must sit under exactly one key here (an
 # exact relative path or a directory prefix ending in '/'), and each key's
-# needles must stay in README.md — the artifact path itself plus the --check
-# command that pins its bytes.
+# needles must stay in README.md, including the artifact path and its
+# verification command where one is defined.
 VECTOR_NEEDLES = {
+    'origination.json': (
+        'tests/vectors/origination.json',
+        'python3 -m unittest discover -s tests -p test_origination.py -v'),
+    'shadow_conformance.json': (
+        'tests/vectors/shadow_conformance.json',
+        "python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v"),
+    'statement_trace/': ('tests/vectors/statement_trace/', 'scripts/statement_trace_vectors.py --check'),
     'uc3_replay.json': ('tests/vectors/uc3_replay.json', 'scripts/uc3_replay.py --check'),
     'observation_triage/': ('tests/vectors/observation_triage/', 'scripts/observation_triage_vectors.py --check'),
     'event_stress.json': ('tests/vectors/event_stress.json', 'scripts/event_stress_vectors.py --check'),
+    'refund_frontier.json': ('tests/vectors/refund_frontier.json', 'scripts/refund_frontier_vectors.py --check'),
     'dossiers/': ('tests/vectors/dossiers/', 'scripts/dossier_vectors.py --check'),
     'provider_facts.json': ('tests/vectors/provider_facts.json', 'scripts/observation_vectors.py --check'),
     'facts/': ('tests/vectors/facts/', 'scripts/facts_vectors.py --check'),
     'manifest/': ('tests/vectors/manifest/', 'scripts/manifest_vectors.py --check'),
     'workspace/': ('tests/vectors/workspace/', 'scripts/workspace_vectors.py --check'),
+    'recovery_compare/': ('tests/vectors/recovery_compare/',
+                          'python3 -m unittest discover -s tests -p test_recovery_compare.py -v'),
     'http/': ('tests/vectors/http/', 'scripts/http_hostile.py --check'),
     'pack/': ('tests/vectors/pack/', 'scripts/pack_vectors.py --check'),
     'finance_vectors.json': (
@@ -146,6 +157,11 @@ VECTOR_NEEDLES = {
         'tests/vectors/funding_gap/', 'scripts/funding_gap_vectors.py --check'),
     'risk_scenarios.json': (
         'tests/vectors/risk_scenarios.json', 'scripts/risk_scenario_vectors.py --check'),
+    'exposure_bridge.json': (
+        'tests/vectors/exposure_bridge.json',
+        'python3 -m unittest discover -s tests -p test_exposure_bridge.py -v'),
+    'cure_quote.json': (
+        'tests/vectors/cure_quote.json', 'scripts/cure_quote_vectors.py --check'),
     'workspace_crash.json': (
         'tests/vectors/workspace_crash.json', 'tests/crash_matrix.py --check'),
     'fold_fuzz.json': (

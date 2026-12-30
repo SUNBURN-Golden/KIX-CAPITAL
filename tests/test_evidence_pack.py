@@ -133,14 +133,14 @@ class PackCliTests(unittest.TestCase):
     def test_audit_and_manifest_use_only_the_captured_workspace(self):
         seed_workspace(self.dir)
         path = self.dir / 'workspace.json'
-        capture = evidence.store.read_workspace_bytes
+        capture = evidence.store.read_regular_bytes
 
         def replace_after_capture(name):
             raw = capture(name)
             path.write_bytes(b'{}')
             return raw
 
-        with mock.patch.object(evidence.store, 'read_workspace_bytes', side_effect=replace_after_capture) as read:
+        with mock.patch.object(evidence.store, 'read_regular_bytes', side_effect=replace_after_capture) as read:
             pack = evidence.pack_document(self.dir)
         read.assert_called_once_with(path)
         self.assertEqual(pack['status'], 'COMPLETE')
@@ -155,10 +155,17 @@ class PackCliTests(unittest.TestCase):
         seed_workspace(self.dir)
         before = snapshot(self.dir)
         self.assertEqual(self._pack(out=self.dir)[0], 1)
+        alias = self.dir.parent / 'alias'
+        alias.symlink_to(self.dir, target_is_directory=True)
+        self.assertEqual(self._pack(out=alias / 'nested')[0], 1)
+        self.assertFalse((self.dir / 'nested').exists())
         self.out.mkdir()
         (self.out / PACK_FILE).symlink_to(self.dir / 'workspace.json')
         self.assertEqual(self._pack()[0], 0)
         self.assertFalse((self.out / PACK_FILE).is_symlink())
+        linked_pack = self.dir.parent / 'linked-pack.json'
+        linked_pack.symlink_to(self.out / PACK_FILE)
+        self.assertEqual(evidence.verify_path(linked_pack)['reason'], 'PACK_UNREADABLE')
         self.assertEqual(snapshot(self.dir), before)
 
     def test_seeded_workspace_packs_complete_and_verifies(self):
@@ -458,6 +465,34 @@ class PackRegenerationTests(unittest.TestCase):
         self.assertEqual(run_script('--check'), (0, ''))
         self.assertEqual(self.committed(), before)
 
+
+
+class OperatorReasonPackTests(unittest.TestCase):
+    def test_all_reason_sources_are_hashed_and_tampering_is_detected(self):
+        import copy
+        from tests.test_workspace_audit import seed_reason_workspace
+        with tempfile.TemporaryDirectory() as directory:
+            seed_reason_workspace(directory)
+            pack = evidence.pack_document(directory)
+            self.assertEqual(pack['status'], 'COMPLETE')
+            self.assertTrue(evidence.verify_pack(pack)['ok'])
+            manifest = pack['sections']['export_manifest']['body']['document']
+            receipts = manifest['sections']['receipts']['body']['receipts']
+            self.assertEqual(receipts['reason-offer']['receipt']['operator_reason'], 'SIMULATED offer context')
+            self.assertEqual(pack['sections']['workspace_audit']['body']['document']['operator_reasons']['count'], 4)
+            from tests import facade_schema
+            contract = facade_schema.load_contract()
+            route = next(r for r in contract['routes'] if r['path'] == '/api/export/manifest')
+            facade_schema.validate(manifest, route['response'], contract)
+            for target in ['f04', 'clock', 'repayment', 'EXTERNAL_FACT']:
+                changed = copy.deepcopy(pack)
+                sections = changed['sections']['export_manifest']['body']['document']['sections']
+                if target == 'f04':
+                    row = sections['receipts']['body']['receipts']['reason-offer']['receipt']
+                else:
+                    row = next(e['payload'] for e in sections['overlay']['body']['journal'] if e['kind'] == target)
+                row['operator_reason'] = 'SIMULATED tampered context'
+                self.assertEqual(evidence.verify_pack(changed)['reason'], 'SECTION_HASH_MISMATCH:export_manifest')
 
 if __name__ == '__main__':
     unittest.main()
