@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from capital import facts, observation, overlay
 from capital.audit import audit_workspace
@@ -494,7 +495,10 @@ class ExportIsolationTests(ServiceCase):
 
     def test_manifest_status_uses_the_full_reconciliation(self):
         self.record('fact-1', body=payload(amount_krw=1))
-        manifest = self.service.export_manifest()
+        storage = self.service.storage
+        with patch.object(storage, 'load', wraps=storage.load) as capture:
+            manifest = self.service.export_manifest()
+        capture.assert_called_once_with()
         self.assertEqual(manifest['status'], 'COMPLETE')
         recon = manifest['sections']['reconciliation']['body']
         self.assertNotIn(CHECK_ID, [c['id'] for c in recon['checks']])

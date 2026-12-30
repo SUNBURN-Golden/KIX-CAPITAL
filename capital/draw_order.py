@@ -11,7 +11,6 @@ import copy
 import hashlib
 import itertools
 import json
-from pathlib import Path
 import sys
 
 from capital import audit, overlay, slices
@@ -20,7 +19,7 @@ from capital.portfolio_compare import _prepare, _compatible, _movement, _check
 from capital.portfolio_snapshot import FrozenInputs, digest
 from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.service import ApiError, CapitalService, MAX_OPERATIONS
-from capital.store import FILE_NAME, InMemoryStorage, canonical_bytes
+from capital.store import InMemoryStorage, canonical_bytes
 from capital.verify import loads
 
 FORMAT = 'KIX_CAPITAL_DRAW_ORDER_REHEARSAL_V1'
@@ -157,11 +156,7 @@ def rehearse_workspace(directory, advance_ids):
         report['reasons'].append(reason)
         return _project_report(report)
 
-    try:
-        path = Path(directory) / FILE_NAME
-        raw = path.read_bytes() if path.is_file() else None
-    except (OSError, TypeError, ValueError):
-        raw = None
+    raw = audit.capture_workspace(directory)
     report['audit'] = audit.audit_workspace_bytes(raw, workspace='CAPTURED_WORKSPACE')
     report['inputs']['workspace_sha256'] = None if raw is None else hashlib.sha256(raw).hexdigest()
     if not report['audit']['ok']:

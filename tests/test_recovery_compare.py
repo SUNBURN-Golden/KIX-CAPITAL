@@ -292,7 +292,14 @@ class RecoveryCompareTests(unittest.TestCase):
                 reads.append(path)
                 return read(path)
 
+            capture = store.read_regular_bytes
+
+            def tracked_capture(path):
+                reads.append(path)
+                return capture(path)
+
             with (patch.object(Path, 'read_bytes', tracked),
+                  patch.object(store, 'read_regular_bytes', tracked_capture),
                   patch.object(store.FileWorkspace, 'save', side_effect=AssertionError('durable write')),
                   patch.object(store.FileWorkspace, 'open', side_effect=AssertionError('lock acquired')),
                   patch('socket.create_connection', side_effect=AssertionError('connection')),

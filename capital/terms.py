@@ -8,7 +8,6 @@ NOT_BOUND. Checkout and bundled artifacts use the same decision inputs.
 from __future__ import annotations
 
 import datetime
-import json
 import re
 from fractions import Fraction
 from typing import Protocol, runtime_checkable

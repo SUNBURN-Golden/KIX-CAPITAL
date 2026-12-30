@@ -415,6 +415,24 @@ class RepinTests(unittest.TestCase):
         log.write_text('changed after hashing')
         self.assertFinding(self.compare(evidence), 'log digest mismatch')
 
+    def test_unittest_expected_failure_summary_does_not_hide_failed_or_skipped_logs(self):
+        evidence = self.evidence(('ai_draft_pin',))
+        record = next(r for r in evidence['changes'][0]['validation'] if r['check_id'] == 'full-unit')
+        log = self.logs / record['logs'][0]['path']
+        for summary, valid in (
+                ('OK (expected failures=1)', True),
+                ('OK (skipped=1, expected failures=1)', False),
+                ('FAILED (failures=1, expected failures=1)', False),
+                ('failures=1\nOK (expected failures=1)', False)):
+            with self.subTest(summary=summary):
+                log.write_text('Ran 2 tests in 0.1s\n\n' + summary + '\n')
+                record['logs'][0]['digest'] = checker.digest(log.read_bytes())
+                result = self.compare(evidence)
+                if valid:
+                    self.assertEqual(result['findings'], [])
+                else:
+                    self.assertFinding(result, 'contradictory failed/skipped log')
+
     def test_citation_requires_local_material_and_verified_not_skipped_result(self):
         evidence = self.evidence(('ai_draft_pin',))
         change = evidence['changes'][0]

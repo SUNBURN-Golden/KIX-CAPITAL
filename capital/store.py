@@ -8,7 +8,11 @@ import hashlib
 import hmac
 import json
 import os
+import stat
+import threading
 from pathlib import Path
+
+from capital.strict_json import loads
 
 FORMAT = 'KIX_CAPITAL_LOCAL_WORKSPACE_V1'
 # `format` stays the document-type tag. Schema evolution is `envelope_version`, which is
@@ -31,21 +35,13 @@ def canonical_bytes(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
 
 
-def _strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('duplicate key')
-        result[key] = value
-    return result
-
-
-def _loads(raw):
-    if raw.startswith(b'\xef\xbb\xbf') or b'\x00' in raw:
-        raise ValueError('rejected encoding')
-    text = raw.decode('utf-8')
-    return json.loads(text, object_pairs_hook=_strict_object,
-                      parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+def read_regular_bytes(path):
+    """Capture a single regular file without following a link or waiting on a FIFO."""
+    with open(path, 'rb', opener=lambda name, flags: os.open(
+            name, flags | os.O_NONBLOCK | os.O_NOFOLLOW)) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError('regular file required')
+        return stream.read()
 
 
 def _checksum(payload):
@@ -208,6 +204,7 @@ class FileWorkspace(StoragePort):
         self.directory = directory
         self.lock_path = lock_path
         self._lock_fd = lock_fd
+        self._writer_lock = threading.Lock()
         self.path = directory / FILE_NAME
 
     @classmethod
@@ -226,12 +223,14 @@ class FileWorkspace(StoragePort):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
             directory.mkdir(parents=True, exist_ok=True)
             lock_path = directory / LOCK_NAME
-            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         except WorkspaceError:
             raise
         except OSError as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError('invalid lock file')
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             os.close(fd)
@@ -248,32 +247,36 @@ class FileWorkspace(StoragePort):
         return workspace
 
     def load(self):
-        if not self.path.exists():
-            return None
-        if not self.path.is_file():
-            raise WorkspaceError('WORKSPACE_UNREADABLE')
         try:
-            raw = self.path.read_bytes()
+            raw = read_regular_bytes(self.path)
+        except FileNotFoundError:
+            return None
         except OSError as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         try:
-            document = _loads(raw)
-        except (UnicodeError, ValueError, json.JSONDecodeError, RecursionError) as exc:
+            document = loads(raw)
+        except (ValueError, RecursionError) as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         return verify_document(document)
 
     def save(self, document, overlay=None):
-        body = canonical_bytes(envelope(self.writer_instance, document, overlay))
-        self._atomic_write(body)
+        # Shutdown can race a daemon request. Hold the process lock through
+        # serialization, replacement and directory fsync, even during close.
+        with self._writer_lock:
+            if self._lock_fd is None:
+                raise WorkspaceError('WORKSPACE_WRITE_FAILED')
+            body = canonical_bytes(envelope(self.writer_instance, document, overlay))
+            self._atomic_write(body)
 
     def close(self):
-        fd, self._lock_fd = self._lock_fd, None
-        if fd is None:
-            return
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
+        with self._writer_lock:
+            fd, self._lock_fd = self._lock_fd, None
+            if fd is None:
+                return
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
 
     def _clear_stale_temps(self):
         try:
@@ -281,11 +284,14 @@ class FileWorkspace(StoragePort):
         except OSError as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         for child in children:
-            if child.is_file() and child.name.startswith('.workspace.json.') and child.name.endswith('.tmp'):
+            if child.name.startswith('.workspace.json.') and child.name.endswith('.tmp'):
                 try:
-                    child.unlink()
+                    if stat.S_ISREG(child.lstat().st_mode):
+                        child.unlink()
                 except FileNotFoundError:
                     pass
+                except OSError as exc:
+                    raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
 
     def _atomic_write(self, data):
         tmp = self.directory / f'.workspace.json.{os.getpid()}.tmp'

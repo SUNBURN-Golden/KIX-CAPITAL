@@ -13,7 +13,9 @@ import json
 from capital import coa
 from capital.projection import ProjectionError
 from capital import overlay as overlay_ledger
-from capital.protocol import CreditError, CreditMachine, matches_workspace_state_digest
+from capital.overlay_replay import repayment_receipt_matches, validate_repayment_links
+from capital.protocol import CreditError, CreditMachine, matches_workspace_state_digest, simulated_receipt
+from capital.store import canonical_bytes
 
 
 def _digest(value):
@@ -70,7 +72,8 @@ def _journal_entries(journal):
         return None
     entries = []
     for entry in journal:
-        if type(entry) is not dict:
+        if (type(entry) is not dict or type(entry.get('idempotency_key')) is not str
+                or type(entry.get('advance_id')) is not str):
             return None
         entries.append(entry)
     return entries
@@ -84,7 +87,7 @@ def _outcome(stored):
     if receipt is None:
         return None
     outcome = receipt.get('outcome')
-    if outcome not in {'ACCEPTED', 'REJECTED'}:
+    if outcome not in ('ACCEPTED', 'REJECTED') or not simulated_receipt(receipt):
         return None
     return outcome
 
@@ -168,17 +171,24 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
         _check('projection_totals_vs_case_views', projection_ok, 'projection_or_receipt_amount'),
         _check('fixtures_digest', fixtures_ok, 'fixture_face'),
     ]
-    overlay_digest = None
     observation_check = None
-    if overlay_entries:
-        # Conditional on a non-empty overlay (CAPITAL_OVERLAY_DIGEST_EXPORT.md 3.2).
+    # Even an empty saved journal has a cache. Failed restore can also leave RAM empty.
+    overlay_entries = overlay_entries or []
+    overlay_ok, overlay_digest, overlay_detail = True, None, None
+    if overlay_entries or overlay_persisted is not None:
         overlay_ok, overlay_digest, overlay_detail = overlay_fold_check(
             overlay_entries, overlay_persisted, len(journal))
+    if overlay_entries:
+        if overlay_ok:
+            try:
+                validate_repayment_links(overlay_entries, journal, receipts=receipts)
+            except (ValueError, KeyError, TypeError):
+                overlay_ok, overlay_detail = False, 'repayment_link'
         if overlay_ok:
             try:
                 from capital.recovery import validate_links
                 validate_links(overlay_entries, journal)
-            except ValueError:
+            except (ValueError, KeyError, TypeError):
                 overlay_ok, overlay_detail = False, 'recovery_default_link'
         try:
             from capital.slices import KINDS as slice_kinds, validate_links as validate_slice_links
@@ -192,10 +202,13 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
                 observation_check = capture_check(overlay_entries, journal, settlement_source)
             except ValueError:
                 overlay_ok, overlay_detail = False, 'observation_link'
+    # Keep the check and its scope together, omitting both for a valid empty overlay.
+    show_overlay = bool(overlay_entries) or not overlay_ok
+    if show_overlay:
         checks.append(_check(OVERLAY_CHECK_ID, overlay_ok, overlay_detail))
     if coa_port is not None:
         checks.extend(_coa_checks(coa_port, journal, fixture_rows, projection_port, restore_error,
-                                  overlay_entries or [], allowance_context, state_digest))
+                                  overlay_entries, allowance_context, state_digest))
     unknown = _unknowns(receipts, journal, probe_operation_id)
     status = 'MATCHED' if all(row['status'] == 'MATCHED' for row in checks) else 'RECON_MISMATCH'
     if observation_check is not None:
@@ -205,7 +218,7 @@ def build_reconciliation(*, payload, unreadable, fixture_rows, fixtures_digest, 
         cut=state_digest, fixtures_digest=fixtures_digest, operation_capacity=operation_capacity,
         checks=checks, unknown=unknown, workspace_status=workspace_status, gaps=gaps,
     )
-    if overlay_entries:
+    if show_overlay:
         report['scope']['overlay_state_digest'] = overlay_digest
     if coa_port is not None:
         report['coa_candidate'] = _coa_labels()
@@ -310,8 +323,10 @@ def overlay_fold_check(entries, persisted, journal_length):
     except overlay_ledger.OverlayError:
         return False, None, 'overlay_fold'
     folded = overlay_ledger.state_digest(state)
-    cached = persisted.get('overlay_state') if type(persisted) is dict else None
-    if type(cached) is not dict or cached.get('digest') != folded:
+    expected_cache = {'digest': folded, 'state': state}
+    if (type(persisted) is not dict
+            or canonical_bytes(persisted.get('overlay_state')) != canonical_bytes(expected_cache)
+            or canonical_bytes(persisted.get('journal')) != canonical_bytes(entries)):
         return False, folded, 'overlay_digest_differs'
     return True, folded, None
 
@@ -525,16 +540,7 @@ def _receipt_amounts(journal, receipts, views):
             continue
         if entry.get('idempotency_key') not in receipts:
             continue
-        credit = _credit(receipts.get(entry.get('idempotency_key')))
-        body = _as_dict(entry.get('body')) or {}
-        if credit is None or type(body.get('amount')) is not int:
-            return False
-        repayments = credit.get('repayments')
-        if type(repayments) is not list:
-            return False
-        matched = [row for row in repayments if type(row) is dict and row.get('amount') == body.get('amount')
-                   and row.get('sequence') == body.get('sequence')]
-        if len(matched) != 1:
+        if not repayment_receipt_matches(entry, receipts[entry['idempotency_key']]):
             return False
     return True
 
@@ -550,7 +556,7 @@ def _fixtures_match(journal, mapping, fixture_rows, fixtures_digest):
         if face is None:
             return False
         claim_id = face.get('claim_id')
-        if mapping.get(entry.get('advance_id')) != claim_id or claim_id not in fixture_rows:
+        if type(claim_id) is not str or mapping.get(entry.get('advance_id')) != claim_id or claim_id not in fixture_rows:
             return False
         claim = fixture_rows[claim_id].get('claim') if type(fixture_rows[claim_id]) is dict else None
         if type(claim) is not dict:

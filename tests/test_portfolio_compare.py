@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from capital import store
 from capital import portfolio_compare as compare, portfolio_snapshot
 from capital.audit import audit_workspace, audit_workspace_bytes
 from capital.evidence import offline_service
@@ -447,13 +448,13 @@ class ComparisonTests(unittest.TestCase):
     def test_capture_reads_each_workspace_once_and_never_opens_file_storage(self):
         self.save(self.before)
         self.save(self.after)
-        read_bytes = Path.read_bytes
+        read_bytes = store.read_regular_bytes
         reads = []
         def read(path):
             if path.name == FILE_NAME:
                 reads.append(path)
             return read_bytes(path)
-        with patch.object(Path, 'read_bytes', read), patch.object(FileWorkspace, 'open', side_effect=AssertionError('offline only')):
+        with patch.object(store, 'read_regular_bytes', read), patch.object(FileWorkspace, 'open', side_effect=AssertionError('offline only')):
             result = compare.compare_workspaces(self.before, self.after)
         self.assertEqual(result['status'], 'COMPARABLE')
         self.assertEqual(reads, [self.before / FILE_NAME, self.after / FILE_NAME])

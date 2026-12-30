@@ -12,7 +12,15 @@ function rememberRole(value){try{sessionStorage.setItem(roleStorageKey,value);}c
 function can(permission){return !!state?.auth?.permissions?.[permission]?.allowed;}
 function permissionReason(permission){return state?.auth?.permissions?.[permission]?.reason||`${currentRole()} 역할은 ${permission} 권한이 없습니다.`;}
 function notice(text, error=false) { $('notice').textContent=text; $('notice').classList.toggle('error',error); }
-function readPending(){try{const value=localStorage.getItem(storageKey);pending=value?JSON.parse(value):null;if(pending && (typeof pending.operation_id!=='string'||typeof pending.instance_id!=='string')) throw Error();}catch{storageBlocked=true;pending=null;}}
+function readPending(){
+ try{
+  const value=localStorage.getItem(storageKey);
+  if(value===null){pending=null;return;}
+  const saved=JSON.parse(value);
+  if(!['operation_id','instance_id','op'].every(key=>typeof saved?.[key]==='string'&&saved[key].length))throw Error();
+  pending=saved;
+ }catch{storageBlocked=true;pending=null;}
+}
 function savePending(value){try{if(value)localStorage.setItem(storageKey,JSON.stringify(value));else localStorage.removeItem(storageKey);pending=value;}catch{storageBlocked=true;throw Error('STORAGE_UNAVAILABLE');}}
 function applyRoleGate(el, permission, blocked){
  if(!state?.auth?.permissions){el.disabled=blocked;return;}
@@ -839,8 +847,16 @@ function validateReceipt(receipt,body){
  if(!accepted){if(typeof receipt.error!=='string'||!receipt.error)throw Error('INVALID_RECEIPT');return;}
  const r=receipt.result,c=r?.credit;
  if(!r||r.provenance!=='MOCK_CREDIT_F04_ONLY'||r.applied!==body.op||r.lifecycle_authority!=='IN_MEMORY_FSM'||!c||c.advance_id!==body.advance_id||c.provenance!=='MOCK_CREDIT_F04_ONLY'||!Object.hasOwn(phaseNames,c.phase))throw Error('INVALID_RECEIPT');
+ if(Object.hasOwn(c,'lifecycle_authority')&&c.lifecycle_authority!=='IN_MEMORY_FSM')throw Error('INVALID_RECEIPT');
+ for(const row of [r,c]){
+  if(Object.hasOwn(row,'exposure_ledger')&&row.exposure_ledger!=='MOCK_EXPOSURE')throw Error('INVALID_RECEIPT');
+  if(Object.hasOwn(row,'external_credit')&&row.external_credit!=='UNSUPPORTED')throw Error('INVALID_RECEIPT');
+  if(Object.hasOwn(row,'effects_executed')&&row.effects_executed!==false)throw Error('INVALID_RECEIPT');
+ }
  for(const flag of ['funds_executed','economic_finality_claimed','bank_debit_observed','repayment_observed','interest_defined','underwriting_executed','kyc_executed'])if(r[flag]!==false||c[flag]!==false)throw Error('INVALID_RECEIPT');
- if(c.ownership_mutated!==false||c.ticket_ownership_authoritative!==false||c.durable!==false)throw Error('INVALID_RECEIPT');
+ for(const flag of ['ownership_mutated','ticket_ownership_authoritative','durable','license_granted','regulated_product',
+  'collateral_perfected','priority_bound','disposal_controlled','revenue_assigned','admission_granted','legal_debtor_bound',
+  'external_pledge_complete'])if(c[flag]!==false||(Object.hasOwn(r,flag)&&r[flag]!==false))throw Error('INVALID_RECEIPT');
  if(body.op==='default')validateDefaultEvidence(receipt,body,c);
  if(body.op==='reconcile'&&(r.matched!==true||typeof r.state_digest!=='string'||!Number.isSafeInteger(r.entry_count)))throw Error('INVALID_RECEIPT');
 }

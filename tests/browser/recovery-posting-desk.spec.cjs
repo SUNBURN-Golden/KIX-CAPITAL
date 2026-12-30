@@ -62,6 +62,13 @@ async function raw(request, body) {
   const state = await getState();
   return request.post(`${base}/api/overlay/commands`, {headers: {'X-Capital-Token': state.local_token}, data: {instance_id: state.instance_id, ...body}});
 }
+test('a corrupt pending record blocks new commands even when JSON parses to null', async ({page}) => {
+  await page.addInitScript(key => localStorage.setItem(key, 'null'), storageKey);
+  await page.goto('/');
+  await expect(page.locator('#recovery-copy')).toContainText('손상');
+  await expect(page.locator('#offer-form button').first()).toBeDisabled();
+});
+
 async function compareFacts(page, view) {
   const row = recoveryRow(view);
   for (const key of ['default_day_status', 'default_sim_day', 'writeoff_sim_day', 'writeoff_eligible', 'principal_krw', 'interest_krw', 'default_interest_krw', 'claim_krw', 'outstanding_loss_krw', 'residual_claim_krw']) {
@@ -634,6 +641,16 @@ test('invalid default evidence and identities keep the original request UNKNOWN'
       r => r.recovery_authority.extra = true,
       r => r.extra = true,
       r => r.result.credit.phase = 'DRAWN',
+      r => r.result.lifecycle_authority = 'PRODUCTION',
+      r => r.result.credit.lifecycle_authority = 'PRODUCTION',
+      r => r.result.credit.exposure_ledger = 'REAL_EXPOSURE',
+      r => r.result.external_credit = 'SUPPORTED',
+      r => r.result.credit.external_credit = 'SUPPORTED',
+      r => r.result.credit.effects_executed = true,
+      r => r.result.credit.collateral_perfected = true,
+      r => r.result.credit.legal_debtor_bound = 0,
+      r => r.result.credit.revenue_assigned = true,
+      r => r.result.credit.external_pledge_complete = true,
       r => r.operation_id = 'other',
       r => r.instance_id = 'other',
       r => r.result.credit.advance_id = 'sim-other',

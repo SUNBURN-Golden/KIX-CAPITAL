@@ -15,6 +15,7 @@ import stat
 import sys
 
 from capital import audit, overlay, recovery, residuals, store
+from capital.overlay_replay import f04_repayment_operation_id, journal_day
 from capital.producer import PinnedFsmProducer
 from capital.resources import note_path, resource_source
 from capital.service import ApiError, CapitalService
@@ -243,7 +244,7 @@ def _reserve_ids(plans, service):
             # Reserve even conditional outputs, so no simulated command can
             # alias a restored identity or any other planned derived identity.
             ids = [op, op + ':terms', *(op + ':interest:' + ref for ref in drawn),
-                   'rp-' + hashlib.sha256(('KIX_CAPITAL_REPAY_F04_V1|' + op).encode()).hexdigest()[:32]]
+                   f04_repayment_operation_id(op)]
             for ident in ids:
                 if ident in occupied or ident in generated:
                     collisions.add(ident)
@@ -272,7 +273,7 @@ def _final(service, ref):
             last_repay = max((i for i, entry in enumerate(journal)
                               if entry['op'] == 'repay' and entry['advance_id'] == ref), default=None)
             zero_accrual = (last_repay is not None
-                            and overlay.draw_day_for(service.overlay_entries, last_repay) == row['draw_day'])
+                            and journal_day(service.overlay_entries, last_repay) == row['draw_day'])
     interest_bound = terms_bound and (recorded is not None or zero_accrual)
     bound = interest_bound and cash_bound
     values = {k: row[k] if (k == 'principal_outstanding_krw' or
@@ -354,10 +355,7 @@ def compare_workspace(directory, specification):
     report = _new_report()
     service = None
     try:
-        try:
-            raw = _read_regular_file(Path(directory) / store.FILE_NAME)
-        except (OSError, TypeError, ValueError):
-            raw = None
+        raw = audit.capture_workspace(directory)
         audited = audit.audit_workspace_bytes(raw, workspace=str(directory))
         report['source'] = {'workspace_sha256': None if raw is None else hashlib.sha256(raw).hexdigest(),
                             'payload_sha256': audited['payload_sha256'], 'audit': audited}

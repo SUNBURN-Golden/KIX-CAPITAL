@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from capital import store
 from capital import draw_order as dor
 from capital.gate_producer import TransportLost
 from capital.evidence import offline_service
@@ -310,7 +311,7 @@ class RehearsalTests(unittest.TestCase):
         expected = self.report()
         real = dor.audit.audit_workspace_bytes
         reads = []
-        original = Path.read_bytes
+        original = store.read_regular_bytes
         def read(path):
             if path == self.directory / FILE_NAME:
                 reads.append(path)
@@ -318,7 +319,7 @@ class RehearsalTests(unittest.TestCase):
         def replace(raw, **kwargs):
             (self.directory / FILE_NAME).write_bytes(b'replaced after capture')
             return real(raw, **kwargs)
-        with patch.object(Path, 'read_bytes', read), patch.object(dor.audit, 'audit_workspace_bytes', replace):
+        with patch.object(store, 'read_regular_bytes', read), patch.object(dor.audit, 'audit_workspace_bytes', replace):
             actual = dor.rehearse_workspace(self.directory, ['sim-a', 'sim-b'])
         self.assertEqual(actual, expected)
         self.assertEqual(len(reads), 1)

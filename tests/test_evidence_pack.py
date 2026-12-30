@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from capital import evidence
@@ -128,6 +129,62 @@ class PackCliTests(unittest.TestCase):
         proc = self._cli('--verify', os.fspath(path))
         self.assertEqual(proc.stderr, '')
         return proc.returncode, json.loads(proc.stdout)
+
+    def test_audit_and_manifest_use_only_the_captured_workspace(self):
+        seed_workspace(self.dir)
+        path = self.dir / 'workspace.json'
+        capture = evidence.store.read_regular_bytes
+
+        def replace_after_capture(name):
+            raw = capture(name)
+            path.write_bytes(b'{}')
+            return raw
+
+        with mock.patch.object(evidence.store, 'read_regular_bytes', side_effect=replace_after_capture) as read:
+            pack = evidence.pack_document(self.dir)
+        read.assert_called_once_with(path)
+        self.assertEqual(pack['status'], 'COMPLETE')
+        self.assertTrue(evidence.verify_pack(pack)['ok'])
+        section = pack['sections']['export_manifest']
+        section['body']['document'] = {'status': 'UNAVAILABLE'}
+        section['sha256'] = sha256_hex(section['body'])
+        pack['content_digest'] = evidence.content_digest(pack)
+        self.assertEqual(evidence.verify_pack(pack)['reason'], 'EMBEDDED_MANIFEST:MANIFEST_SHAPE')
+
+    def test_pack_output_never_overwrites_workspace_through_an_alias(self):
+        seed_workspace(self.dir)
+        before = snapshot(self.dir)
+        self.assertEqual(self._pack(out=self.dir)[0], 1)
+        alias = self.dir.parent / 'alias'
+        alias.symlink_to(self.dir, target_is_directory=True)
+        self.assertEqual(self._pack(out=alias / 'nested')[0], 1)
+        self.assertFalse((self.dir / 'nested').exists())
+        self.out.mkdir()
+        (self.out / PACK_FILE).symlink_to(self.dir / 'workspace.json')
+        self.assertEqual(self._pack()[0], 0)
+        self.assertFalse((self.out / PACK_FILE).is_symlink())
+        linked_pack = self.dir.parent / 'linked-pack.json'
+        linked_pack.symlink_to(self.out / PACK_FILE)
+        self.assertEqual(evidence.verify_path(linked_pack)['reason'], 'PACK_UNREADABLE')
+        self.assertEqual(snapshot(self.dir), before)
+
+    def test_output_traversal_does_not_create_workspace_directories(self):
+        seed_workspace(self.dir)
+        copied = self.dir.parent / 'copy'
+        copied.mkdir()
+        source = (self.dir / 'workspace.json').read_bytes()
+        (copied / 'workspace.json').write_bytes(source)
+        for name in ('new', 'workspace.json.lock'):
+            with self.subTest(name=name):
+                out = copied / name / '..' / '..' / 'out' / name
+                code, report = self._pack(workspace=copied, out=out)
+                self.assertEqual(code, 0, report)
+                self.assertEqual(list(copied.iterdir()), [copied / 'workspace.json'])
+                self.assertEqual((copied / 'workspace.json').read_bytes(), source)
+                self.assertEqual(Path(report['pack']), self.out.resolve() / name / PACK_FILE)
+                self.assertTrue(report['verified'])
+        with evidence.store.FileWorkspace.open(copied) as writer:
+            self.assertIsNotNone(writer.load())
 
     def test_seeded_workspace_packs_complete_and_verifies(self):
         seed_workspace(self.dir)

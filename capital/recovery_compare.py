@@ -12,6 +12,7 @@ from itertools import combinations
 from pathlib import Path
 
 from capital import observation_record, overlay, recovery, slices, store
+from capital.overlay_replay import journal_day
 from capital.audit import audit_workspace_bytes
 from capital.auth import OVERLAY_COMMAND, PROVENANCE as ROLE_PROVENANCE, Principal, require
 from capital.policy import DecisionNoteSettlementPolicy
@@ -304,7 +305,7 @@ def verify_default(entry, number, row, document, historical):
                                    p['command'].get('proposal_id'))
     check(entry['after_journal_index'] == number
           and p['f04_operation_id'] == key and p['advance_id'] == row['advance_id']
-          and entry['sim_day'] == overlay.draw_day_for(document['overlay']['journal'], number - 1)
+          and entry['sim_day'] == journal_day(document['overlay']['journal'], number - 1)
           and case['phase'] == 'DRAWN' and case['claim_id'] == p['claim_id']
           and case['beneficiary_role'] == p['beneficiary_role']
           and p['principal_krw'] == principal == receipt['result']['effect']['outstanding_exposure']
@@ -940,7 +941,7 @@ def compare_workspace(directory, spec_path):
         'f04_journal_sha256', 'overlay_journal_sha256'))
     try:
         try:
-            raw_workspace = (directory / store.FILE_NAME).read_bytes()
+            raw_workspace = store.read_regular_bytes(directory / store.FILE_NAME)
         except OSError as exc:
             raise ComparisonError('WORKSPACE_UNREADABLE') from exc
         hashes['workspace_sha256'] = raw_sha(raw_workspace)

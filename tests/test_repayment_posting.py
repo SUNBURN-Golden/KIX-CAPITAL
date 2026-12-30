@@ -10,11 +10,12 @@ import tempfile
 import threading
 import unittest
 from contextlib import closing
+from fractions import Fraction
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest import mock
 
-from capital import export, overlay, recon, verify
+from capital import export, facts, overlay, recon, verify
 from capital.audit import audit_workspace
 from capital.auth import ROLES
 from capital.producer import PinnedFsmProducer
@@ -127,8 +128,8 @@ class SplitTests(unittest.TestCase):
         paid = first['allocation']['interest_krw'] + second['allocation']['interest_krw']
         self.assertEqual(paid, formula_due(90000 * 6, 700))
         self.assertEqual(row(service)['interest_due_krw'], 0)
-        self.assertEqual(row(service)['carried_remainder_contract'], row(service)['carried_remainder_contract'])
-        state = overlay.fold(service.overlay_entries)
+        exact = Fraction(90000 * 6 * 700, 10000 * 365)
+        self.assertEqual(Fraction(row(service)['carried_remainder_contract']), exact - paid)
         witness = service.overlay_entries[-1]['payload']['witness']
         self.assertEqual(witness['denominator'], 10000 * 365)
         self.assertEqual(int(witness['accrued_interest_num']) // witness['denominator'], paid)
@@ -156,6 +157,90 @@ def formula_due(person_days, bps):
 
 
 class F04CouplingTests(unittest.TestCase):
+    def assert_invalid_link(self, service):
+        service._persist()
+        report = service.reconciliation()
+        self.assertEqual(report['status'], 'RECON_MISMATCH')
+        self.assertEqual(report['checks'][-1]['detail'], 'repayment_link')
+        manifest = service.export_manifest()
+        self.assertEqual(verify.verify_manifest(manifest)['reason'], 'OVERLAY_FOLD_MISMATCH')
+        page = service.export_facts('instance_id=' + service.instance_id)
+        report = facts.verify_raw_pages([('page-1.json', canonical_bytes(page))])
+        self.assertEqual(report['reason'], 'OVERLAY_LINK_MISMATCH')
+        self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+
+    def test_detached_repayment_reference_fails_even_when_hashes_match(self):
+        service = drawn()
+        pay(service, 'p-1', 5000)
+        service.overlay_entries[-1]['payload']['f04_receipt_ref'] = 'unrelated'
+        self.assert_invalid_link(service)
+
+    def test_resealed_principal_receipt_must_match_the_journal_and_posting(self):
+        service = drawn()
+        key = pay(service, 'p-1', 5000)['f04']['operation_id']
+        original = service.export_manifest()
+        self.assertEqual(original['status'], 'COMPLETE')
+        self.assertEqual(original['format'], export.FORMAT_V3)
+        for field, corrupt in (
+            ('repay_id', lambda result: result['effect'].update(repay_id='unrelated')),
+            ('missing', lambda result: result['effect'].pop('repay_id')),
+            ('effect', lambda result: result.update(effect=[])),
+            ('sequence', lambda result: result['effect'].update(sequence=True)),
+            ('amount', lambda result: result['effect'].update(amount=1)),
+            ('credit', lambda result: result['credit']['repayments'][-1].update(repay_id='unrelated')),
+        ):
+            with self.subTest(field=field):
+                # Change just the stored outcome. Both journals and the request fingerprint stay intact.
+                manifest = copy.deepcopy(original)
+                section = manifest['sections']['receipts']
+                stored = section['body']['receipts'][key]
+                corrupt(stored['receipt']['result'])
+                section['sha256'] = export.sha256_hex(section['body'])
+                manifest['content_digest'] = export.content_digest(manifest)
+                service.receipts[key] = copy.deepcopy(stored)
+                service._persist()
+                report = service.reconciliation()
+                self.assertEqual(report['status'], 'RECON_MISMATCH')
+                self.assertEqual(report['checks'][-1]['detail'], 'repayment_link')
+                self.assertEqual(service.export_manifest()['status'], 'INCOMPLETE')
+                self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+                self.assertEqual(verify.verify_manifest(manifest)['reason'], 'OVERLAY_FOLD_MISMATCH')
+
+    def test_direct_repayment_cannot_reconcile_a_different_receipt_reference(self):
+        service = CapitalService()
+        draw_book(service)
+        run(service, 'repay', 'sim-a', 'direct', amount=100, sequence=1)
+        service.receipts['direct']['receipt']['result']['effect']['repay_id'] = 'another'
+        service._persist()
+        self.assertEqual(CapitalService(service.storage).workspace_status, 'WORKSPACE_UNREADABLE')
+        self.assertEqual(service.reconciliation()['status'], 'RECON_MISMATCH')
+        manifest = service.export_manifest()
+        self.assertEqual(manifest['format'], export.FORMAT)
+        self.assertEqual(manifest['status'], 'INCOMPLETE')
+        self.assertEqual(verify.verify_manifest(manifest)['reason'], 'RECEIPT_MISMATCH')
+
+    def test_principal_id_must_derive_from_this_posting_even_when_hashes_match(self):
+        service = drawn()
+        pay(service, 'p-1', 5000)
+        # Keep the genuine rp- ID, receipt, amount, advance and index intact.
+        service.overlay_entries[-1]['overlay_id'] = 'p-2'
+        self.assert_invalid_link(service)
+
+    def test_one_repay_cannot_back_two_distinct_overlay_postings(self):
+        service = drawn()
+        pay(service, 'pay-dues', row(service)['interest_due_krw'])
+        pay(service, 'principal', 5000)
+        duplicate = copy.deepcopy(service.overlay_entries[-1])
+        service.overlay_entries.append(duplicate)
+        service._persist()
+        self.assertEqual(CapitalService(service.storage).workspace_status, 'ACTIVE')
+        duplicate['overlay_id'] = 'different-posting'
+        service._persist()
+        restored = CapitalService(service.storage)
+        self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+        self.assertEqual(restored.reconciliation()['status'], 'RECON_MISMATCH')
+        self.assertEqual(service.reconciliation()['status'], 'RECON_MISMATCH')
+
     def test_an_interest_only_posting_never_calls_f04(self):
         service = drawn()
         taken = f04_repayment_operation_id('p-1')

@@ -28,7 +28,7 @@ import hashlib
 import json
 from fractions import Fraction
 
-from capital.terms import BPS_SCALE, TERMS_NOT_BOUND, TIER_NOT_APPLICABLE
+from capital.terms import TERMS_NOT_BOUND, TIER_NOT_APPLICABLE
 
 LABEL = 'SIMULATED cash forecast — read-only ladder, not a payment schedule, not funds movement'
 MODE = 'SIMULATED_CASH_FORECAST'

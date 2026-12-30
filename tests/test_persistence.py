@@ -6,7 +6,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from capital import audit, store
 from capital.server import make_server
 from capital.service import ApiError, CapitalService
 from capital.store import (
@@ -24,6 +26,75 @@ def command(service, op, case, operation_id, instance_override=None, **args):
 
 
 class MemoryPortTests(unittest.TestCase):
+    def test_export_does_not_share_its_source_pin_with_the_service(self):
+        service = CapitalService()
+        before = service.export()
+        service.export()['source']['files'].clear()
+        self.assertTrue(before['source']['files'])
+        self.assertEqual(service.export(), before)
+
+    def test_malformed_keys_and_false_effect_claims_degrade_restore_and_reconciliation(self):
+        storage = InMemoryStorage()
+        service = CapitalService(storage)
+        command(service, 'offer', 'sim-a', 'offer-a', fixture_id='sim-committed', amount=100)
+        for where, field, value in (
+            ('journal', 'advance_id', []), ('journal', 'idempotency_key', {}),
+            ('receipt', 'outcome', []), ('receipt', 'funds_executed', True),
+            ('receipt', 'provenance', 'OTHER'), ('result', 'economic_finality_claimed', 1),
+            ('result', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'exposure_ledger', 'REAL_EXPOSURE'),
+            ('result', 'external_credit', 'SUPPORTED'), ('credit', 'external_credit', 'SUPPORTED'),
+            ('receipt', 'lifecycle_authority', None), ('result', 'exposure_ledger', []),
+            ('credit', 'bank_debit_observed', True),
+            ('credit', 'license_granted', True), ('credit', 'regulated_product', True),
+            ('credit', 'collateral_perfected', True), ('credit', 'priority_bound', True),
+            ('credit', 'disposal_controlled', True), ('credit', 'revenue_assigned', True),
+            ('credit', 'admission_granted', True), ('credit', 'legal_debtor_bound', True),
+            ('credit', 'external_pledge_complete', True), ('credit', 'legal_debtor_bound', 0),
+            ('credit', 'priority_bound', ...), ('result', 'revenue_assigned', True),
+            ('receipt', 'external_pledge_complete', True),
+            ('credit', 'ownership_mutated', True), ('credit', 'ticket_ownership_authoritative', True),
+            ('credit', 'ownership_mutated', 0), ('credit', 'ticket_ownership_authoritative', None),
+            ('credit', 'ownership_mutated', ...), ('credit', 'ticket_ownership_authoritative', ...),
+            ('credit', 'durable', True), ('result', 'interest_defined', True),
+        ):
+            with self.subTest(where=where, field=field, value=value):
+                payload = storage.load()['payload']
+                receipt = payload['receipts']['offer-a']['receipt']
+                rows = {'journal': payload['journal'][0], 'receipt': receipt,
+                        'result': receipt['result'], 'credit': receipt['result']['credit']}
+                if value is ...:
+                    del rows[where][field]
+                else:
+                    rows[where][field] = value
+                changed = InMemoryStorage()
+                changed.writer_instance = 'simulation'
+                changed.save(payload)
+                restored = CapitalService(changed)
+                self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+                lookup = restored.operation('offer-a', restored.instance_id)
+                self.assertEqual(lookup['outcome'], 'UNKNOWN')
+                self.assertNotIn('result', lookup)
+                self.assertEqual(restored.reconciliation()['status'], 'RECON_MISMATCH')
+                self.assertEqual(restored.export_manifest()['status'], 'INCOMPLETE')
+
+    def test_legacy_receipt_without_simulation_labels_still_restores(self):
+        storage = InMemoryStorage()
+        service = CapitalService(storage)
+        command(service, 'offer', 'sim-a', 'offer-a', fixture_id='sim-committed', amount=100)
+        payload = storage.load()['payload']
+        receipt = payload['receipts']['offer-a']['receipt']
+        result = receipt['result']
+        for row in (result, result['credit']):
+            del row['lifecycle_authority'], row['external_credit']
+        del result['credit']['exposure_ledger']
+        storage.save(payload)
+        restored = CapitalService(storage)
+        self.assertEqual(restored.workspace_status, 'ACTIVE')
+        self.assertEqual(restored.operation('offer-a', restored.instance_id), receipt)
+        self.assertEqual(restored.reconciliation()['status'], 'MATCHED')
+
     def test_default_service_stays_in_memory(self):
         service = CapitalService()
         snap = service.snapshot()
@@ -70,6 +141,91 @@ class FileWorkspaceTests(unittest.TestCase):
 
     def service(self):
         return CapitalService(self.occupy(FileWorkspace.open(self.dir)))
+
+    def test_closed_writer_cannot_overwrite_a_new_lock_holders_file(self):
+        first = self.service()
+        first.storage.close()
+        second = self.service()
+        command(second, 'offer', 'sim-b', 'second', fixture_id='sim-committed', amount=100)
+        before = second.storage.path.read_bytes()
+        with self.assertRaisesRegex(ApiError, 'WORKSPACE_WRITE_FAILED'):
+            command(first, 'offer', 'sim-a', 'first', fixture_id='sim-committed', amount=1)
+        self.assertEqual(second.storage.path.read_bytes(), before)
+
+    def test_close_keeps_writer_lock_until_in_flight_save_finishes(self):
+        port = self.service().storage
+        serializing, resume = threading.Event(), threading.Event()
+        closing, closed = threading.Event(), threading.Event()
+        envelope = store.envelope
+
+        def pause(*args):
+            serializing.set()
+            if not resume.wait(5):
+                raise TimeoutError('serialization was never released')
+            return envelope(*args)
+
+        def shutdown():
+            closing.set()
+            port.close()
+            closed.set()
+
+        # Pause after the initial open check but before the file is replaced.
+        writer = threading.Thread(target=port.save, args=({'version': 1},))
+        closer = threading.Thread(target=shutdown)
+        with patch.object(store, 'envelope', side_effect=pause):
+            writer.start()
+            try:
+                self.assertTrue(serializing.wait(5))
+                closer.start()
+                self.assertTrue(closing.wait(5))
+                self.assertFalse(closed.wait(0.1))
+                with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_LOCKED'):
+                    self.occupy(FileWorkspace.open(self.dir))
+            finally:
+                resume.set()
+                writer.join(5)
+                if closer.ident is not None:
+                    closer.join(5)
+        self.assertTrue(closed.is_set())
+        self.assertFalse(writer.is_alive())
+        with FileWorkspace.open(self.dir) as successor:
+            self.assertEqual(successor.load()['payload'], {'version': 1})
+            successor.writer_instance = 'next'
+            successor.save({'version': 2})
+            with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_WRITE_FAILED'):
+                port.save({'version': 3})
+            self.assertEqual(successor.load()['payload'], {'version': 2})
+
+    def test_linked_lock_and_nonregular_or_linked_workspace_are_unreadable(self):
+        target = self.dir / 'target'
+        target.write_bytes(b'untouched')
+        lock = self.dir / store.LOCK_NAME
+        lock.symlink_to(target)
+        with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_UNREADABLE'):
+            self.occupy(FileWorkspace.open(self.dir))
+        lock.unlink()
+        with FileWorkspace.open(self.dir) as port:
+            port.writer_instance = 'first'
+            port.save({'value': 1})
+            port.path.replace(target)
+            port.path.symlink_to(target)
+            with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_UNREADABLE'):
+                port.load()
+            self.assertEqual(audit.audit_workspace(self.dir)['failed_check'], 'workspace_file')
+            port.path.unlink()
+            os.mkfifo(port.path)
+            with self.assertRaisesRegex(WorkspaceError, 'WORKSPACE_UNREADABLE'):
+                port.load()
+            self.assertIsNone(audit.capture_workspace(self.dir))
+
+    def test_dangling_workspace_link_is_unreadable_and_never_replaced(self):
+        path = self.dir / 'workspace.json'
+        path.symlink_to(self.dir / 'absent')
+        service = self.service()
+        self.assertEqual(service.workspace_status, 'WORKSPACE_UNREADABLE')
+        with self.assertRaisesRegex(ApiError, 'WORKSPACE_UNREADABLE'):
+            command(service, 'offer', 'sim-a', 'first', fixture_id='sim-committed', amount=1)
+        self.assertTrue(path.is_symlink())
 
     def test_round_trip_restores_canonical_state_and_original_receipts(self):
         original = self.service()

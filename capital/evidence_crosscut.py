@@ -33,7 +33,7 @@ from capital.export import (
 from capital.keyset import load_dev_keyset
 from capital.producer import FixtureViews
 from capital.protocol import CreditMachine, matches_workspace_state_digest
-from capital.store import canonical_bytes, overlay_section
+from capital.store import canonical_bytes, overlay_section, read_regular_bytes
 from capital.strict_json import loads
 
 FORMAT = 'KIX_CAPITAL_EVIDENCE_CROSSCUT_V1'
@@ -47,10 +47,7 @@ CHECK_ORDER = INPUT_CHECKS + CROSS_CHECKS
 def _capture_file(path):
     """Bytes of one regular file, or None. No lock, no write."""
     try:
-        path = Path(path)
-        if not path.is_file():
-            return None
-        return path.read_bytes()
+        return read_regular_bytes(Path(path))
     except (OSError, TypeError, ValueError):
         return None
 

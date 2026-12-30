@@ -447,6 +447,33 @@ class FundingGapTests(unittest.TestCase):
         self.assertEqual(report['status'], EVALUATED)
         self.assert_reconciles(report)
 
+    def assert_mislinked_repayment_refused(self, envelope, entries):
+        self.write(envelope, sources=[])
+        altered = {**envelope, 'overlay': overlay.build_section(entries)}
+        self.workspace_path.write_bytes(vectors.dump(altered))
+        report = funding_gap.report_workspace(self.workspace, self.schedule_path)
+        self.assertFalse(report['audit']['ok'])
+        self.assertEqual(report['audit']['failed_check'], 'service_restore')
+        self.assert_unavailable(report, 'UNEVALUATED', 'WORKSPACE_UNREADABLE')
+        self.assertEqual(report['obligations'], [])
+
+        # Exercise the consumer's independent check on a detached history
+        # changed after the original book passed audit.
+        original = funding_gap.Capture
+
+        def changed_history(service, workspace_id):
+            capture = original(service, workspace_id)
+            capture.interest_history[ADVANCE] = [
+                e for e in entries if e['kind'] in (overlay.KIND_INTEREST, overlay.KIND_REPAYMENT)]
+            return capture
+
+        with patch.object(funding_gap, 'Capture', changed_history):
+            report = self.report(envelope, sources=[])
+        self.assertTrue(report['audit']['ok'], report['audit'])
+        self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_REPAYMENT_F04_ID_MISMATCH')
+        self.assertTrue(report['obligations'])
+        self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
+
     def test_audited_repayment_must_match_shared_allocation_and_f04_position(self):
         service = vectors.book()
         vectors.draw(service)
@@ -466,6 +493,8 @@ class FundingGapTests(unittest.TestCase):
                     payload['witness']['principal_before_krw'] = 10_001
                 else:
                     entries[-1]['overlay_id'] = 'unrelated-payment'
+                    self.assert_mislinked_repayment_refused(envelope, entries)
+                    continue
                 altered = {**envelope, 'overlay': overlay.build_section(entries)}
                 report = self.report(altered)
                 self.assertTrue(report['audit']['ok'], report['audit'])
@@ -493,11 +522,25 @@ class FundingGapTests(unittest.TestCase):
             terms_version=terms['terms_version'], f04=(direct_id, direct['result']['effect']['repay_id']),
             split=service.terms.allocate(10_000, interest_due=32, default_interest_due=0, cash=333),
         )
-        altered = {**envelope, 'overlay': overlay.build_section([*entries, posting])}
-        report = self.report(altered, sources=[])
+        self.assert_mislinked_repayment_refused(envelope, [*entries, posting])
+
+    def test_detached_repayment_receipt_must_still_match_after_audit(self):
+        service = vectors.book()
+        vectors.draw(service)
+        tick(service, 0, 17)
+        payment = overlay_action(service, 'post_repayment', 'partial-pay', amount_krw=333)
+        original = funding_gap.Capture
+
+        def changed_receipt(service, workspace_id):
+            capture = original(service, workspace_id)
+            stored = capture.receipts[payment['f04']['operation_id']]
+            stored['receipt']['result']['effect']['repay_id'] = 'unrelated'
+            return capture
+
+        with patch.object(funding_gap, 'Capture', changed_receipt):
+            report = self.report(vectors.document(service), sources=[])
         self.assertTrue(report['audit']['ok'], report['audit'])
         self.assert_unavailable(report, 'UNEVALUATED', 'RECORDED_REPAYMENT_F04_ID_MISMATCH')
-        self.assertTrue(all(row['status'] == 'NOT_BOUND' for row in report['obligations']))
 
     def test_coupled_id_shape_alone_cannot_prove_interest_was_paid(self):
         service = vectors.book()

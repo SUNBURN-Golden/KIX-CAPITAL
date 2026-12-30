@@ -267,23 +267,29 @@ class MigrationTests(unittest.TestCase):
             if corrupt:
                 (self.after / FILE_NAME).write_bytes(b'{')
             captured, reads = tree(self.root), []
-            read_bytes = Path.read_bytes
-            def read(path):
-                if path.name == FILE_NAME:
-                    reads.append(path)
-                return read_bytes(path)
+            open_fd = os.open
+
+            def read_snapshot(file, flags):
+                # Only the two read-only snapshot descriptors may be opened.
+                self.assertEqual(Path(file).name, FILE_NAME)
+                self.assertEqual(flags & ~os.O_CLOEXEC, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                reads.append(Path(file))
+                return open_fd(file, flags)
+
             def readonly_open(original):
                 def guarded(file, mode='r', *args, **kwargs):
                     self.assertFalse(any(flag in mode for flag in 'wax+'), mode)
                     self.assertFalse(str(file).endswith('.lock'), file)
+                    if Path(file).name == FILE_NAME:
+                        self.assertIsNotNone(kwargs.get('opener'))
                     return original(file, mode, *args, **kwargs)
                 return guarded
             with ExitStack() as stack:
-                stack.enter_context(patch.object(Path, 'read_bytes', read))
+                stack.enter_context(patch.object(os, 'open', read_snapshot))
                 stack.enter_context(patch.object(builtins, 'open', readonly_open(builtins.open)))
                 stack.enter_context(patch.object(io, 'open', readonly_open(io.open)))
                 for target, name in ((FileWorkspace, 'open'), (FileWorkspace, 'save'),
-                                     (InMemoryStorage, 'save'), (os, 'open'), (os, 'mkdir'),
+                                     (InMemoryStorage, 'save'), (os, 'mkdir'),
                                      (os, 'replace'), (fcntl, 'flock')):
                     stack.enter_context(patch.object(target, name, side_effect=AssertionError('no writes/locks')))
                 report = migrations.report_workspaces(self.before, self.after)

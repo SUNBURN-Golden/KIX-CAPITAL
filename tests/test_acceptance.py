@@ -134,7 +134,7 @@ class AcceptanceTests(unittest.TestCase):
         stage = next(s for s in acceptance.build_plan(ROOT) if s['id'] == 'unit')
         stage['timeout'] = 0.1
         stage['commands'] = [
-            [sys.executable, '-c', 'import time; time.sleep(60)'],
+            [sys.executable, '-c', 'import time; print("seed demo ok SIMULATED", flush=True); time.sleep(60)'],
             [sys.executable, '-c', 'print("must not run after timeout")'],
         ]
         with tempfile.TemporaryDirectory() as tmp:
@@ -148,6 +148,8 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(unit['status'], 'failed')
         self.assertEqual(unit['exit_code'], 124)
         self.assertEqual(len(unit['commands']), 1)
+        self.assertIsNone(unit['test_count'])
+        self.assertIsNone(unit['commands'][0]['test_count'])
         self.assertIn('stage timed out', unit['commands'][0]['output_tail'])
 
     def test_missing_stage_is_unrun_and_fails(self):
@@ -173,6 +175,28 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(mixed, {'ran': 4, 'passed': 4, 'failed': 0})
         claims = acceptance.parse_test_count('CLAIM_CONFORMANCE passed=87 total=87 failed=0\n')
         self.assertEqual(claims, {'ran': 87, 'passed': 87, 'failed': 0})
+
+    def test_skipped_tests_are_never_counted_as_passes(self):
+        summary = ('smoke ok: fixture\nCLAIM_CONFORMANCE passed=2 total=3 failed=0 documented_divergences=1\n'
+                   'Ran 5 tests in 0.1s\n')
+        ok = acceptance.parse_test_count(summary + 'OK (skipped=2)')
+        failed = acceptance.parse_test_count(summary + 'FAILED (errors=1, skipped=1)')
+        self.assertEqual(ok, {'ran': 5, 'passed': 3, 'failed': 0, 'skipped': 2})
+        self.assertEqual(acceptance._merge_counts([{'test_count': ok}, {'test_count': failed}]),
+                         {'ran': 10, 'passed': 6, 'failed': 1, 'skipped': 3})
+
+    def test_expected_failures_count_separately_even_alongside_real_failures(self):
+        ok = acceptance.parse_test_count('Ran 1 test in 0.1s\nOK (expected failures=1)')
+        self.assertEqual(ok, {'ran': 1, 'passed': 0, 'failed': 0, 'expected_failures': 1})
+        mixed = acceptance.parse_test_count(
+            'Ran 9 tests in 0.1s\n'
+            'FAILED (failures=2, errors=1, skipped=1, expected failures=3, unexpected successes=1)')
+        self.assertEqual(mixed, {'ran': 9, 'passed': 1, 'failed': 4, 'skipped': 1, 'expected_failures': 3})
+        self.assertEqual(acceptance._merge_counts([{'test_count': ok}, {'test_count': mixed}]),
+                         {'ran': 10, 'passed': 1, 'failed': 4, 'skipped': 1, 'expected_failures': 4})
+        self.assertEqual(acceptance.parse_test_count(
+            'Ran 1 test\nOK (expected failures=1)\nRan 2 tests\nOK'),
+            {'ran': 2, 'passed': 2, 'failed': 0})
 
     def test_journey_line_counts_as_nine_checks_and_the_summary_is_parsed(self):
         line = (

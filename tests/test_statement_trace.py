@@ -324,7 +324,7 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
-    def test_rehashed_outer_funds_executed_flag_fails_after_audit_passes(self):
+    def test_rehashed_outer_funds_executed_flag_fails_audit_and_trace(self):
         baseline = scene('lifecycle')
         for key, journal_index, value in (
                 ('sim-a-draw', 3, True), ('sim-a-draw', 3, 0),
@@ -337,8 +337,10 @@ class ReceiptTests(unittest.TestCase):
                 if 'result' in receipt:
                     self.assertIs(receipt['result']['funds_executed'], False)
                 raw = rehash(document)
-                self.assertTrue(audit.audit_workspace_bytes(raw, workspace='test')['ok'])
                 result = trace_workspace_bytes(raw)
+                self.assertFalse(result['audit']['ok'])
+                self.assertEqual(result['audit']['failed_check'], 'service_restore')
+                self.assertEqual(result['audit']['reason'], 'WORKSPACE_UNREADABLE')
                 self.assertFalse(result['ok'])
                 self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
                 self.assertEqual(result['detail'], {'operation_id': key, 'journal_index': journal_index,
@@ -346,7 +348,7 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
-    def test_rehashed_unlinked_result_funds_executed_flag_fails_after_audit_passes(self):
+    def test_rehashed_unlinked_result_funds_executed_flag_fails_audit_and_trace(self):
         baseline = scene('lifecycle')
         for value in (True, 0, None, 'false'):
             with self.subTest(value=value):
@@ -355,8 +357,10 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIs(receipt['funds_executed'], False)
                 receipt['result']['funds_executed'] = value
                 raw = rehash(document)
-                self.assertTrue(audit.audit_workspace_bytes(raw, workspace='test')['ok'])
                 result = trace_workspace_bytes(raw)
+                self.assertFalse(result['audit']['ok'])
+                self.assertEqual(result['audit']['failed_check'], 'service_restore')
+                self.assertEqual(result['audit']['reason'], 'WORKSPACE_UNREADABLE')
                 self.assertFalse(result['ok'])
                 self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
                 self.assertEqual(result['detail'], {
@@ -366,7 +370,7 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
-    def test_rehashed_unlinked_nested_credit_funds_executed_flag_fails_after_audit_passes(self):
+    def test_rehashed_unlinked_nested_credit_funds_executed_flag_fails_audit_and_trace(self):
         baseline = scene('lifecycle')
         for value in (True, 0, None, 'false'):
             with self.subTest(value=value):
@@ -376,14 +380,46 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIs(receipt['result']['funds_executed'], False)
                 receipt['result']['credit']['funds_executed'] = value
                 raw = rehash(document)
-                self.assertTrue(audit.audit_workspace_bytes(raw, workspace='test')['ok'])
                 result = trace_workspace_bytes(raw)
+                self.assertFalse(result['audit']['ok'])
+                self.assertEqual(result['audit']['failed_check'], 'service_restore')
+                self.assertEqual(result['audit']['reason'], 'WORKSPACE_UNREADABLE')
                 self.assertFalse(result['ok'])
                 self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
                 self.assertEqual(result['detail'], {
                     'operation_id': 'demo-reconcile', 'journal_index': None,
                     'pointer': '/demo-reconcile/receipt/result/credit/funds_executed',
                 })
+                self.assertIsNone(result['statement'])
+                self.assertIsNone(result['provenance'])
+
+    def test_detached_repayment_effect_retains_the_field_pointer_on_failed_restore(self):
+        document = scene('lifecycle')
+        document['payload']['receipts']['a-final']['receipt']['result']['effect']['repay_id'] = 'other'
+        result = trace_workspace_bytes(rehash(document))
+        self.assertEqual(result['audit']['failed_check'], 'service_restore')
+        self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
+        self.assertEqual(result['detail']['pointer'], '/a-final/receipt/result/effect/repay_id')
+
+    def test_credit_claims_report_the_original_pointer_even_on_failed_restore(self):
+        changes = {
+            'ownership_mutated': True, 'ticket_ownership_authoritative': True,
+            'collateral_perfected': True, 'legal_debtor_bound': True,
+            'revenue_assigned': True, 'external_pledge_complete': True,
+            'lifecycle_authority': 'PRODUCTION', 'exposure_ledger': 'REAL_EXPOSURE',
+            'external_credit': 'SUPPORTED',
+        }
+        for field, value in changes.items():
+            with self.subTest(field=field):
+                document = scene('lifecycle')
+                credit = document['payload']['receipts']['sim-a-draw']['receipt']['result']['credit']
+                credit[field] = value
+                with patch.object(evidence, 'offline_service', side_effect=AssertionError('failed audit')):
+                    result = trace_workspace_bytes(rehash(document))
+                self.assertEqual(result['audit']['failed_check'], 'service_restore')
+                self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
+                self.assertEqual(result['detail'], {'operation_id': 'sim-a-draw', 'journal_index': 3,
+                                                    'pointer': f'/sim-a-draw/receipt/result/credit/{field}'})
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 
@@ -463,7 +499,7 @@ class CaptureAndFailureTests(unittest.TestCase):
                 path.write_bytes(b'replaced after capture')
                 return real_audit(captured, **kwargs)
 
-            with (patch('capital.statement_trace.open', side_effect=tracked_open) as opened,
+            with (patch('capital.store.open', side_effect=tracked_open) as opened,
                   patch.object(audit, 'audit_workspace_bytes', replace)):
                 result = trace_workspace(tmp)
             opened.assert_called_once()

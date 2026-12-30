@@ -47,6 +47,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from capital.observation import LocalFakeObservation
+from capital.limits import request_length
 from capital.observation_http import LABEL, MAX_REPLY_BYTES, MAX_REQUEST_BYTES
 from capital.strict_json import loads as strict_loads
 
@@ -165,7 +166,7 @@ def start(host=LOOPBACK, port=0, fault_delay=1.0):
     fake.port = bound_port
     fake.url = f'http://{bound_host}:{bound_port}'
     fake.thread = threading.Thread(
-        target=httpd.serve_forever, name='local-fake-observation', daemon=True)
+        target=httpd.serve_forever, kwargs={'poll_interval': 0.02}, name='local-fake-observation', daemon=True)
     fake.thread.start()
     try:
         fake.wait_ready()
@@ -267,16 +268,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, reply)
 
     def _read_json(self):
-        if self.headers.get('Content-Type') != 'application/json':
+        if self.headers.get_all('Content-Type') != ['application/json']:
             return None, 'JSON_REQUIRED'
-        lengths = self.headers.get_all('Content-Length', [])
-        if (len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit()
-                or self.headers.get_all('Transfer-Encoding')):
+        try:
+            length = request_length(self.headers, MAX_REQUEST_BYTES)
+        except ValueError:
             return None, 'INVALID_LENGTH'
-        if len(lengths[0]) > len(str(MAX_REQUEST_BYTES)):
-            return None, 'BODY_TOO_LARGE'
-        length = int(lengths[0])
-        if not 0 < length <= MAX_REQUEST_BYTES:
+        except OverflowError:
             return None, 'BODY_TOO_LARGE'
         try:
             raw = self.rfile.read(length)

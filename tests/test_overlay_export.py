@@ -11,12 +11,14 @@ import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
 from capital import export, overlay, recon, verify
 from capital.server import make_server
-from capital.store import FileWorkspace
+from capital.service import CapitalService
+from capital.store import FileWorkspace, InMemoryStorage, section_checksum
 from tests import facade_schema
 from tests.test_overlay import GOLDEN_DIR, seed, tick
 
@@ -148,14 +150,82 @@ class VerifierTests(unittest.TestCase):
         self.assertEqual(report['reason'], 'SECTION_HASH_MISMATCH:overlay')
         self.assertEqual(report['sections']['overlay'], 'SECTION_HASH_MISMATCH')
 
+    def test_resealed_summary_must_describe_the_fold_exactly(self):
+        for key, value in [('entry_count', 0), ('sim_day', 42), ('terms_binding', None),
+                           ('clock_source', 'other'), ('overlay_schema', True), ('label', 'other')]:
+            with self.subTest(key=key):
+                doc = copy.deepcopy(self.v3)
+                section = doc['sections']['overlay']
+                section['body'][key] = value
+                section['sha256'] = export.sha256_hex(section['body'])
+                report = verify.verify_manifest(resealed(doc))
+                self.assertEqual(report['reason'], 'OVERLAY_FOLD_MISMATCH')
+                self.assertEqual(report['signature'], 'NOT_CHECKED')
+
+    def test_resealed_credit_claims_fail_verification_in_both_formats(self):
+        changes = (
+            ('credit', 'legal_debtor_bound', True),
+            ('result', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'exposure_ledger', 'REAL_EXPOSURE'),
+            ('result', 'external_credit', 'SUPPORTED'),
+            ('credit', 'external_credit', 'SUPPORTED'),
+        )
+        for original, (where, field, value) in product((self.v2, self.v3), changes):
+            with self.subTest(format=original['format'], where=where, field=field):
+                doc = copy.deepcopy(original)
+                key = doc['sections']['journal']['body']['entries'][0]['idempotency_key']
+                section = doc['sections']['receipts']
+                result = section['body']['receipts'][key]['receipt']['result']
+                row = result if where == 'result' else result['credit']
+                row[field] = value
+                section['sha256'] = export.sha256_hex(section['body'])
+                report = verify.verify_manifest(resealed(doc))
+                self.assertEqual(report['reason'], 'RECEIPT_MISMATCH')
+                self.assertEqual(report['content_digest'], 'MATCHED')
+
+    def test_signature_fields_outside_the_digest_are_checked(self):
+        for field in ('purpose', 'label'):
+            doc = copy.deepcopy(self.v2)
+            doc['signature'][field] = 'AUTHENTICATED'
+            self.assertEqual(verify.verify_manifest(doc)['reason'], 'SIGNATURE_SHAPE')
+        for alg in ('UNSIGNED', 'DEV_HMAC_SHA256'):
+            doc = copy.deepcopy(self.v2)
+            doc['signature'].update(alg=alg, key_hex='unexpected')
+            self.assertEqual(verify.verify_manifest(doc)['reason'], 'SIGNATURE_SHAPE')
+
     def test_verify_path_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'm.json'
             path.write_bytes(export.canonical_bytes(self.v3))
             self.assertTrue(verify.verify_path(path)['ok'])
+            alias = path.with_name('alias.json')
+            alias.symlink_to(path)
+            self.assertEqual(verify.verify_path(alias)['reason'], 'MANIFEST_UNREADABLE')
 
 
 class ReconciliationTests(unittest.TestCase):
+    def test_empty_journals_still_require_a_valid_persisted_cache(self):
+        service = CapitalService()
+        service._persist()
+        clean = service.reconciliation()
+        self.assertEqual(clean['status'], 'MATCHED')
+        self.assertEqual([row['id'] for row in clean['checks']], list(recon.CHECK_IDS))
+        self.assertNotIn('overlay_state_digest', clean['scope'])
+
+        document = service.storage.load()
+        section = document['overlay']
+        section['overlay_state']['state']['sim_day'] = False
+        section['section_sha256'] = section_checksum(section)
+        restored = CapitalService(InMemoryStorage.from_envelope(document))
+        self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+        report = restored.reconciliation()
+        self.assertEqual(report['status'], 'RECON_MISMATCH')
+        self.assertEqual(report['checks'][:-1], clean['checks'])
+        self.assertEqual(report['checks'][-1], {
+            'id': recon.OVERLAY_CHECK_ID, 'status': 'RECON_MISMATCH', 'detail': 'overlay_digest_differs'})
+        self.assertEqual(report['scope']['overlay_state_digest'], overlay.state_digest(overlay.fold([])))
+
     def test_check_is_conditional_on_a_non_empty_overlay(self):
         service = seed.build_service()
         empty = service.reconciliation()
@@ -190,6 +260,20 @@ class ReconciliationTests(unittest.TestCase):
                 self.assertIn('RECONCILIATION_NOT_CLEAN', manifest['incomplete_reasons'])
             finally:
                 port.close()
+
+    def test_fold_check_compares_the_actual_persisted_state_and_journal(self):
+        service = ticked_service()
+        entries = service.overlay_entries
+        for field in ('state', 'journal', 'extra_cache_field'):
+            section = overlay.build_section(entries)
+            if field == 'state':
+                section['overlay_state']['state']['sim_day'] += 1
+            elif field == 'journal':
+                section['journal'] = []
+            else:
+                section['overlay_state']['extra'] = True
+            matched, _, detail = recon.overlay_fold_check(entries, section, len(service.machine.export_journal()))
+            self.assertEqual((matched, detail), (False, 'overlay_digest_differs'))
 
     def test_fold_check_reports_a_corrupt_journal(self):
         entries = ticked_service().overlay_entries

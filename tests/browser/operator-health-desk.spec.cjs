@@ -244,6 +244,10 @@ test('malformed uptime and capacity fields leave valid metrics readable', async 
     const seen = watch(page);
     await page.goto(`${base}/#desk`);
     await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.entries');
+    // The initial slice read still brackets its snapshot with two /api/overlay
+    // requests after capacity renders. Only intercept the manual refresh.
+    const refresh = page.locator('#desk-diag-refresh');
+    await expect(refresh).toBeEnabled();
     for (const [routeName, corrupt] of [
       ['health', body => { body.uptime_seconds = -1; }],
       ['state', body => { delete body.operation_count; }],
@@ -255,12 +259,18 @@ test('malformed uptime and capacity fields leave valid metrics readable', async 
         await route.fulfill({json: body});
       });
     }
-    await page.locator('#desk-diag-refresh').click();
+    await refresh.click();
+    await expect(refresh).toBeEnabled();
     await expect(page.locator('#desk-diag-health .unavailable')).toBeVisible();
-    await expect(page.locator('#desk-diag-capacity-rows .unavailable')).toHaveCount(2);
+    const unavailable = page.locator('#desk-diag-capacity-rows .unavailable');
+    await expect(unavailable).toHaveCount(2);
+    await expect(page.locator('#desk-diag-capacity-rows tr:has(.unavailable) td:first-child'))
+      .toHaveText(['commands.receipts', 'overlay.capacity']);
     await expect(page.locator('#desk-diag-eventlog')).toContainText('event_log.written');
     await expect(page.locator('#desk-diag')).not.toContainText(/NaN|undefined/);
-    await page.locator('#desk-diag-refresh').click();
+    await refresh.click();
+    await expect(refresh).toBeEnabled();
+    await expect(unavailable).toHaveCount(0);
     await expect(page.locator('#desk-diag-capacity-rows')).toContainText('overlay.entries');
     await expect(page.locator('#desk-diag-health')).toContainText('LOCAL_OBSERVABILITY');
     expect(commandPosts(seen)).toEqual([]);

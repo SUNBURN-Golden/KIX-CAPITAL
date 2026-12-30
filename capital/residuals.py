@@ -259,10 +259,7 @@ def _compose(service, state, journal, entries):
 
 def report_workspace(directory):
     """Capture once, audit those bytes, restore in memory, and describe the folds."""
-    try:
-        raw = (Path(directory) / store.FILE_NAME).read_bytes()
-    except (OSError, TypeError, ValueError):
-        raw = None
+    raw = audit.capture_workspace(directory)
     audited = audit.audit_workspace_bytes(raw, workspace=str(directory))
     report = {'format': FORMAT, 'label': 'SIMULATED', 'mode': 'READ_ONLY_RESIDUAL_REGISTER',
               'status': 'AUDIT_FAILED', 'reasons': [],

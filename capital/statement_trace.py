@@ -8,13 +8,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
-from pathlib import Path
-from stat import S_ISREG
 
-from capital import audit, evidence, store
+from capital import audit, evidence
+from capital.overlay_replay import repayment_effect_violation
 from capital.producer import DEMO_BOOK_PROFILE
-from capital.protocol import CreditMachine
+from capital.protocol import CreditMachine, receipt_violation
 from capital.service import MAX_OPERATIONS, digest
 from capital.statement import APPROVED_PHASES
 from capital.verify import loads
@@ -146,17 +144,9 @@ def _receipt_checks(payload, fixtures, restored_state_digest):
         raise TraceError('HISTORICAL_REPLAY_MISMATCH')
     for key in sorted(set(payload['receipts']) - linked):
         receipt = payload['receipts'][key]['receipt']
-        if receipt.get('funds_executed', False) is not False:
-            mismatch(key, None, _path(key, 'receipt', 'funds_executed'))
-        result = receipt.get('result')
-        if type(result) is dict and result.get('funds_executed', False) is not False:
-            mismatch(key, None, _path(key, 'receipt', 'result', 'funds_executed'))
-        # The F04 credit view carries its own no-real-effect flag. The audit
-        # classifies reconcile receipts by applied/matched alone, so enforce the
-        # nested flag here when present instead of emitting it in a success.
-        credit = result.get('credit') if type(result) is dict else None
-        if type(credit) is dict and credit.get('funds_executed', False) is not False:
-            mismatch(key, None, _path(key, 'receipt', 'result', 'credit', 'funds_executed'))
+        violation = receipt_violation(receipt)
+        if violation:
+            mismatch(key, None, _path(key, 'receipt', *violation))
         checks.append({'operation_id': key, 'journal_index': None, 'prefix_length': None,
                        'status': 'NOT_BOUND', 'reason': 'NO_JOURNAL_ENTRY',
                        'case_association': 'NOT_BOUND', 'contributes_amounts': False,
@@ -329,6 +319,25 @@ def trace_workspace_bytes(raw: bytes | None) -> dict:
               'failed_check': audited['failed_check'], 'audit': audited,
               'statement': None, 'provenance': None, 'funds_executed': False, 'workspace_mutated': False}
     if not audited['ok']:
+        # Restore rejects false simulation claims and detached repayment effects before historical replay.
+        # Keep the precise receipt diagnostic without restoring a rejected book.
+        if audited['failed_check'] == 'service_restore':
+            payload = loads(raw)['payload']  # Shape, checksum and journal replay already passed.
+            positions = {row['idempotency_key']: i for i, row in enumerate(payload['journal'])}
+            for key, stored in payload['receipts'].items():
+                receipt = stored.get('receipt') if type(stored) is dict else None
+                if type(receipt) is not dict:
+                    continue
+                violation = receipt_violation(receipt)
+                if not violation and key in positions:
+                    entry = payload['journal'][positions[key]]
+                    if entry['op'] == 'repay':
+                        violation = repayment_effect_violation(entry, receipt)
+                if violation:
+                    report.update(reason='RECEIPT_RESULT_MISMATCH', failed_check='statement_trace',
+                                  detail={'operation_id': key, 'journal_index': positions.get(key),
+                                          'pointer': _path(key, 'receipt', *violation)})
+                    break
         return report
     service = None
     try:
@@ -355,13 +364,7 @@ def trace_workspace_bytes(raw: bytes | None) -> dict:
 
 def trace_workspace(directory) -> dict:
     """Capture workspace.json exactly once. No locks, writes or keyset reads."""
-    try:
-        path = Path(directory) / store.FILE_NAME
-        # A FIFO can block during open. Check the opened file before reading it.
-        with open(path, 'rb', opener=lambda file, flags: os.open(file, flags | os.O_NONBLOCK)) as source:
-            raw = source.read() if S_ISREG(os.fstat(source.fileno()).st_mode) else None
-    except (OSError, TypeError, ValueError):
-        raw = None
+    raw = audit.capture_workspace(directory)
     return trace_workspace_bytes(raw)
 
 

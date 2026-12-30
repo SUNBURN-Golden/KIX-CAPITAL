@@ -467,11 +467,7 @@ def _compose(service, state, journal, entries):
 
 def report_workspace(directory) -> dict:
     """Capture the workspace once, audit and restore that capture, and reconcile its balances."""
-    try:
-        path = Path(directory) / store.FILE_NAME
-        raw = path.read_bytes() if path.is_file() else None
-    except (OSError, TypeError, ValueError):
-        raw = None
+    raw = audit.capture_workspace(directory)
     audited = audit.audit_workspace_bytes(raw, workspace=str(directory))
     report = {'format': FORMAT, 'label': 'SIMULATED', 'mode': 'READ_ONLY_EXPOSURE_BRIDGE',
               'status': 'AUDIT_FAILED', 'reasons': [], 'rows': None, 'coverage': None,

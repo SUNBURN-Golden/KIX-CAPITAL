@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,9 +61,18 @@ def _write(args):
         'funds_executed': False,
     }
     try:
-        args.out.mkdir(parents=True, exist_ok=True)
-        target = args.out / evidence.PACK_FILE
-        target.write_bytes(evidence.dump(pack))
+        out = args.out.resolve()
+        if out.is_relative_to(args.workspace.resolve()):
+            raise OSError('choose an output directory outside the read-only workspace')
+        # Using the original path here could create directories before a ".." component.
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / evidence.PACK_FILE
+        # Replace the directory entry atomically. Opening an existing target
+        # for writing could truncate a linked workspace or a previous pack.
+        with tempfile.TemporaryDirectory(dir=out) as tmp:
+            staged = Path(tmp) / evidence.PACK_FILE
+            staged.write_bytes(evidence.dump(pack))
+            staged.replace(target)
     except OSError as exc:
         report['reason'] = 'PACK_WRITE_FAILED'
         report['error'] = str(exc)
@@ -92,7 +102,7 @@ def main(argv=None):
     parser.add_argument('--workspace', type=Path, default=None,
                         help='Workspace directory holding workspace.json. Read-only.')
     parser.add_argument('--out', type=Path, default=None,
-                        help='Directory the pack is written to, as evidence-pack.json.')
+                        help='Output directory outside the workspace. Atomically replaces evidence-pack.json.')
     parser.add_argument('--verify', type=Path, default=None,
                         help='Re-check an evidence pack file offline. Exit 1 on any tampered byte.')
     args = parser.parse_args(argv)
