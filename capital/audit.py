@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 
 from capital import coa, store
-from capital.producer import FixtureViews
+from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
 from capital.protocol import CreditMachine, matches_workspace_state_digest
 from capital.recon import build_reconciliation
@@ -194,10 +194,12 @@ def audit_workspace(directory, mode=None):
     return audit_workspace_bytes(raw, workspace=workspace, mode=mode)
 
 
-def audit_workspace_bytes(raw, *, workspace, mode=None):
+def audit_workspace_bytes(raw, *, workspace, mode=None, fixtures=None, service_options=None):
     """Audit captured bytes with the same stages as audit_workspace.
 
-    None represents a failed file capture. No path is opened by this entry point.
+    None represents a failed file capture. A captured historical fixture set can
+    be supplied for all three replay consumers. Service options let the caller
+    reuse its captured policies and bounds for restore.
     """
     if mode not in (None, 'simulation', coa.MODE):
         raise ValueError('unsupported workspace audit mode')
@@ -235,7 +237,7 @@ def audit_workspace_bytes(raw, *, workspace, mode=None):
     detail['entry_count'] = len(journal)
     detail['receipt_count'] = len(receipts)
 
-    fixtures = FixtureViews()
+    fixtures = FixtureViews() if fixtures is None else fixtures
     try:
         restored = CreditMachine.restore(copy.deepcopy(journal), fixtures)
     except Exception:
@@ -245,7 +247,8 @@ def audit_workspace_bytes(raw, *, workspace, mode=None):
         return unreadable('state_digest')
 
     try:
-        service = CapitalService(_DocumentStorage(document))
+        service = CapitalService(_DocumentStorage(document), producer=PinnedFsmProducer(fixtures),
+                                 **(service_options or {}))
         active = service.workspace_status == 'ACTIVE'
     except Exception:
         active = False

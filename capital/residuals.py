@@ -111,10 +111,12 @@ def _unbound(row, *reasons):
     row['reasons'].extend(reasons)
 
 
-def _advance_rows(service, state, journal, entries, rows, expected):
+def _advance_rows(service, state, journal, entries, rows, expected, advance_ids, draw_days):
     drawn = {e['advance_id'] for e in journal if e['op'] == 'draw'}
     ids = {e['advance_id'] for e in journal}
     ids.update(state.get('recovery', {}).get('advances', {}))
+    if advance_ids is not None:
+        ids.intersection_update(advance_ids)
     for ref in sorted(ids):
         case = service.machine.view(ref)
         phase = case['phase']
@@ -159,7 +161,8 @@ def _advance_rows(service, state, journal, entries, rows, expected):
             if state['terms_binding'] is None:
                 _unbound(row, 'TERMS_BINDING_NOT_BOUND')
             if category == 'unapplied_cash':
-                if accrued is None and paid is None:
+                at_draw = state['sim_day'] == draw_days.get(ref)
+                if accrued is None and paid is None and not at_draw:
                     _unbound(row, 'CASH_COVERAGE_NOT_BOUND')
                 if row['evidence_status'] == 'BOUND':
                     row['amounts']['unapplied_cash_krw'] = overlay._payments(state, ref)['unapplied_cash_krw']
@@ -231,13 +234,27 @@ def _slice_rows(state, entries, rows, expected):
         expected[category][sid] = independent
 
 
-def _compose(service, state, journal, entries):
+def compose_sections(service, state, journal, entries, *, advance_ids=None, draw_days=None):
+    """Compose detached folds, selecting advances before reconciliation.
+
+    Selection covers advance categories only; claim slices are outside that
+    scope and their section is omitted. The default retains all five sections.
+    Callers with audited draw days can supply them as additional cash coverage
+    on those days, subject to the folded terms binding.
+    Inputs are read without saving or issuing service commands.
+    """
     rows = {c: [] for c in METRICS}
     expected = {c: {} for c in METRICS}
     entries = list(_unique(entries))
-    _advance_rows(service, state, journal, entries, rows, expected)
-    _slice_rows(state, entries, rows, expected)
-    return {c: _section(c, rows[c], expected[c]) for c in METRICS}
+    _advance_rows(service, state, journal, entries, rows, expected, advance_ids, draw_days or {})
+    if advance_ids is None:
+        _slice_rows(state, entries, rows, expected)
+    return {c: _section(c, rows[c], expected[c]) for c in METRICS
+            if advance_ids is None or c != 'impaired_slice_residuals'}
+
+
+def _compose(service, state, journal, entries):
+    return compose_sections(service, state, journal, entries)
 
 
 def report_workspace(directory):
