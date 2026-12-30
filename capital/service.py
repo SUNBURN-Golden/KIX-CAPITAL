@@ -185,6 +185,7 @@ class CapitalService:
         self.case_fixtures = {}
         self.workspace_status = 'ACTIVE'
         self.overlay_entries = []
+        self.recovery_principals = {}
         self.overlay_bounds = overlay_bounds if overlay_bounds is not None else overlay.load_bounds(
             note_path(overlay.STATE_NOTE), note_path(overlay.EXPORT_NOTE))
         self.recovery_policy = recovery.load_policy(self.terms) if recovery_policy is _LOAD_POLICY else recovery_policy
@@ -233,6 +234,7 @@ class CapitalService:
             self.overlay_entries = []
             return
         restored, self.receipts, self.case_fixtures, self.overlay_entries = installed
+        self.recovery_principals = self._index_recovery_principals(overlay_section(document))
         previous = self.producer
         self.producer = restored
         if previous is not restored:
@@ -361,13 +363,31 @@ class CapitalService:
         return {'receipts': receipts, 'journal': producer.export_journal(),
                 'case_fixtures': case_fixtures, 'state_digest': producer.state_digest()}
 
+    @staticmethod
+    def _index_recovery_principals(section):
+        """Index only binding and principal fields from a freshly folded or verified section."""
+        if section is None:
+            return {}
+        state = section['overlay_state']['state']
+        return {
+            ref: {'advance_id': anchor['advance_id'], 'claim_id': anchor['claim_id'],
+                  'beneficiary_role': anchor['beneficiary_role'],
+                  'principal_krw': anchor['principal_krw'],
+                  'outstanding_krw': recovery.position(state, ref)['principal_krw']}
+            for ref, anchor in state.get('default_anchors', {}).items()
+        }
+
     def _persist(self, entries=None):
         entries = self.overlay_entries if entries is None else entries
         payload = self._workspace_payload(self.producer, self.receipts, self.case_fixtures)
         if entries:
-            self.storage.save(payload, overlay=overlay.build_section(entries))
+            section = overlay.build_section(entries)
+            principals = self._index_recovery_principals(section)
+            self.storage.save(payload, overlay=section)
+            self.recovery_principals = principals
         else:
             self.storage.save(payload)
+            self.recovery_principals = {}
 
     def snapshot(self, role=None):
         with self.lock:

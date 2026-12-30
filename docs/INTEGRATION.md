@@ -1948,7 +1948,9 @@ separate read-only offline HTML renderer consumes the existing report.
   refund is unknown for the organizer). Principal comes from the recovery
   position for an anchored default and from F04 outstanding exposure for an
   advance without an anchored default. An anchor that contradicts the granted
-  binding makes the brief unavailable.
+  binding makes the brief unavailable. Successful saves and verified restores
+  populate an in-memory index of anchor bindings and principal amounts.
+  A query reads one advance from that index without replaying the overlay journal.
   Unknown individual facts are null, known absence is zero. No totals are computed.
   All failures, including boundary/token/parser/permission and projection errors,
   return HTTP 200 with exactly
@@ -1959,7 +1961,9 @@ separate read-only offline HTML renderer consumes the existing report.
   A grant pins one claim and advance for host identity `sim-agent`;
   this fixture requires case ID = advance ID. Each logical period is distinct
   from sim_day; issuance expires at period + 1. Replacement/revocation advances
-  generation; restart discards all grants. HTTP parsing precedes the service
+  generation. A slot with retained grants cannot restart at generation one
+  after counter loss. The current handle must also match. Restart discards
+  all grants. HTTP parsing precedes the service
   lock. Grant checks, bounded reads and complete response writing share it with
   host authority changes. The brief uses local decision-note terms and the
   pinned producer backed by immutable FixtureViews with no ownership source.

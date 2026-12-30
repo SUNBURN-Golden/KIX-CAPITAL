@@ -12,7 +12,6 @@ import json
 import re
 import secrets
 
-from capital import overlay, recovery
 from capital.agent_lane import AGENT_ID, INPUT_CEILING
 from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.protocol import CreditMachine
@@ -129,6 +128,9 @@ class GrantRegistry:
     def __init__(self, run_id, policy):
         self.run_id, self.policy = run_id, policy
         self.grants = {}
+        # Keep the slot after revocation (with no current handle). Losing both
+        # counters must never turn a previously issued slot into a fresh one.
+        self.current_handles = {}
         self.generations = {}
         self.generation_high_water = {}
         self.logical_period = 0
@@ -146,16 +148,27 @@ class GrantRegistry:
             raise Unavailable()
         self.logical_period = self.period_high_water = period
 
-    def _advance(self, slot):
-        generation = self.generations.get(slot, 0)
-        high_water = self.generation_high_water.get(slot, 0)
-        if (not logical(generation) or not logical(high_water) or generation != high_water
-                or (slot in self.generations) != (slot in self.generation_high_water)
-                or generation >= INPUT_CEILING):
+    def _advance(self, slot, next_handle):
+        generation = self.generations.get(slot)
+        high_water = self.generation_high_water.get(slot)
+        current = self.current_handles.get(slot)
+        if (next_handle is not None and slot not in self.current_handles
+                and slot not in self.generations and slot not in self.generation_high_water):
+            # Even loss of every slot index cannot erase retained grant history.
+            agent, case, beneficiary = slot
+            subject = {'case_id': case, 'beneficiary_id': beneficiary}
+            if any(row['agent_id'] == agent and row['subject'] == subject
+                   for row in self.grants.values()):
+                raise Unavailable()
+            generation = 0
+        elif (slot not in self.current_handles or not logical(generation) or not logical(high_water)
+              or generation != high_water or not 1 <= generation < INPUT_CEILING
+              or (current is not None and self.grants.get(current, {}).get('generation') != generation)):
             self.generations[slot] = None  # permanently exhausted/corrupt slot
             raise Unavailable()
         generation += 1
         self.generations[slot] = self.generation_high_water[slot] = generation
+        self.current_handles[slot] = next_handle
         return generation
 
     def issue(self, subject, claim_id, advance_id):
@@ -174,7 +187,7 @@ class GrantRegistry:
         if handle is None:
             raise Unavailable()
         slot = (AGENT_ID, subject['case_id'], subject['beneficiary_id'])
-        generation = self._advance(slot)
+        generation = self._advance(slot, handle)
         row = dict(grant_id=handle, run_id=self.run_id, agent_id=AGENT_ID,
                    permission=self.policy.values['explicit_subject_scope']['permission'],
                    subject=copy.deepcopy(subject), claim_id=claim_id, advance_id=advance_id,
@@ -189,7 +202,7 @@ class GrantRegistry:
             raise Unavailable()
         slot = (AGENT_ID, row['subject']['case_id'], row['subject']['beneficiary_id'])
         row['revoked'] = True
-        self._advance(slot)
+        self._advance(slot, None)
 
     def authorize(self, body, run_id, lane):
         if not self.policy.ready:
@@ -208,7 +221,8 @@ class GrantRegistry:
             raise Unavailable()
         slot = (AGENT_ID, subject['case_id'], subject['beneficiary_id'])
         generation = row['generation']
-        if (type(generation) is not int or not 1 <= generation <= INPUT_CEILING
+        if (self.current_handles.get(slot) != handle
+                or type(generation) is not int or not 1 <= generation <= INPUT_CEILING
                 or type(self.generations.get(slot)) is not int
                 or self.generations[slot] != generation
                 or type(self.generation_high_water.get(slot)) is not int
@@ -226,22 +240,20 @@ def amount(value):
     return value if type(value) is int and 0 <= value <= INPUT_CEILING else None
 
 
-def outstanding_principal(advance, overlay_entries):
+def outstanding_principal(advance, recovery_principal):
     principal = advance.get('outstanding_exposure')
-    if advance['phase'] == 'DEFAULTED' and overlay_entries:
-        state = overlay.fold(overlay_entries)
-        ref = advance['advance_id']
-        anchor = recovery.anchor(state, ref)
-        if anchor is not None:
-            if (anchor['claim_id'] != advance['claim_id']
-                    or anchor['beneficiary_role'] != advance['beneficiary_role']
-                    or anchor['principal_krw'] != principal):
-                raise Unavailable()
-            principal = recovery.position(state, ref)['principal_krw']
+    if recovery_principal is not None:
+        if (advance['phase'] != 'DEFAULTED'
+                or recovery_principal['advance_id'] != advance['advance_id']
+                or recovery_principal['claim_id'] != advance['claim_id']
+                or recovery_principal['beneficiary_role'] != advance['beneficiary_role']
+                or recovery_principal['principal_krw'] != principal):
+            raise Unavailable()
+        principal = recovery_principal['outstanding_krw']
     return amount(principal)
 
 
-def project(policy, grant, advance, settlement, beneficiary, mapping, overlay_entries):
+def project(policy, grant, advance, settlement, beneficiary, mapping, recovery_principal=None):
     """Copy individual attributable facts. No summation or financial arithmetic."""
     subject = grant['subject']
     claim = settlement.get('claim')
@@ -272,7 +284,7 @@ def project(policy, grant, advance, settlement, beneficiary, mapping, overlay_en
         'subject': {**subject, 'claim_id': grant['claim_id'], 'advance_id': grant['advance_id']},
         'facts': {'beneficiary_claim_outstanding_krw': outstanding,
                   'beneficiary_refund_exposure_krw': refund,
-                  'advance_principal_outstanding_krw': outstanding_principal(advance, overlay_entries)},
+                  'advance_principal_outstanding_krw': outstanding_principal(advance, recovery_principal)},
         'provenance': {'policy_id': policy.values['brief_provenance_scope']['policy_id']},
         'authority': {key: boundary[key] for key in
                       ('real_authentication', 'execution_authority', 'production')},
@@ -300,4 +312,4 @@ def build(service, grant):
     item = service.terms.items.get('additional_margin', {})
     mapping = item.get('value', {}).get('beneficiary_payee_map') if item.get('mark') == 'ADOPTED' else None
     return project(service.agent_brief_policy, grant, advance, settlement, beneficiary, mapping,
-                   service.overlay_entries)
+                   service.recovery_principals.get(grant['advance_id']))

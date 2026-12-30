@@ -11,7 +11,8 @@ from capital import agent_brief as brief
 from capital.auth import ALL_PERMISSIONS, Decision
 from capital.margin import ScenarioReplaySource
 from capital.protocol import CreditMachine
-from capital.service import CapitalService
+from capital.service import ApiError, CapitalService
+from capital.store import WorkspaceError
 from scripts.seed_overlay_recovery import distribute, post, tick
 from tests.facade_schema import SchemaError, load_contract, validate
 
@@ -37,6 +38,7 @@ def issue(service, subject=None, claim='sim-committed', advance='sim-case'):
 def state(service):
     return copy.deepcopy({'journal': service.producer.export_journal(), 'receipts': service.receipts,
                           'case_fixtures': service.case_fixtures, 'overlay': service.overlay_entries,
+                          'recovery_principals': service.recovery_principals,
                           'proposals': service.agent_lane.proposals,
                           'grants': vars(service.agent_case_grants),
                           'canonical': service.producer.canonical_state()})
@@ -115,6 +117,37 @@ class BriefTests(unittest.TestCase):
         expected['provenance']['brief_sha256'] = hashlib.sha256(brief.canonical(expected)).hexdigest()
         self.assertEqual(after, expected)
         self.assertNotEqual(after['provenance']['brief_sha256'], before['provenance']['brief_sha256'])
+        with patch.object(service.storage, 'save', side_effect=WorkspaceError('WORKSPACE_WRITE_FAILED')):
+            with self.assertRaises(ApiError) as failed:
+                post(service, 'failed-recovery', 5000, advance='sim-case')
+        self.assertEqual(failed.exception.code, 'WORKSPACE_WRITE_FAILED')
+        self.assertEqual(service.agent_query_case(body, role='agent'), after)
+
+    def test_defaulted_brief_ignores_sibling_recovery_without_replaying_overlay(self):
+        service = self.service
+        source = ScenarioReplaySource()
+        distribute(source, 'sim-pending')
+        service.fixtures.rows['sim-pending'] = source.view('sim-pending')
+        seed(service, 'sim-sibling')
+        tick(service, 'day10', 0, 10)
+        for case in ('sim-case', 'sim-sibling'):
+            result = service.execute({'instance_id': service.instance_id, 'operation_id': case + '-default',
+                                      'advance_id': case, 'op': 'default', 'args': {}})
+            self.assertEqual(result['outcome'], 'ACCEPTED')
+        post(service, 'first', 10000, advance='sim-case')
+        before = self.query()
+        self.assertLess(before['facts']['advance_principal_outstanding_krw'], 40000)
+        sibling = post(service, 'second', 5000, advance='sim-sibling')
+        self.assertGreater(sibling['entry']['allocation']['principal_krw'], 0)
+        restored = CapitalService(storage=service.storage)
+        restored_body = issue(restored)
+        with patch('capital.overlay.fold', side_effect=AssertionError('workspace replay')) as fold:
+            self.assertEqual(brief.canonical(self.query()), brief.canonical(before))
+            self.assertEqual(restored.agent_query_case(restored_body, role='agent'), before)
+            fold.assert_not_called()
+        # Even the same claim, beneficiary and original principal cannot substitute another advance.
+        with patch.dict(service.recovery_principals, {'sim-case': service.recovery_principals['sim-sibling']}):
+            self.assertEqual(self.query(), DENIED)
 
     def test_all_currentness_failures_precede_case_access(self):
         registry = self.service.agent_case_grants
@@ -178,6 +211,35 @@ class BriefTests(unittest.TestCase):
         del registry.generations[slot]
         with self.assertRaises(brief.Unavailable): issue(self.service)
 
+    def test_lost_slot_counters_never_restart_retained_grants(self):
+        slot = (brief.AGENT_ID, SUBJECT['case_id'], SUBJECT['beneficiary_id'])
+        for damage in ('missing', 'all_indexes_missing', 'zero', 'rolled_back'):
+            for action in ('revoke', 'replace'):
+                with self.subTest(damage=damage, action=action):
+                    service = CapitalService()
+                    old, current = issue(service), issue(service)
+                    registry = service.agent_case_grants
+                    if damage == 'all_indexes_missing':
+                        del registry.current_handles[slot]
+                    for counters in (registry.generations, registry.generation_high_water):
+                        if damage in ('missing', 'all_indexes_missing'):
+                            del counters[slot]
+                        else:
+                            counters[slot] = 0 if damage == 'zero' else 1
+                    with patch('capital.agent_brief.build') as project:
+                        self.assertEqual(service.agent_query_case(old, role='agent'), DENIED)
+                        with self.assertRaises(brief.Unavailable):
+                            if action == 'revoke':
+                                service.revoke_agent_case_grant(current['grant_id'])
+                            else:
+                                issue(service)
+                        for body in (old, current):
+                            self.assertEqual(service.agent_query_case(body, role='agent'), DENIED)
+                        project.assert_not_called()
+                    self.assertEqual(len(registry.grants), 2)
+                    sibling = issue(service, {**SUBJECT, 'case_id': 'sim-sibling'}, advance='sim-sibling')
+                    self.assertEqual(registry.grants[sibling['grant_id']]['generation'], 1)
+
     def test_handles_are_opaque_collision_checked_and_records_detached(self):
         registry = self.service.agent_case_grants
         row = registry.grants[self.body['grant_id']]
@@ -239,7 +301,7 @@ class BriefTests(unittest.TestCase):
         advance.update(claim_id='sim-refund', settlement_id='sim-refund')
         result = brief.project(self.service.agent_brief_policy, grant, advance,
                                self.service.fixtures.view('sim-refund'), 'fixture-organizer',
-                               {'fixture-organizer': ['organizer']}, [])
+                               {'fixture-organizer': ['organizer']})
         self.assertIsNone(result['facts']['beneficiary_refund_exposure_krw'])
         self.assertEqual(result['facts']['beneficiary_claim_outstanding_krw'], 95000)
 
@@ -253,8 +315,7 @@ class BriefTests(unittest.TestCase):
         claim.update(refund_outstanding=5000, refund_bearer='fixture-organizer')
         def project(mapping=None):
             return brief.project(self.service.agent_brief_policy, grant, advance, settlement,
-                                 'fixture-organizer', {'fixture-organizer':['organizer']} if mapping is None else mapping,
-                                 [])['facts']
+                                 'fixture-organizer', {'fixture-organizer':['organizer']} if mapping is None else mapping)['facts']
         self.assertEqual(list(project().values()), [100000, 5000, 40000])
         claim['obligations'].append({'payee': 'organizer', 'outstanding': 10})
         self.assertIsNone(project()['beneficiary_claim_outstanding_krw'])
