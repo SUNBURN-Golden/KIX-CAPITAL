@@ -54,7 +54,7 @@ JOURNEY_IDS = ('T03-sim', 'T04-sim', 'T05-sim', 'T06-sim', 'N1-sim', 'N2-sim', '
 _CLAIMS = re.compile(
     r'^CLAIM_CONFORMANCE passed=(\d+) total=(\d+) failed=(\d+)'
     r'(?: documented_divergences=(\d+))?$')
-_COUNT_WORD = re.compile(r'(failures|errors|skipped|unexpected successes)=(\d+)')
+_COUNT_FIELD = re.compile(r'(failures|errors|skipped|expected failures|unexpected successes)=(\d+)')
 
 
 def build_plan(root=None, protocol_dir=None):
@@ -169,7 +169,7 @@ def parse_test_count(text):
     ran = passed = failed = None
     smoke_checks = None
     documented_divergences = 0
-    skipped = 0
+    skipped = expected_failures = 0
     for raw in text.splitlines():
         line = raw.strip()
         match = _RAN.fullmatch(line)
@@ -179,7 +179,7 @@ def parse_test_count(text):
             passed = None
             failed = None
             smoke_checks = None
-            documented_divergences = skipped = 0
+            documented_divergences = skipped = expected_failures = 0
             continue
         match = _PASSED.fullmatch(line)
         if match:
@@ -191,9 +191,14 @@ def parse_test_count(text):
             continue
         match = _UNIT_SUMMARY.fullmatch(line)
         if match:
-            counts = {name: int(value) for name, value in _COUNT_WORD.findall(match.group(1))}
+            counts = {}
+            for field in match.group(1).split(','):
+                count = _COUNT_FIELD.fullmatch(field.strip())
+                if count:
+                    counts[count.group(1)] = int(count.group(2))
             failed = counts.get('failures', 0) + counts.get('errors', 0) + counts.get('unexpected successes', 0)
             skipped = counts.get('skipped', 0)
+            expected_failures = counts.get('expected failures', 0)
             continue
         match = _SMOKE.fullmatch(line)
         if match:
@@ -219,7 +224,7 @@ def parse_test_count(text):
     if ran is None and passed is None and failed is None:
         return None
     if ran is not None and passed is None:
-        passed = ran - (failed or 0) - skipped
+        passed = ran - (failed or 0) - skipped - expected_failures
     if failed is None and (ran is not None or passed is not None):
         failed = 0
     if ran is None and passed is not None:
@@ -227,6 +232,8 @@ def parse_test_count(text):
     result = {'ran': ran, 'passed': passed, 'failed': failed}
     if skipped:
         result['skipped'] = skipped
+    if expected_failures:
+        result['expected_failures'] = expected_failures
     if documented_divergences:
         result['documented_divergences'] = documented_divergences
     return result
@@ -336,7 +343,7 @@ def _run_stage(stage, root):
 
 
 def _merge_counts(records):
-    ran = passed = failed = skipped = 0
+    ran = passed = failed = skipped = expected_failures = 0
     documented_divergences = 0
     seen = False
     for record in records:
@@ -348,12 +355,15 @@ def _merge_counts(records):
         passed += count.get('passed') or 0
         failed += count.get('failed') or 0
         skipped += count.get('skipped') or 0
+        expected_failures += count.get('expected_failures') or 0
         documented_divergences += count.get('documented_divergences') or 0
     if not seen:
         return None
     result = {'ran': ran, 'passed': passed, 'failed': failed}
     if skipped:
         result['skipped'] = skipped
+    if expected_failures:
+        result['expected_failures'] = expected_failures
     if documented_divergences:
         result['documented_divergences'] = documented_divergences
     return result

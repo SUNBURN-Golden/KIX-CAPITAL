@@ -23,6 +23,12 @@ from settlement_variance import VarianceObservationError, observe_settlement_var
 from shared_exposure import SharedExposureError, observe_shared_exposure
 
 PROVENANCE = 'MOCK_CREDIT_F04_ONLY'
+_SIMULATION_LABELS = {
+    'provenance': PROVENANCE,
+    'lifecycle_authority': 'IN_MEMORY_FSM',
+    'exposure_ledger': 'MOCK_EXPOSURE',
+    'external_credit': 'UNSUPPORTED',
+}
 _CREDIT_FALSE_FLAGS = (
     'funds_executed', 'economic_finality_claimed', 'bank_debit_observed', 'repayment_observed',
     'underwriting_executed', 'kyc_executed', 'interest_defined', 'durable',
@@ -40,8 +46,9 @@ def receipt_violation(receipt):
     for path, row in (((), receipt), (('result',), result), (('result', 'credit'), credit)):
         if type(row) is not dict:
             continue
-        if row.get('provenance', PROVENANCE) != PROVENANCE:
-            return (*path, 'provenance')
+        for label, expected in _SIMULATION_LABELS.items():
+            if label in row and row[label] != expected:
+                return (*path, label)
         for flag in _FALSE_FLAGS:
             if row.get(flag, False) is not False:
                 return (*path, flag)

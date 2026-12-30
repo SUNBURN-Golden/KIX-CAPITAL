@@ -82,9 +82,12 @@ test('desktop overview screenshot and status separation',async({page})=>{
 test('read-only evidence keeps missing financial facts distinct',async({page})=>{
  await page.goto('/');await expect(page.locator('#evidence-rows tr')).toHaveCount(13);await expect(page.locator('#evidence-scope')).toContainText('NOT_BOUND');const value=await(await page.request.get('/api/evidence')).json();expect(value.source_cut).toBeNull();expect(value.unavailable).toContain('actual_paid');expect(value.rows.find(r=>r.claim_id==='sim-refund').refund_outstanding).toBe(10000);
 });
-test('malformed accepted receipt stays UNKNOWN until verified original is read',async({page})=>{
+for(const [defect,mutate] of [
+ ['malformed',body=>delete body.result],
+ ['real exposure claim in',body=>body.result.credit.exposure_ledger='REAL_EXPOSURE'],
+])test(`${defect} accepted receipt stays UNKNOWN until verified original is read`,async({page})=>{
  await page.goto('/');await expect(page.locator('#notice')).toContainText('합성 데이터');
- await page.route('**/api/commands',async route=>{const r=await route.fetch();const body=await r.json();delete body.result;await route.fulfill({response:r,json:body});});
+ await page.route('**/api/commands',async route=>{const r=await route.fetch();const body=await r.json();mutate(body);await route.fulfill({response:r,json:body});});
  await page.getByRole('button',{name:'모의 제안 생성'}).click();await expect(page.locator('#recovery')).toBeVisible();await expect(page.getByRole('button',{name:'모의 제안 생성'})).toBeDisabled();await page.getByRole('button',{name:'원 요청 결과 조회'}).click();await expect(page.locator('#recovery')).toBeHidden();
 });
 test('two tabs serialize a delayed recovery and preserve the next unknown request',async({page,context})=>{

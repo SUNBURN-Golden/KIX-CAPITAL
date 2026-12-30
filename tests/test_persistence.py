@@ -41,6 +41,11 @@ class MemoryPortTests(unittest.TestCase):
             ('journal', 'advance_id', []), ('journal', 'idempotency_key', {}),
             ('receipt', 'outcome', []), ('receipt', 'funds_executed', True),
             ('receipt', 'provenance', 'OTHER'), ('result', 'economic_finality_claimed', 1),
+            ('result', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'exposure_ledger', 'REAL_EXPOSURE'),
+            ('result', 'external_credit', 'SUPPORTED'), ('credit', 'external_credit', 'SUPPORTED'),
+            ('receipt', 'lifecycle_authority', None), ('result', 'exposure_ledger', []),
             ('credit', 'bank_debit_observed', True),
             ('credit', 'license_granted', True), ('credit', 'regulated_product', True),
             ('credit', 'collateral_perfected', True), ('credit', 'priority_bound', True),
@@ -68,8 +73,27 @@ class MemoryPortTests(unittest.TestCase):
                 changed.save(payload)
                 restored = CapitalService(changed)
                 self.assertEqual(restored.workspace_status, 'WORKSPACE_UNREADABLE')
+                lookup = restored.operation('offer-a', restored.instance_id)
+                self.assertEqual(lookup['outcome'], 'UNKNOWN')
+                self.assertNotIn('result', lookup)
                 self.assertEqual(restored.reconciliation()['status'], 'RECON_MISMATCH')
                 self.assertEqual(restored.export_manifest()['status'], 'INCOMPLETE')
+
+    def test_legacy_receipt_without_simulation_labels_still_restores(self):
+        storage = InMemoryStorage()
+        service = CapitalService(storage)
+        command(service, 'offer', 'sim-a', 'offer-a', fixture_id='sim-committed', amount=100)
+        payload = storage.load()['payload']
+        receipt = payload['receipts']['offer-a']['receipt']
+        result = receipt['result']
+        for row in (result, result['credit']):
+            del row['lifecycle_authority'], row['external_credit']
+        del result['credit']['exposure_ledger']
+        storage.save(payload)
+        restored = CapitalService(storage)
+        self.assertEqual(restored.workspace_status, 'ACTIVE')
+        self.assertEqual(restored.operation('offer-a', restored.instance_id), receipt)
+        self.assertEqual(restored.reconciliation()['status'], 'MATCHED')
 
     def test_default_service_stays_in_memory(self):
         service = CapitalService()

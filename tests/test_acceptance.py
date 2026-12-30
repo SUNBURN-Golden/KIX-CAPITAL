@@ -185,6 +185,19 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(acceptance._merge_counts([{'test_count': ok}, {'test_count': failed}]),
                          {'ran': 10, 'passed': 6, 'failed': 1, 'skipped': 3})
 
+    def test_expected_failures_count_separately_even_alongside_real_failures(self):
+        ok = acceptance.parse_test_count('Ran 1 test in 0.1s\nOK (expected failures=1)')
+        self.assertEqual(ok, {'ran': 1, 'passed': 0, 'failed': 0, 'expected_failures': 1})
+        mixed = acceptance.parse_test_count(
+            'Ran 9 tests in 0.1s\n'
+            'FAILED (failures=2, errors=1, skipped=1, expected failures=3, unexpected successes=1)')
+        self.assertEqual(mixed, {'ran': 9, 'passed': 1, 'failed': 4, 'skipped': 1, 'expected_failures': 3})
+        self.assertEqual(acceptance._merge_counts([{'test_count': ok}, {'test_count': mixed}]),
+                         {'ran': 10, 'passed': 1, 'failed': 4, 'skipped': 1, 'expected_failures': 4})
+        self.assertEqual(acceptance.parse_test_count(
+            'Ran 1 test\nOK (expected failures=1)\nRan 2 tests\nOK'),
+            {'ran': 2, 'passed': 2, 'failed': 0})
+
     def test_journey_line_counts_as_nine_checks_and_the_summary_is_parsed(self):
         line = (
             'sim journeys ok SIMULATED T03-sim steps=22 T04-sim steps=38 T05-sim steps=35 T06-sim steps=33 '

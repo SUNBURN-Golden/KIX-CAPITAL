@@ -1208,8 +1208,11 @@ journal index and persisted receipt pointer. The journal index is null for an
 unlinked receipt's simulation flag failure. Current F04 credit views require
 boolean `false` for every mock disclaimer, including collateral, priority,
 licensing, legal debtor and assignment claims. Legacy partial views without
-credit provenance are checked for each flag present. Contradictory flags
-fail the audit at `service_restore` and V2 or V3 manifest verification with
+credit provenance are checked for each flag present. Wherever the receipt,
+result or credit view supplies simulation labels, `lifecycle_authority` must be
+`IN_MEMORY_FSM`, `exposure_ledger` must be `MOCK_EXPOSURE` and `external_credit`
+must be `UNSUPPORTED`. Restore preserves historical omissions. Contradictory
+labels or flags fail the audit at `service_restore` and V2 or V3 manifest verification with
 `RECEIPT_MISMATCH`. The trace retains the field pointer from
 the captured payload and returns no statement or provenance. The strict JSON audit rejects
 non-finite values, including exponent overflow inside receipt extensions. Exit

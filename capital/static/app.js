@@ -847,6 +847,12 @@ function validateReceipt(receipt,body){
  if(!accepted){if(typeof receipt.error!=='string'||!receipt.error)throw Error('INVALID_RECEIPT');return;}
  const r=receipt.result,c=r?.credit;
  if(!r||r.provenance!=='MOCK_CREDIT_F04_ONLY'||r.applied!==body.op||r.lifecycle_authority!=='IN_MEMORY_FSM'||!c||c.advance_id!==body.advance_id||c.provenance!=='MOCK_CREDIT_F04_ONLY'||!Object.hasOwn(phaseNames,c.phase))throw Error('INVALID_RECEIPT');
+ if(Object.hasOwn(c,'lifecycle_authority')&&c.lifecycle_authority!=='IN_MEMORY_FSM')throw Error('INVALID_RECEIPT');
+ for(const row of [r,c]){
+  if(Object.hasOwn(row,'exposure_ledger')&&row.exposure_ledger!=='MOCK_EXPOSURE')throw Error('INVALID_RECEIPT');
+  if(Object.hasOwn(row,'external_credit')&&row.external_credit!=='UNSUPPORTED')throw Error('INVALID_RECEIPT');
+  if(Object.hasOwn(row,'effects_executed')&&row.effects_executed!==false)throw Error('INVALID_RECEIPT');
+ }
  for(const flag of ['funds_executed','economic_finality_claimed','bank_debit_observed','repayment_observed','interest_defined','underwriting_executed','kyc_executed'])if(r[flag]!==false||c[flag]!==false)throw Error('INVALID_RECEIPT');
  for(const flag of ['ownership_mutated','ticket_ownership_authoritative','durable','license_granted','regulated_product',
   'collateral_perfected','priority_bound','disposal_controlled','revenue_assigned','admission_granted','legal_debtor_bound',

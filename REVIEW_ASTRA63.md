@@ -22,6 +22,11 @@ The comparison uses `origin/main` at `803e0a0`, the original base `7c9b312` and 
 | 14. Low — old closeout digest and embedded finance copy (original verification notes) | SUPERSEDED | Main regenerated both at `ecbdbee` with 2,197 unit and 191 browser passes, superseding both the 1,727/123 baseline and the PR's 1,889/172 record. These are historical counts. Changes to test counts and packaged code require fresh evidence after integration. See the two-pass procedure below. |
 | Historical missing evaluation input | SUPERSEDED | The owner scoped this round to residual defects. Main has no empty evaluation artifact. The merged tree omits it. |
 
+## Round 5 verification notes
+
+- Finding 9 covers string labels as well as boolean claims. The F04 envelope and credit view in `credit_fsm.py` set `lifecycle_authority` to `IN_MEMORY_FSM` and `external_credit` to `UNSUPPORTED`. The credit view also sets `exposure_ledger` to `MOCK_EXPOSURE`. The shared validator checks each supplied label. `MemoryPortTests` covers resealed workspaces, UNKNOWN lookup, reconciliation and historical omissions. `test_resealed_credit_claims_fail_verification_in_both_formats` covers V2 and V3 after both hashes are recomputed. The journey and recovery posting browser tests keep writes blocked after contradictory POST and lookup responses.
+- Finding 12 covers unittest's `expected failures` field. `test_expected_failures_count_separately_even_alongside_real_failures` checks command and stage totals, including unexpected successes. `test_unittest_expected_failure_summary_does_not_hide_failed_or_skipped_logs` covers the same false positive in local re-pin evidence and retains rejection of failed and skipped logs.
+
 ## Round 4 verification notes
 
 - Direct F04 repayment effects must match their journal rows even without an overlay posting. The interest trace and funding-gap calculation also validate principal links against their captured receipts. See `test_direct_repayment_cannot_reconcile_a_different_receipt_reference`, `test_trace_refuses_a_detached_principal_receipt` and `test_detached_repayment_receipt_must_still_match_after_audit`.

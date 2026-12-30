@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -162,12 +163,22 @@ class VerifierTests(unittest.TestCase):
                 self.assertEqual(report['signature'], 'NOT_CHECKED')
 
     def test_resealed_credit_claims_fail_verification_in_both_formats(self):
-        for original in (self.v2, self.v3):
-            with self.subTest(format=original['format']):
+        changes = (
+            ('credit', 'legal_debtor_bound', True),
+            ('result', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'lifecycle_authority', 'PRODUCTION'),
+            ('credit', 'exposure_ledger', 'REAL_EXPOSURE'),
+            ('result', 'external_credit', 'SUPPORTED'),
+            ('credit', 'external_credit', 'SUPPORTED'),
+        )
+        for original, (where, field, value) in product((self.v2, self.v3), changes):
+            with self.subTest(format=original['format'], where=where, field=field):
                 doc = copy.deepcopy(original)
                 key = doc['sections']['journal']['body']['entries'][0]['idempotency_key']
                 section = doc['sections']['receipts']
-                section['body']['receipts'][key]['receipt']['result']['credit']['legal_debtor_bound'] = True
+                result = section['body']['receipts'][key]['receipt']['result']
+                row = result if where == 'result' else result['credit']
+                row[field] = value
                 section['sha256'] = export.sha256_hex(section['body'])
                 report = verify.verify_manifest(resealed(doc))
                 self.assertEqual(report['reason'], 'RECEIPT_MISMATCH')

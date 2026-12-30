@@ -402,18 +402,24 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(result['detail']['pointer'], '/a-final/receipt/result/effect/repay_id')
 
     def test_credit_claims_report_the_original_pointer_even_on_failed_restore(self):
-        for flag in ('ownership_mutated', 'ticket_ownership_authoritative', 'collateral_perfected',
-                     'legal_debtor_bound', 'revenue_assigned', 'external_pledge_complete'):
-            with self.subTest(flag=flag):
+        changes = {
+            'ownership_mutated': True, 'ticket_ownership_authoritative': True,
+            'collateral_perfected': True, 'legal_debtor_bound': True,
+            'revenue_assigned': True, 'external_pledge_complete': True,
+            'lifecycle_authority': 'PRODUCTION', 'exposure_ledger': 'REAL_EXPOSURE',
+            'external_credit': 'SUPPORTED',
+        }
+        for field, value in changes.items():
+            with self.subTest(field=field):
                 document = scene('lifecycle')
                 credit = document['payload']['receipts']['sim-a-draw']['receipt']['result']['credit']
-                credit[flag] = True
+                credit[field] = value
                 with patch.object(evidence, 'offline_service', side_effect=AssertionError('failed audit')):
                     result = trace_workspace_bytes(rehash(document))
                 self.assertEqual(result['audit']['failed_check'], 'service_restore')
                 self.assertEqual(result['reason'], 'RECEIPT_RESULT_MISMATCH')
                 self.assertEqual(result['detail'], {'operation_id': 'sim-a-draw', 'journal_index': 3,
-                                                    'pointer': f'/sim-a-draw/receipt/result/credit/{flag}'})
+                                                    'pointer': f'/sim-a-draw/receipt/result/credit/{field}'})
                 self.assertIsNone(result['statement'])
                 self.assertIsNone(result['provenance'])
 

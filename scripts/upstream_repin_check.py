@@ -493,6 +493,11 @@ def _validate_artifacts(change, required, candidate, findings):
     return sorted(set(required['artifacts']) - seen)
 
 
+_LOG_FAILURE = re.compile(
+    r'^(?:FAILED\b|FAIL[ :]|SKIPPED(?:\b|_)|DRIFT[ :]|Traceback\b|Error:|[0-9]+ failed\b)'
+    r'|(?:failed|failures|errors|skipped)=[1-9][0-9]*')
+
+
 def _validate_results(change, required, evidence, candidate_report, log_root, findings):
     seen = set()
     records = change.get('validation', [])
@@ -520,8 +525,15 @@ def _validate_results(change, required, evidence, candidate_report, log_root, fi
                 findings.append(f'log digest mismatch: {key}/{log["path"]}')
             log_text.append(safe_path(log_root, log['path']).read_text(encoding='utf-8'))
         output = '\n'.join(log_text)
-        if re.search(r'(?m)^(?:FAILED\b|FAIL[ :]|SKIPPED(?:\b|_)|DRIFT[ :]|Traceback\b|Error:|[0-9]+ failed\b)|(?:failed|failures|errors|skipped)=[1-9][0-9]*', output):
-            findings.append(f'contradictory failed/skipped log: {key}')
+        # Only unittest's complete successful summary can report expected
+        # failures alone. Keep scanning every other line for failures and skips.
+        unittest_log = required['validation'].get(key, [])[:3] == ['python3', '-m', 'unittest']
+        for line in output.splitlines():
+            if unittest_log and re.fullmatch(r'OK \(expected failures=[0-9]+\)', line):
+                continue
+            if _LOG_FAILURE.search(line):
+                findings.append(f'contradictory failed/skipped log: {key}')
+                break
         if not output.strip():
             findings.append(f'empty validation log: {key}')
         if key.startswith('citation:'):
