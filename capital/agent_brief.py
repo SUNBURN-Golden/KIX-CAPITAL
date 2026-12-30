@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import secrets
+from dataclasses import dataclass
 
 from capital.agent_lane import AGENT_ID, INPUT_CEILING
 from capital.producer import FixtureViews, PinnedFsmProducer
@@ -123,14 +124,20 @@ class DisclosurePolicy:
                              if self.ready else _USABLE['denial_disclosure_policy']['failure_response'])
 
 
+@dataclass(frozen=True)
+class _Revocation:
+    """Retain the generation consumed by revocation without a usable handle."""
+    generation: int
+
+
 class GrantRegistry:
     """Host-only ephemeral fixture setup; queries do not change this registry."""
     def __init__(self, run_id, policy):
         self.run_id, self.policy = run_id, policy
         self.grants = {}
-        # Keep the slot after revocation (with no current handle). Losing both
-        # counters must never turn a previously issued slot into a fresh one.
-        self.current_handles = {}
+        # Each slot retains its last issuance or revocation independently of
+        # the counters, even across consecutive revocations.
+        self.current_handles: dict[tuple[str, str, str], str | _Revocation] = {}
         self.generations = {}
         self.generation_high_water = {}
         self.logical_period = 0
@@ -161,14 +168,17 @@ class GrantRegistry:
                    for row in self.grants.values()):
                 raise Unavailable()
             generation = 0
-        elif (slot not in self.current_handles or not logical(generation) or not logical(high_water)
-              or generation != high_water or not 1 <= generation < INPUT_CEILING
-              or (current is not None and self.grants.get(current, {}).get('generation') != generation)):
-            self.generations[slot] = None  # permanently exhausted/corrupt slot
-            raise Unavailable()
+        else:
+            retained = (current.generation if isinstance(current, _Revocation)
+                        else self.grants.get(current, {}).get('generation'))
+            if (not logical(generation) or not logical(high_water) or not logical(retained)
+                    or generation != high_water or generation != retained
+                    or not 1 <= generation < INPUT_CEILING):
+                self.generations[slot] = None  # permanently exhausted/corrupt slot
+                raise Unavailable()
         generation += 1
         self.generations[slot] = self.generation_high_water[slot] = generation
-        self.current_handles[slot] = next_handle
+        self.current_handles[slot] = _Revocation(generation) if next_handle is None else next_handle
         return generation
 
     def issue(self, subject, claim_id, advance_id):

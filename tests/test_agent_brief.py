@@ -187,6 +187,8 @@ class BriefTests(unittest.TestCase):
         self.service.revoke_agent_case_grant(self.body['grant_id'])
         self.assertEqual(self.query(), DENIED)
         self.body = issue(self.service)
+        self.assertEqual(self.service.agent_case_grants.grants[self.body['grant_id']]['generation'], 4)
+        self.assertIn('facts', self.query())
         self.service.set_agent_logical_period(1)
         self.assertEqual(self.query(), DENIED)
         with self.assertRaises(brief.Unavailable): self.service.set_agent_logical_period(0)
@@ -213,19 +215,25 @@ class BriefTests(unittest.TestCase):
 
     def test_lost_slot_counters_never_restart_retained_grants(self):
         slot = (brief.AGENT_ID, SUBJECT['case_id'], SUBJECT['beneficiary_id'])
-        for damage in ('missing', 'all_indexes_missing', 'zero', 'rolled_back'):
+        # A and B consume 1 and 2. Revoking B consumes 3, then revoking A
+        # consumes 4 even though the slot no longer has an active handle.
+        for revocations, damage in ((0, 'missing'), (0, 'all_indexes_missing'), (0, 0), (0, 1),
+                                    (1, 1), (1, 2), (2, 3)):
             for action in ('revoke', 'replace'):
-                with self.subTest(damage=damage, action=action):
+                with self.subTest(revocations=revocations, damage=damage, action=action):
                     service = CapitalService()
                     old, current = issue(service), issue(service)
                     registry = service.agent_case_grants
+                    for body in (current, old)[:revocations]:
+                        service.revoke_agent_case_grant(body['grant_id'])
+                    self.assertEqual(registry.generations[slot], 2 + revocations)
                     if damage == 'all_indexes_missing':
                         del registry.current_handles[slot]
                     for counters in (registry.generations, registry.generation_high_water):
                         if damage in ('missing', 'all_indexes_missing'):
                             del counters[slot]
                         else:
-                            counters[slot] = 0 if damage == 'zero' else 1
+                            counters[slot] = damage
                     with patch('capital.agent_brief.build') as project:
                         self.assertEqual(service.agent_query_case(old, role='agent'), DENIED)
                         with self.assertRaises(brief.Unavailable):
