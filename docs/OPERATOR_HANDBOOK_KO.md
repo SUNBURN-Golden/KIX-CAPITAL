@@ -1274,6 +1274,15 @@ navigation, desk, served-UI 변경은 없으며 별도 read-only offline HTML re
 
 <!-- /handbook-section -->
 
+## 운영자 명령 사유 (`operator_reason`)
+
+선택 필드 `operator_reason`은 organizer의 F04 명령과 모든 overlay 명령(시계, 상환, 회수, 슬라이스, 외부 사실)의 최상위에 붙이는 free-form operator context다. Printable ASCII 0x20–0x7E, 1–200자만 받는다. 빈 문자열·null·비문자열·제어문자·비ASCII·201자 이상은 apply나 idempotency 조회 전에 400 `INVALID_REASON`이다. 기존 clock `reason`은 별도 필드다. no personal data: 개인정보를 적지 않는다. not authentication or approval evidence: 인증이나 승인 증거가 아니다. 필수 사유나 추가 승인자는 도입하지 않는다. agent는 사유를 제안에 붙일 수 없고 organizer만 자신의 명령 receipt에 기록한다. UI 입력란은 추가하지 않으며 두 desk의 timeline은 사유를 text node로 표시한다. 작업공간 시계와 F04 사례가 연결되지 않은 fixture의 사유는 선택한 사례가 없어도 표시한다. 거절된 명령과 성공한 `reconcile`은 F04 저널 행이 없으므로 두 데스크에서 특정 사례나 순서를 부여하지 않고 작업공간 영수증 목록에 사유를 표시한다.
+
+F04 receipt의 선택 키는 journal fingerprint 밖에 둔다. 재전송의 사유가 달라지면 409 `IDEMPOTENCY_CONFLICT`다. Overlay entry와 재구성 receipt에 사유가 남는다. 외부 사실 재전송에서 사유가 달라지면 409 `FACT_IDEMPOTENCY_CONFLICT`다. 외부 사실과 슬라이스는 JSON 이스케이프 전 문자열당 64바이트 한도를 적용한다. 다른 조건을 충족한 새 명령이라도 사유가 65–200자이면 409 `SIMULATION_CAPACITY`이며 `scope`는 각각 `external_facts`, `claim_slice_registry`다. 전체 작업공간과 엔트리 용량에는 JSON escaping 후 크기로 합산하므로 200자 이하도 1,024-byte repayment entry 한도를 넘으면 409 `SIMULATION_CAPACITY` (`REPAYMENT_ENTRY_MAX_BYTES`)다. envelope version과 금융 한도는 바뀌지 않는다.
+
+복원할 때도 `operator_reason`이 있는 작업공간 전체는 4 MiB, 사유가 있는 오버레이 엔트리는 각각 4,096바이트까지 허용한다. 모든 상환 엔트리에는 1,024바이트 한도가 적용된다. 용량은 정규화한 JSON으로 계산한다. 슬라이스 명령을 접수하거나 복원할 때는 별도로 읽은 레지스트리 정책에 따라 이스케이프 전 사유 길이도 확인한다. 저장된 제안의 `max_string_bytes`를 늘려도 제안과 후속 명령의 사유 한도는 64바이트로 유지된다. 한도를 넘거나 슬라이스 사유에 적용할 정책 한도를 확인할 수 없으면 체크섬이 일치해도 `WORKSPACE_UNREADABLE`로 복원을 중단한다. 이때 오프라인 감사는 `service_restore`에서 실패하고 증거 팩은 `INCOMPLETE`로 표시된다.
+
+Offline workspace audit의 선택 `operator_reasons` 블록은 count와 F04 operation id / overlay id별 사유의 SHA256을 제공한다. Evidence pack의 manifest 및 workspace audit section digest에도 포함된다. 원시 변조는 checksum으로, 잘못된 형식의 reseal은 restore 검증으로 검출한다. 유효한 사유로 바꾸고 unkeyed checksum을 다시 계산한 경우 이전 신뢰 digest와 비교하거나 DEV_ONLY shared-HMAC manifest로 검증해야 한다. 이것은 원격 인증 증거가 아니다.
 
 <!-- handbook-section:residual-obligation-review-page -->
 

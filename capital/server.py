@@ -588,6 +588,7 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
                         if denial:
                             raise ApiError(denial, 403)
                     raise
+                # Only authorized callers reach command validation, including operator_reason.
                 claim = None
                 if path == '/api/session' and hasattr(authorizer, 'session_role'):
                     claim = authorizer.session_role(self.headers)  # 401 before the body is read
