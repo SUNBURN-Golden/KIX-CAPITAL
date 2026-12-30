@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 
 from capital import coa, store
-from capital.producer import FixtureViews
+from capital.producer import FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
 from capital.protocol import CreditMachine, matches_workspace_state_digest
 from capital.recon import build_reconciliation
@@ -72,6 +72,7 @@ def _marks(stop=None):
 
 def _report(workspace, marks, *, reason, failed_check, detail, recon=None):
     return {
+        **({'operator_reasons': detail['operator_reasons']} if 'operator_reasons' in detail else {}),
         'ok': reason is None,
         'reason': reason,
         'failed_check': failed_check,
@@ -194,10 +195,12 @@ def audit_workspace(directory, mode=None):
     return audit_workspace_bytes(raw, workspace=workspace, mode=mode)
 
 
-def audit_workspace_bytes(raw, *, workspace, mode=None):
+def audit_workspace_bytes(raw, *, workspace, mode=None, fixtures=None, service_options=None):
     """Audit captured bytes with the same stages as audit_workspace.
 
-    None represents a failed file capture. No path is opened by this entry point.
+    None represents a failed file capture. A captured historical fixture set can
+    be supplied for all three replay consumers. Service options let the caller
+    reuse its captured policies and bounds for restore.
     """
     if mode not in (None, 'simulation', coa.MODE):
         raise ValueError('unsupported workspace audit mode')
@@ -235,7 +238,7 @@ def audit_workspace_bytes(raw, *, workspace, mode=None):
     detail['entry_count'] = len(journal)
     detail['receipt_count'] = len(receipts)
 
-    fixtures = FixtureViews()
+    fixtures = FixtureViews() if fixtures is None else fixtures
     try:
         restored = CreditMachine.restore(copy.deepcopy(journal), fixtures)
     except Exception:
@@ -245,12 +248,25 @@ def audit_workspace_bytes(raw, *, workspace, mode=None):
         return unreadable('state_digest')
 
     try:
-        service = CapitalService(_DocumentStorage(document))
+        service = CapitalService(_DocumentStorage(document), producer=PinnedFsmProducer(fixtures),
+                                 **(service_options or {}))
         active = service.workspace_status == 'ACTIVE'
     except Exception:
         active = False
     if not active:
         return unreadable('service_restore')
+
+    # Context is outside F04 identity and the overlay fold, but still auditable.
+    # A valid unkeyed reseal needs comparison with a previously trusted digest.
+    reasons = {
+        'f04': {key: row['receipt']['operator_reason'] for key, row in receipts.items()
+                if 'operator_reason' in row['receipt']},
+        'overlay': {entry['overlay_id']: entry['payload']['operator_reason']
+                    for entry in service.overlay_entries if 'operator_reason' in entry['payload']},
+    }
+    count = sum(len(rows) for rows in reasons.values())
+    if count:
+        detail['operator_reasons'] = {'count': count, 'sha256': digest(reasons)}
 
     if not _fingerprints_match(receipts, journal, mapping):
         return unreadable('receipt_journal_fingerprints')

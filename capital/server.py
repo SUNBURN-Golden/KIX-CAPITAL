@@ -10,9 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from capital import __version__
+from capital import agent_brief
 from capital.limits import MAX_REQUEST_BYTES
 from capital.auth import (
-    AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_WITHDRAW,
+    AGENT_PROPOSE, AGENT_PROPOSE_CHANGE, AGENT_QUERY, AGENT_QUERY_SUBJECT, AGENT_QUERY_CASE, AGENT_WITHDRAW,
     COMMAND_SUBMIT, DEFAULT_ROLE, OVERLAY_COMMAND, PROVENANCE, ROLES, Principal,
     SESSION_BIND, LocalRoleAuthorizer, path_matches, permission_catalog, require, route_permission,
 )
@@ -64,6 +65,7 @@ POST_DISPATCH = (
     ('/api/overlay/commands', OVERLAY_COMMAND),
     ('/api/agent/query_grant', AGENT_QUERY),
     ('/api/agent/query_subject', AGENT_QUERY_SUBJECT),
+    ('/api/agent/query_case', AGENT_QUERY_CASE),
     ('/api/agent/propose_action', AGENT_PROPOSE),
     ('/api/agent/withdraw_proposal', AGENT_WITHDRAW),
     ('/api/agent/propose_grant_change', AGENT_PROPOSE_CHANGE),
@@ -203,7 +205,7 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
             self._pending_reply = (status, data, content_type)
 
-        def _send_reply(self, status, data, content_type):
+        def _send_reply(self, status, data, content_type='application/json; charset=utf-8'):
             self.send_response(status)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
@@ -449,12 +451,17 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             lengths = self.headers.get_all('Content-Length', [])
             if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit() or self.headers.get('Transfer-Encoding'):
                 raise ApiError('INVALID_LENGTH')
-            length = int(lengths[0])
+            try:
+                length = int(lengths[0])
+            except ValueError:  # Interpreter limit on decimal digits.
+                raise ApiError('INVALID_LENGTH')
             if not 0 < length <= MAX_REQUEST_BYTES:
                 raise ApiError('BODY_TOO_LARGE', 413)
             self.connection.settimeout(3)
             try:
                 raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ApiError('INVALID_JSON')
                 return json.loads(raw, object_pairs_hook=strict_object,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
             except (ValueError, UnicodeDecodeError, TimeoutError, RecursionError):
@@ -535,7 +542,60 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             finally:
                 self._observe(started, path, status, code, operation_id)
 
+        def _post_agent_case(self):
+            self.close_connection = True
+            try:
+                self.boundary(mutate=True)
+                principal = self.principal()
+                require(authorizer, principal, AGENT_QUERY_CASE)
+                if self.path != '/api/agent/query_case':
+                    raise agent_brief.Unavailable()
+                body = self.read_json()
+                agent_brief.validate_request(body)
+            except Exception:
+                return self._send_reply(200, agent_brief.canonical(service.agent_brief_policy.denial()))
+
+            # Bypass the metrics path and release the serialized brief while
+            # the same lock still excludes revocation and period changes.
+            with service.lock:
+                try:
+                    result = service.agent_query_case(body, role=principal.role)
+                    data = agent_brief.canonical(result)
+                except Exception:
+                    data = agent_brief.canonical(service.agent_brief_policy.denial())
+                self._send_reply(200, data)
+
+        def _denial_code(self, path, role):
+            # Permission is already denied. Only classify recognizable operations.
+            overlay = path == '/api/overlay/commands'
+            if not (overlay and role in ('agent', 'auditor', 'observer')
+                    or path == '/api/commands' and role == 'agent'):
+                return None
+            try:
+                body = self.read_json()
+            except ApiError:
+                return None
+            if type(body) is not dict:
+                return None
+            op = body.get('op')
+            if overlay and op == 'record_external_fact':
+                return 'FACT_AGENT_FORBIDDEN' if role == 'agent' else 'FACT_ROLE_FORBIDDEN'
+            if role == 'agent':
+                from capital.slices import COMMANDS as slice_commands
+                if type(op) is str and op in slice_commands:
+                    return 'SLICE_AGENT_FORBIDDEN'
+                if op in ('default', 'post_recovery', 'post_writeoff', 'record_acceleration') or 'writeoff' in body:
+                    return 'RECOVERY_AGENT_FORBIDDEN'
+            return None
+
         def do_POST(self):
+            # Recognize the local tool before the shared boundary/observability path.
+            try:
+                case_route = self.request_route().path == '/api/agent/query_case'
+            except ApiError:
+                case_route = False
+            if case_route:
+                return self._post_agent_case()
             started = time.perf_counter()
             status = 500
             code = None
@@ -552,31 +612,19 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
                         break
                 if permission is None:
                     raise ApiError('NOT_FOUND', 404)
+                try:
+                    require(authorizer, principal, permission)
+                except ApiError as exc:
+                    if exc.code == 'ROLE_FORBIDDEN':
+                        denial = self._denial_code(path, principal.role)
+                        if denial:
+                            raise ApiError(denial, 403)
+                    raise
+                # Only authorized callers reach command validation, including operator_reason.
                 claim = None
-                if path == '/api/overlay/commands':
-                    body = self.read_json()
-                    if type(body) is dict and body.get('op') == 'record_external_fact' and principal.role != 'organizer':
-                        raise ApiError('FACT_AGENT_FORBIDDEN' if principal.role == 'agent' else 'FACT_ROLE_FORBIDDEN', 403)
-                    if principal.role == 'agent' and type(body) is dict:
-                        from capital.slices import COMMANDS as slice_commands
-                        if type(body.get('op')) is str and body['op'] in slice_commands:
-                            raise ApiError('SLICE_AGENT_FORBIDDEN', 403)
-                        if body.get('op') in ('default', 'post_recovery', 'post_writeoff', 'record_acceleration') or 'writeoff' in body:
-                            raise ApiError('RECOVERY_AGENT_FORBIDDEN', 403)
-                    require(authorizer, principal, permission)
-                elif principal.role == 'agent' and path == '/api/commands':
-                    body = self.read_json()
-                    from capital.slices import COMMANDS as slice_commands
-                    if type(body) is dict and type(body.get('op')) is str and body['op'] in slice_commands:
-                        raise ApiError('SLICE_AGENT_FORBIDDEN', 403)
-                    if type(body) is dict and (body.get('op') in ('default', 'post_recovery', 'post_writeoff', 'record_acceleration') or 'writeoff' in body):
-                        raise ApiError('RECOVERY_AGENT_FORBIDDEN', 403)
-                    require(authorizer, principal, permission)
-                else:
-                    require(authorizer, principal, permission)
-                    if path == '/api/session' and hasattr(authorizer, 'session_role'):
-                        claim = authorizer.session_role(self.headers)  # 401 before the body is read
-                    body = self.read_json()
+                if path == '/api/session' and hasattr(authorizer, 'session_role'):
+                    claim = authorizer.session_role(self.headers)  # 401 before the body is read
+                body = self.read_json()
                 if path == '/api/commands' and type(body) is dict and type(body.get('operation_id')) is str:
                     operation_id = body.get('operation_id')
                 if path == '/api/session':

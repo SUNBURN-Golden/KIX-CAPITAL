@@ -1,5 +1,6 @@
 const {test, expect} = require('@playwright/test');
-const {spawn, spawnSync} = require('child_process');
+const {startServer} = require('./helpers/capital-server.cjs');
+const {spawnSync} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -7,7 +8,7 @@ const root = path.resolve(__dirname, '../..');
 const pendingKey = 'kix-capital-pending-v1';
 const won = value => new Intl.NumberFormat('ko-KR').format(value);
 
-async function withServer(port, run, day = 60) {
+async function withServer(run, day = 60) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kix-repayment-desk-'));
   const workspace = path.join(directory, 'workspace');
   const seeded = spawnSync('python3', ['-c', `
@@ -24,30 +25,15 @@ with FileWorkspace.open(sys.argv[1]) as storage:
         tick(service, 'seed-clock', 0, day)
 `, workspace, String(day)], {cwd: root, encoding: 'utf8'});
   expect(seeded.status, seeded.stderr).toBe(0);
-  const base = `http://127.0.0.1:${port}`;
-  let child;
-  async function start() {
-    const log = fs.openSync(path.join(directory, 'server.log'), 'a');
-    child = spawn('python3', ['-m', 'capital.server', '--port', String(port), '--workspace', workspace], {cwd: root, stdio: ['ignore', log, log]});
-    fs.closeSync(log);
-    let ready = false;
-    for (let attempt = 0; attempt < 150; attempt++) {
-      try { const response = await fetch(`${base}/api/state`); ready = response.ok; } catch {}
-      if (ready) break;
-      await new Promise(resolve => setTimeout(resolve, 40));
-    }
-    expect(ready, fs.readFileSync(path.join(directory, 'server.log'), 'utf8')).toBe(true);
-  }
-  async function stop() {
-    if (child && child.exitCode === null && child.signalCode === null) {
-      await new Promise(resolve => { child.once('exit', resolve); child.kill('SIGKILL'); });
-    }
-  }
+  let server;
   try {
-    await start();
-    return await run(base, async () => { await stop(); await start(); });
+    server = await startServer({workspace});
+    return await run(server.base, async () => {
+      await server.stop();
+      server = await startServer({workspace, port: server.port});
+    });
   } finally {
-    await stop();
+    await server?.stop();
     fs.rmSync(directory, {recursive: true, force: true});
   }
 }
@@ -93,7 +79,7 @@ async function receiptMatches(page, receipt) {
 }
 
 test('interest-only, later quote divergence, partial principal, and excess show server records', async ({page, request}) => {
-  await withServer(8950, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await open(page, base);
     const before = await json(request, base, '/api/state');
@@ -129,7 +115,7 @@ test('interest-only, later quote divergence, partial principal, and excess show 
 });
 
 test('default interest, keyboard submission, mobile layout and auditor records', async ({page, request}) => {
-  await withServer(8951, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await page.setViewportSize({width: 1280, height: 900});
     await open(page, base);
@@ -161,7 +147,7 @@ test('default interest, keyboard submission, mobile layout and auditor records',
 });
 
 for (const delivered of [false, true]) test(`lost repayment response, delivered=${delivered}: identity survives reload; explicit lookup never retries`, async ({page, request}) => {
-  await withServer(delivered ? 8952 : 8953, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await open(page, base);
     await preview(page, 5000, 'sim:lost');
@@ -213,7 +199,7 @@ for (const delivered of [false, true]) test(`lost repayment response, delivered=
 });
 
 for (const delivered of [true, false]) test(`file workspace restart after lost repayment response, delivered=${delivered}`, async ({page, request}) => {
-  await withServer(8965, async (base, restart) => {
+  await withServer(async (base, restart) => {
     const seen = watch(page);
     await open(page, base);
     await preview(page, 5000, 'sim:restart');
@@ -272,7 +258,7 @@ for (const delivered of [true, false]) test(`file workspace restart after lost r
 });
 
 test('a state refresh failure after lookup preserves the recovered repayment receipt', async ({page}) => {
-  await withServer(8966, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await open(page, base);
     await preview(page, 5000, 'sim:refresh-failure');
@@ -298,7 +284,7 @@ test('a state refresh failure after lookup preserves the recovered repayment rec
 });
 
 test('invalid lookup identity or recorded data retains UNKNOWN until valid explicit lookup', async ({page}) => {
-  await withServer(8954, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await open(page, base);await preview(page, 5000);
     await page.route('**/api/overlay/commands', async route => { await route.fetch(); await route.abort(); });
@@ -317,7 +303,7 @@ test('invalid lookup identity or recorded data retains UNKNOWN until valid expli
 });
 
 for (const code of ['SIM_CLOCK_STALE', 'SESSION_CHANGED']) test(`${code} requires refresh and a new explicit preview`, async ({page}) => {
-  await withServer(code === 'SIM_CLOCK_STALE' ? 8955 : 8956, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await open(page, base);await preview(page, 5000, 'sim:stale');
     await page.route('**/api/overlay/commands', route => route.fulfill({status:409,json:{error:code}}));
@@ -336,7 +322,7 @@ for (const code of ['SIM_CLOCK_STALE', 'SESSION_CHANGED']) test(`${code} require
 });
 
 test('invalid, NOT_BOUND and delayed previews never authorize changed drafts; unrelated hypothetical days are ignored', async ({page}) => {
-  await withServer(8957, async base => {
+  await withServer(async base => {
     await open(page, base);
     await page.locator('#desk-payment-amount').fill('5000');
     await page.locator('#desk-payment-evidence').fill('<img onerror=x>');
@@ -368,7 +354,7 @@ test('invalid, NOT_BOUND and delayed previews never authorize changed drafts; un
 });
 
 test('first clock binding prerequisite is explained without automatically advancing', async ({page}) => {
-  await withServer(8958, async base => {
+  await withServer(async base => {
     const seen=watch(page);await open(page,base);
     await page.locator('#desk-payment-amount').fill('5000');
     await expect(page.locator('#desk-payment-status')).toContainText('REPAYMENT_TERMS_NOT_BOUND');
@@ -379,7 +365,7 @@ test('first clock binding prerequisite is explained without automatically advanc
 });
 
 test('shared writer lock, double activation, and storage events prevent competing submissions', async ({page, context}) => {
-  await withServer(8959, async base => {
+  await withServer(async base => {
     const seen=watch(page);await open(page,base);await preview(page,5000);
     const other=await context.newPage();await open(other,base);await preview(other,6000);
     let release;const gate=new Promise(resolve=>{release=resolve;});
@@ -401,7 +387,7 @@ test('shared writer lock, double activation, and storage events prevent competin
 });
 
 test('observer makes no repayment reads and observer/auditor/agent tokens cannot post', async ({page, request}) => {
-  await withServer(8960, async base => {
+  await withServer(async base => {
     await page.addInitScript(()=>sessionStorage.setItem('kix-capital-role','observer'));
     const seen=watch(page),reads=[];page.on('request',r=>{if(r.method()==='GET')reads.push(new URL(r.url()).pathname);});
     await page.goto(`${base}/?case=sim-a#desk`);await expect(page.locator('#desk-forbidden')).toBeVisible();
@@ -419,7 +405,7 @@ test('observer makes no repayment reads and observer/auditor/agent tokens cannot
 });
 
 test('hostile recorded evidence renders literally as text', async ({page}) => {
-  await withServer(8961, async base => {
+  await withServer(async base => {
     const hostile='<img src=x onerror="window.hostileExecuted=true">';
     await page.route('**/api/export/manifest',async route=>{
       const response=await route.fetch(),body=await response.json();
@@ -433,7 +419,7 @@ test('hostile recorded evidence renders literally as text', async ({page}) => {
 });
 
 test('malformed POST receipt retains command; valid lookup resolves it without a second POST', async ({page}) => {
-  await withServer(8962, async base => {
+  await withServer(async base => {
     const seen=watch(page);await open(page,base);await preview(page,5000,'sim:malformed');
     await page.route('**/api/overlay/commands',async route=>{const response=await route.fetch(),body=await response.json();body.allocation.interest_krw='invalid';await route.fulfill({response,json:body});});
     await page.locator('#desk-payment-post').click();await expect(page.locator('#notice')).toContainText('UNKNOWN');
@@ -444,7 +430,7 @@ test('malformed POST receipt retains command; valid lookup resolves it without a
 });
 
 test('stale rejection with failed refresh stays blocked until successful refresh and preview', async ({page}) => {
-  await withServer(8963,async base=>{
+  await withServer(async base=>{
     await open(page,base);await preview(page,5000);
     await page.route('**/api/overlay/commands',route=>route.fulfill({status:409,json:{error:'SIM_CLOCK_STALE'}}));
     await page.route('**/api/state',route=>route.abort('failed'));
@@ -456,7 +442,7 @@ test('stale rejection with failed refresh stays blocked until successful refresh
 });
 
 test('a claim-slice refresh failure after a stale clock rejection keeps repayment fenced', async ({page}) => {
-  await withServer(8963, async base => {
+  await withServer(async base => {
     const seen = watch(page);
     await open(page, base);
     await preview(page, 5000);
@@ -486,7 +472,7 @@ test('a claim-slice refresh failure after a stale clock rejection keeps repaymen
 });
 
 test('a delayed preview cannot cross cases or role changes', async ({page}) => {
-  await withServer(8964,async base=>{
+  await withServer(async base=>{
     await open(page,base);let release;const gate=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/terms/sim-a/allocation?*',async route=>{await gate;await route.continue();});
     await page.locator('#desk-payment-amount').fill('5000');await page.locator('#desk-payment-preview').click();

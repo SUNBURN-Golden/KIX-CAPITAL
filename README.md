@@ -1,5 +1,22 @@
 # KIX Capital
 
+## Recovery order rehearsal
+
+Compare two to four caller-supplied recovery orders on copies of a local synthetic
+workspace you select. The example inputs and independently worked balances are in
+`tests/vectors/recovery_compare/`.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/reversal --spec tests/vectors/recovery_compare/reversal/orders.json
+python3 -m unittest discover -s tests -p test_recovery_compare.py -v
+```
+
+The CLI audits `workspace.json` using evidence from its sibling
+`recovery-context.json` and prints canonical `SIMULATED_DISPOSABLE_COMPARISON`
+JSON. The reversal fixture recovers 100,000 KRW in either order, with 80,000 KRW
+going to the first advance and 20,000 KRW to the second. See the
+[integration contract](docs/INTEGRATION.md#recovery-order-rehearsal) for input and evidence fields.
+
 ## Offline draw order rehearsal
 
 ```sh
@@ -324,7 +341,8 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 - 읽기 전용 포트폴리오 조건 롤업(`GET /api/terms/portfolio`). 모든 모의 노출을 한 줄씩 보여 주고, 각 줄은 등급·가정 인출일 출처·만기일·만기 경과일·계약/연체 이자(정확한 유리수, 1원 내림)·연환산 총비용 bps와 노트의 `all_in_cost_cap_bps_annual`에 대한 `cap_check` PASS/FAIL을 담습니다. 합계 줄은 유리수를 먼저 더한 뒤 한 번만 내림합니다. 롤업은 의도적으로 질의의 가정 일수(`draw_day`, `as_of_day`)를 쓰며 `draw_day_source`(`QUERY_PARAMETER` 또는 `DEFAULT`)가 그 사실을 표시합니다. 기록된 시계는 오버레이 원장(`GET /api/overlay`)의 `sim_day`와 노출별 `draw_day`에 있고 롤업은 그것을 읽지 않습니다. 노트가 없으면 숫자 없이 `terms not bound`입니다. 이 롤업은 노출 버킷·집중도 한도·준비금·환불 충격 스트레스를 계산하지 않으며, 그것들은 `GET /api/risk`(기록된 `sim_day`, 질의 문자열 없음)에서 읽기 전용으로 봅니다.
 - 시뮬레이션 오버레이 원장(`GET /api/overlay`, `POST /api/overlay/commands`). 조직자만 명시적 `advance_day`(`from_sim_day`→`to_sim_day`, CAS·단조 증가·1회 최대 366일)로 논리 시계 `sim_day`를 전진시키고, 같은 저장 한 번에 `CAPITAL-TERMS-V1`의 ACT/365 단리 이자 메모(등급은 인출 영수증의 `settlement_gate`, 만기 후 연체이자, 정확한 유리수의 누적 내림과 이월 잔액)를 게시합니다. 상환 배정 제안·읽기 전용 `close_ready`·유실 응답 조회(`?operation_id=`)를 제공하고, F04 저널·`state_digest`·`tests/golden/demo.json`은 바꾸지 않으며 FSM을 막지도 않습니다. 오버레이는 워크스페이스 envelope v2의 `overlay` 섹션에 저장되고 재시작 때 fold로 복원하며, 손상되면 fail-closed(`WORKSPACE_UNREADABLE`)이고 빈 오버레이로 대체하지 않습니다. 노트가 `NOT_BOUND`이면 `terms not bound`로 거절하고 아무것도 계산하지 않습니다. `capital/margin.py`가 모든 `advance_day`마다 `additional_margin` 규칙을 평가합니다(`GET /api/overlay`의 `margin` 블록, 행별 `margin`). 마진콜은 `outstanding > floor(eligible_face × advance_rate_bps / 10000)`인 첫 틱에 발화해 `cure_deadline = day + 5`를 기록하고, 부분 상환으로 한도 안에 들어오면 치유(`margin_cure`)가 오버레이 저널에 남으며, 미치유 시 `ACCELERATED`(`maturity := cure_deadline`, `default_eligible_day = maturity + 10 + 1`)가 되어 사람 운영자용 `DEFAULT_ELIGIBLE` 제안만 만듭니다. F04 `default`는 호출하지 않습니다. 워크스페이스 정산 조회는 불변이므로 거기서는 `checked: true`, `triggered: false`, `limit: FIXTURE_VIEWS_IMMUTABLE`로 표시하고 저널에 쓰지 않으며, 규칙은 일회용 `ScenarioReplaySource`(SIMULATED, F01–F03 시나리오 단계 재생)에서만 실제로 시험합니다. 연체이자·상각일을 가속 만기로 다시 잡는 재기준(rebase)과 부도 뒤 회수·상각 장부는 `docs/decisions/CAPITAL_DEFAULT_RECOVERY.md`의 잠정 제품 결정(PROVISIONAL)대로 구현되어 있습니다(`overlay-recovery-writeoff`). 가속된 건은 `interest_rebased` true와 `interest_rebase` 상세(가속 만기·연체이자 시작일·부도 적격일·상각 적격일)를 보이고, 승인된 F04 `default`는 오버레이에 `default_anchor`를 남깁니다. 조직자 전용 `post_recovery`·`post_writeoff`(`advance_day`의 `writeoff` 지시로도)·`record_acceleration`이 부도 후 수명을 기록하고, 회수는 상계 견적(`quote_ref`) 아래에서만 연체이자→이자→원금 순으로 배정되며, 상각 적격일(부도 명령일+상각 대기일)에 이자 발생이 멈추고 상각 뒤 회수는 잔여 청구액 한도로만 기록됩니다. 모두 `SIMULATED` 메모이고 F04 저널·`state_digest`는 바뀌지 않으며 케이스는 되살아나지 않습니다. 오버레이가 비어 있지 않으면 `GET /api/export/manifest`가 `KIX_CAPITAL_EXPORT_MANIFEST_V3`(일곱 섹션 + `overlay`/`overlaypart`)를 내고 `GET /api/reconciliation`에 `overlay_fold_digest_equals_persisted` 검사와 `scope.overlay_state_digest`가 조건부로 붙으며, 비어 있으면 V2 그대로입니다(`demo.json` 바이트 동일). 같은 경로의 조직자 전용 `op: post_repayment`(`advance_ref`, `at_sim_day`, `amount_krw`, 선택 `evidence_ref`·`proposal_id`)는 operator가 주장한 납부액(`UNVERIFIED_ASSERTED`, 은행 관측 아님)을 `repayment` 항목으로 기장합니다. 분할은 서버가 `GET /api/terms/{id}/allocation`과 같은 함수로 계산하며(연체이자 → 이자 → 원금), 이자는 정확한 분자(분모 3,650,000)로 누적해 1원 미만 이월을 잃지 않고, 원금 몫이 있을 때만 같은 저장 안에서 핀 F04 `repay`를 발행하며(이자만 있으면 F04 불호출, F04가 거절하면 409 `REPAYMENT_ADVANCE_STATE`와 쓰기 0), 초과분은 광고별 한도(1억 원)까지 `SIM_UNAPPLIED_MEMO`로 보류합니다. `GET /api/overlay`의 `interest_payments`는 기장된 납부와 납입·잔여 금액을 보이고 `close_gate`(`CLEAR | INTEREST_DUE | UNAPPLIED_HELD`)는 경고일 뿐 F04 `close`를 거절하지 않습니다. `GET /api/overlay`의 `recovery` 블록은 부도 후 회수·상각 기장과 건별 재기준 상세·상계 회수 견적을 보입니다. 환급은 아직 없습니다.
 - 읽기 전용 포트폴리오 위험 분석(`GET /api/risk`, 라벨 SIMULATED, `projection:read`). 저널·오버레이 시계·결정 노트를 정수로만 접어 등급별 노출, 만기 버킷(0-30/31-60/61-90/>90일), 연체 경과, 수익자 집중도(HHI ‰와 U4 한도 사용률), 손실 준비금 요구액(노트 표 150/500/2500/10000 bps의 건별 내림 합, 회계 정책 아님), 고정 환불 충격 `[500, 1000, 2500, 5000]` bps 스트레스를 보여 줍니다. 아무것도 기록하지 않으며 마진콜은 가정입니다. 노트가 없으면 NOT_BOUND이고 숫자가 없습니다.
-- 시뮬레이션 운영 데스크(`#desk`, 라벨 SIMULATED, 브라우저 전용이라 서버·계약·인가·골든 변경이 없습니다). 위험 요약 타일(`GET /api/portfolio/snapshot`의 `risk`), `sim_day` 제어, 사례 타임라인, 서버가 사유를 붙인 다음 작업, 오버레이 원장 표를 한 화면에 보여 줍니다. `sim_day` 제어는 `POST /api/overlay/commands`의 `advance_day`를 한 번 보내며, 응답을 잃으면 `UNKNOWN`이고 자동 재시도 없이 `GET /api/overlay?operation_id=` 조회만 합니다. 사례 타임라인은 내보내기 매니페스트의 F04 저널과 오버레이 저널을 `after_journal_index`로 합치고 F04 행에 `sim_day`를 만들어 붙이지 않습니다. 다음 작업의 활성·비활성과 사유는 서버 값이며, 비활성은 `aria-disabled`이고 눌러도 명령을 보내지 않습니다. 심사 `DECLINE`은 자문일 뿐 승인을 막지 않습니다. 화면은 금액을 계산하지 않고 서버 숫자와 사유 문장만 보여 주며, 유일한 산술은 요청 형식이 요구하는 논리 시계 `to_sim_day = from_sim_day + 진행 일수`입니다. 역할별로 organizer는 전부 보고, auditor는 타일·원장·타임라인·현금 사다리·코버넌트 사유를 읽고 명령 조작은 숨겨지며(`overlay:command` 사유 한 줄), observer는 `projection:read` 금지 안내만 보고 데스크용 요청을 보내지 않습니다. 실자금·승인 화면이 아니며 사람 수용이 아닙니다.
+- 운영 데스크의 진단 구역(`#desk-diag`, 라벨 LOCAL_OBSERVABILITY · SIMULATED, 브라우저 전용이라 서버·계약·인가·골든 변경이 없습니다). `GET /api/health`의 상태·가동 초·workspace_status, `GET /api/state`의 명령 용량 `operation_count/operation_capacity`, `GET /api/overlay`의 `capacity`(`DEMO_BOUND_NOT_FINANCIAL_LIMIT_NOT_STAGE5_CAPACITY`), `GET /api/metrics`의 op별 ACCEPTED/REJECTED·rejections·operation_lookups·http_requests·`event_log`의 enabled/written/errors/dropped/max_bytes를 서버 응답 그대로 보여 줍니다. 카운터는 프로세스 메모리라 서버 재시작 시 0부터 다시 세고, 수락된 요청의 transport duplicate도 반환할 때마다 ACCEPTED에 더합니다. `other.REJECTED`에는 receipt 없이 HTTP 400을 반환하는 `UNSUPPORTED_OPERATION`도 포함됩니다. metrics 응답은 그 조회 요청 자신을 세지 않습니다. organizer·auditor는 허용된 진단을 전부 보고, observer는 `health:read`가 허용한 건강 정보만 보고 metrics·overlay 요청을 보내지 않으며, agent는 화면 역할이 없어 제한 진단 요청이 403입니다. 데스크를 열거나 역할을 바꾸거나 데스크를 새로고침하면 진단 값도 갱신됩니다. `진단 새로고침`으로 직접 다시 조회할 수 있습니다. 자동 폴링·재시도·복구 조작은 없으며, 조회 실패는 unavailable로 표시하고 instance_id 변경이나 현재 요청의 세션 오류가 확인되면 이전 진단 값을 모두 지웁니다. health의 ok는 대사 일치·내구성·출시 준비를 뜻하지 않습니다.
+- 시뮬레이션 운영 데스크(`#desk`, 라벨 SIMULATED, 브라우저 전용이라 서버·계약·인가·골든 변경이 없습니다). 위험 요약 타일(`GET /api/portfolio/snapshot`의 `risk`), `sim_day` 제어, 사례 타임라인, 서버가 사유를 붙인 다음 작업, 오버레이 원장 표를 한 화면에 보여 줍니다. `sim_day` 제어는 `POST /api/overlay/commands`의 `advance_day`를 한 번 보내며, 응답을 잃으면 `UNKNOWN`이고 자동 재시도 없이 `GET /api/overlay?operation_id=` 조회만 합니다. 사례 타임라인은 내보내기 매니페스트의 F04 저널과 오버레이 저널을 `after_journal_index`로 합치고 F04 행에 `sim_day`를 만들어 붙이지 않습니다. 다음 작업의 활성·비활성과 사유는 서버 값이며, 비활성은 `aria-disabled`이고 눌러도 명령을 보내지 않습니다. 심사 `DECLINE`은 자문일 뿐 승인을 막지 않습니다. 화면은 금액을 계산하지 않고 서버 숫자와 사유 문장만 보여 주며, 유일한 산술은 요청 형식이 요구하는 논리 시계 `to_sim_day = from_sim_day + 진행 일수`입니다. 역할별로 organizer는 전부 보고, auditor는 타일·원장·타임라인·현금 사다리·코버넌트 사유를 읽고 명령 조작은 숨겨지며(`overlay:command` 사유 한 줄), observer는 `projection:read` 금지 안내와 `GET /api/health`로 조회한 건강 정보를 봅니다. observer 화면은 metrics·overlay·포트폴리오 snapshot을 요청하지 않습니다. 실자금·승인 화면이 아니며 사람 수용이 아닙니다.
 - 회수·상각 데스크(`recovery-posting-desk`, `#desk-recovery`): DEFAULTED 사례의 서버 회수 재원·가용 금액·견적·waterfall 단계, 상각 적격일·기록 여부, 잔여 청구액을 표시합니다. organizer는 기존 `post_recovery`/`post_writeoff`만 명시적으로 전송합니다. 견적과 source 참조는 그대로 복사하며 승인 라벨은 직접 선택한 `sim-approver-a`/`sim-approver-b`(처음에는 미선택, 빈 배열도 명시)입니다. 이 라벨은 SIMULATED controls이며 identity/authentication은 NOT_BOUND이고 인증된 2인 승인이 아닙니다. 금액 배분·waterfall·한도·승인 요건은 서버가 계산·판단합니다. `writeoff_eligible`은 날짜 기준이며 기록 완료나 무조건 허용을 뜻하지 않습니다. null은 unavailable로 표시합니다. 응답 손실·불일치는 원 operation 전체를 저장한 UNKNOWN 쓰기 차단으로 남고, 재조회도 원 `operation_id`의 overlay receipt만 확인합니다. 거절·receipt 부재는 자동 재전송하지 않습니다. auditor는 읽기 전용이고 observer는 결과 조회를 포함한 보호 요청을 보내지 않습니다. 상환 입력·가속 제어·새 경로·정책 변경·실제 추심은 없습니다. 검증: `tests/browser/recovery-posting-desk.spec.cjs`와 `tests/browser/support/recovery_server.py`의 일회용 SIMULATED 장부.
 - 잠정 배정 순서 시뮬레이터(`GET /api/policy`, `GET /api/policy/simulation`). `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`의 배정 순서만 일회용 장부의 고정 FSM에 적용합니다. 라벨은 simulated policy application이며 실행된 배분·은행 이동이 아닙니다. 이 FSM에서 환불 부담·수익 참여·채권 매입 등은 `UNSUPPORTED_BY_PINNED_FSM`으로 남습니다. 노트 §7의 그림자 계산은 별도 읽기 전용 경로 `GET /api/policy/shadow`(`capital/shadow.py`)에서 합니다. `SHADOW_NOT_APPLIED` 모드의 환불 부담 RC1–RC4(RC5는 리셀 해제로 라우팅)와 리셀 해제 RU1–RU3, 단일 청구 수익 참여 게시, 채권 슬라이스 크기·가격, 잔여 현금의 UC1–UC4 분할을 고정 벡터 위에서 계산하고(비율·상한·선지급률·티어 금리는 실행 때 정산·금융 조건 노트에서 읽음), 고정 FSM에는 적용하지 않습니다. 선행 HTTP 벡터의 다중 청구 기준·90일 창·슬라이스 등록부 `SHADOW_DEFERRED` 행과 digest는 재현용으로 유지합니다. 별도 일회용 다중 청구 참여 재생(보정은 `anchor_day + 90` 당일 포함)과 잠정 슬라이스 등록부(`GET /api/overlay/slices`)는 SIMULATED 계산으로 제공하며 CAP-02·CAP-03은 DECISION_REQUIRED입니다. 180일 미결 현금 타이머·D+1 영업일 지급 배치·제공자 반환 명령은 여전히 보류입니다. 모든 비집행 플래그는 거짓입니다. 노트가 없으면 `SHADOW_NOT_BOUND`입니다. `policy_adopted`는 false입니다. 노트가 없으면 `policy not bound`입니다. zipapp도 번들된 잠정 노트에서 같은 값을 읽고 `notes_source=BUNDLED_IN_ARTIFACT`를 보고합니다.
 - 읽기 전용 심사 기록(`GET /api/underwrite/{advance_id}`). `docs/decisions/CAPITAL_FINANCIAL_TERMS.md`의 `underwriting_depth`(EVIDENCE_RULES_V1)가 정한 여섯 검사 U1–U6을 노트 순서대로 평가한 `SIMULATED_UNDERWRITING_RECORD`입니다. 라벨은 `simulated underwriting record — rule checks only, not an approval`이고, `proposal`(`APPROVE`/`DECLINE`)은 제안일 뿐 승인이 아니며 `approve`는 호출자 결정으로 남습니다. `kyc_executed`와 `underwriting_executed`는 false이고 receipt·예약·`state_digest`·`operation_count`는 바뀌지 않습니다. 권한은 `projection:read`입니다. 노트가 없거나 필요한 항목이 ADOPTED가 아니면 숫자 없이 `NOT_BOUND`(`terms not bound`)입니다. zipapp도 번들된 잠정 노트에서 같은 값을 읽고 `notes_source=BUNDLED_IN_ARTIFACT`를 보고합니다. 웹 화면은 조건 오버레이, 정책 비교표, 이 U1–U6 심사 기록을 읽기 전용 패널로 보여 줍니다.
@@ -332,9 +350,9 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 - 읽기 전용 대사 예외와 다섯 구분 명세서. 둘 다 로컬 진단입니다. 은행·PG·제공자 관측, source cut, 제공자 인증 완전성은 `NOT_BOUND`입니다. 최초 판매와 리셀 매출은 합산하지 않고 `actual_paid`는 `NOT_BOUND`입니다.
 - export manifest(`GET /api/export/manifest`)는 오버레이가 비어 있으면 `KIX_CAPITAL_EXPORT_MANIFEST_V2`, 비어 있지 않으면 `overlay` 섹션을 더한 `KIX_CAPITAL_EXPORT_MANIFEST_V3`이며, 섹션별 SHA-256과 content digest를 담습니다. 기본 서명은 `NOT_BOUND`입니다. `--dev-hmac`은 작업공간 디렉터리에 mode 0600인 `DEV_ONLY` HMAC 키를 만들며, 그 키는 무결성만이고 인증이 아니며 응답이나 로그에 나오지 않습니다. `python3 -m capital.verify FILE --key-file K`가 오프라인에서 섹션 해시, digest, 서명을 다시 계산합니다. cursor·watermark·source cut·외부 키·보존 기간 값은 없고(retention_policy는 주인만 있는 다섯 빈 칸), stage7 인증 export가 아닙니다. v1 `GET /api/export`는 그대로입니다. 가져오기·재개 경로는 없습니다.
 - 원본 목 정산 조회·노출·현금·회수 의무는 서로 다른 의미입니다. 합계를 실제 은행 잔액으로 표시하지 않습니다.
-- 로컬 인가 경계: 합성 역할 organizer/auditor/observer는 `POST /api/session`으로 자기선택되고 역할별 루프백 토큰에 묶입니다. 이것은 인증이 아닙니다. 계정·비밀번호·실명 신원은 없습니다. observer는 export와 projection을 읽지 못하고 auditor는 읽을 수 있습니다. `agent`는 화면 밖 SIMULATED QUERY/PROPOSE 레인입니다. 고정된 초안 허용 목록의 도구 다섯(`query_grant`, `query_subject`, `propose_action`, `withdraw_proposal`, `propose_grant_change`)만 열리고 `execute`는 항상 `403 EXECUTE_AUTHORITY_DISABLED`입니다. 제안은 HUMAN_PENDING이고 effects_executed는 false입니다. 실제 IdP·KYC·자격증명·AgentGrant/ActionPermit은 NOT_BOUND입니다.
-- Read-only permission catalog: `GET /api/permissions` exposes registered GET/POST/static routes and synthetic role permission sets under `reference:read` (agent denied). `python3 scripts/auth_matrix.py --check` now compares the served loopback JSON with the pinned matrix and generated integration/handbook blocks. No existing authority changes; identity/authentication remain `NOT_BOUND`.
-- 경로별·역할별 인가 표(`tests/auth_matrix.json`). 등록된 모든 경로를 organizer·auditor·observer·agent·토큰 없는 호출자로 나눠 기대 상태 코드와 권한을 고정했고, 루프백 서버로 모든 칸을 확인합니다. `python3 scripts/auth_matrix.py --write`가 표와 `docs/INTEGRATION.md`·운영 핸드북의 생성 블록을 다시 쓰고 `--check`가 어긋남을 잡습니다. 경로·권한·역할은 바뀌지 않았고 표는 합성 자리표시자입니다. 신원과 인증은 `NOT_BOUND`입니다.
+- 로컬 인가 경계: 합성 역할 organizer/auditor/observer는 `POST /api/session`으로 자기선택되고 역할별 루프백 토큰에 묶입니다. 이것은 인증이 아닙니다. 계정·비밀번호·실명 신원은 없습니다. observer는 export와 projection을 읽지 못하고 auditor는 읽을 수 있습니다. `agent`는 화면 밖 SIMULATED QUERY/PROPOSE 레인입니다. 고정된 초안 허용 목록의 도구 다섯(`query_grant`, `query_subject`, `propose_action`, `withdraw_proposal`, `propose_grant_change`)이 열리고 `execute`는 항상 `403 EXECUTE_AUTHORITY_DISABLED`입니다. 제안은 HUMAN_PENDING이고 effects_executed는 false입니다. 실제 IdP·KYC·자격증명·AgentGrant/ActionPermit은 NOT_BOUND입니다.
+- Read-only permission catalog: `GET /api/permissions` exposes registered GET/POST/static routes and synthetic role permission sets under `reference:read` (agent denied). `python3 scripts/auth_matrix.py --check` now compares the served loopback JSON with the pinned matrix and generated integration/handbook blocks. The catalog reflects local route permissions; identity/authentication remain `NOT_BOUND`.
+- 경로별·역할별 인가 표(`tests/auth_matrix.json`). 등록된 모든 경로를 organizer·auditor·observer·agent·토큰 없는 호출자로 나눠 기대 상태 코드와 권한을 고정했고, 루프백 서버로 모든 칸을 확인합니다. `python3 scripts/auth_matrix.py --write`가 표와 `docs/INTEGRATION.md`·운영 핸드북의 생성 블록을 다시 쓰고 `--check`가 어긋남을 잡습니다. 이 합성 표에는 `POST /api/agent/query_case`와 `agent:query_case` 권한이 포함됩니다. 신원과 인증은 `NOT_BOUND`입니다.
 - export manifest 변조 코퍼스(`tests/vectors/manifest/`). 고정된 manifest 12개입니다. 정상본은 서명 없는 `unsigned.json`과 `DEV_HMAC_SHA256`으로 서명한 `dev-hmac.json`이고, 나머지는 섹션 일곱 곳의 한 바이트 변조 `section-<id>.json`, `content-digest.json`, `signature.json`, 중간에서 잘린 `malformed.json`입니다. 각 파일은 `python3 -m capital.verify FILE --key-file K`의 기대 결과를 고정합니다. 변조본은 `SECTION_HASH_MISMATCH:<id>`, `CONTENT_DIGEST_MISMATCH`, `SIGNATURE_MISMATCH`, `MANIFEST_UNREADABLE`로 거절되고 `dev-hmac.json`의 서명 상태는 `VERIFIED_DEV_ONLY_INTEGRITY`입니다. `tests/vectors/export-dev.key`는 `dev-hmac.json`용 고정 합성 `DEV_ONLY` 키로, 자격증명이 아니라 테스트 벡터 자료입니다. git에는 0644로 저장되고 검증기는 0600인 키 파일만 읽으므로 복사해 `chmod 0600`한 뒤 `--key-file`에 넘깁니다. 공유 HMAC 키는 무결성만이고 인증이 아니며 stage7 인증 export가 아닙니다. 코퍼스는 `seed_demo` 이야기와 고정 instance id에서 만든 `SIMULATED` 데이터이고 `python3 scripts/manifest_vectors.py --write`가 같은 바이트로 다시 씁니다. `python3 scripts/manifest_vectors.py --check`는 바이트를 비교해 어긋남·누락·예상 밖 파일이 있으면 1로 끝납니다.
 - 오프라인 작업공간 감사(`python3 -m capital.verify --workspace DIR`). 서버 없이 `DIR/workspace.json` 바이트를 직접 읽어 봉투 모양·중복 키·`payload_sha256`·저널 재생 `state_digest`·receipt↔저널 지문과 대사 여섯 검사(`GET /api/reconciliation`과 같은 함수)를 다시 계산하고 검사마다 `MATCHED`/`MISMATCH`를 찍습니다. 첫 어긋남에서 1로 끝나고 이유는 `WORKSPACE_UNREADABLE` 또는 `RECON_MISMATCH`입니다. 잠금을 잡지 않고 아무것도 쓰지 않아 살아 있는 서버가 잡고 있는 파일도 읽기만 하며, 복구·가져오기·재개 경로는 없습니다. `tests/vectors/workspace/`의 고정 변조 코퍼스는 `python3 scripts/workspace_vectors.py --write`가 같은 바이트로 다시 쓰고 `--check`가 어긋남·누락·예상 밖 파일에 1로 끝납니다. 라벨은 `SIMULATED`/`LOCAL_ONLY`이고 CAP-11은 `NOT_BOUND`입니다.
 - 적대적 원시 HTTP 요청 코퍼스(`tests/vectors/http/`). loopback 서버에 보내는 비정상 요청 76건을 바이트로 고정한다: Host·Origin·Sec-Fetch-Site 위장, 8192 바이트를 넘는 본문·어긋난/중복 Content-Length·청크 전송, 비UTF-8·BOM·NUL·중복 키·NaN·최대 깊이 중첩 본문, 잘못된 Content-Type, 경로 순회·인코딩 점·absolute-form, 헤더 CRLF·헤더 폭주, TRACE/OPTIONS/CONNECT, 요청행 초과·잘못된 버전. `tests/test_http_hostile.py`가 in-process `make_server(0)`에 각 요청을 그대로 replay하고 고정된 상태·오류 코드를 확인한 뒤 매번 `state_digest`/`operation_count` 불변과 `/api/health` 200을 다시 본다. 어느 응답에도 traceback·토큰·저장소 경로가 없어야 한다. `python3 scripts/http_hostile.py --write`가 같은 바이트로 다시 쓰고 `--check`가 어긋남·누락·예상 밖 파일에 1로 끝난다. 라벨은 `SIMULATED`이고 TLS·공개 endpoint·속도 제한·새 라우트는 범위 밖이다.
@@ -941,6 +959,57 @@ contract](docs/INTEGRATION.md#exposure-basis-bridge) and [operator handbook](doc
 The hand-calculated expectations in `tests/vectors/exposure_bridge.json` are
 exercised by `python3 -m unittest discover -s tests -p test_exposure_bridge.py -v`.
 
+### Scoped agent case brief · SIMULATED
+
+The provisional `POST /api/agent/query_case` is a `SIMULATED`,
+`CAPITAL_LOCAL_EXTENSION` outside the pinned five-tool claims. It requires the
+agent route permission and an explicit host-issued, in-memory subject grant.
+It discloses only the granted IDs, three attributable facts (unknown = null),
+local content digest and authority labels. All failures return the same HTTP 200
+unavailable result. No receipts, dossiers, commands, models or persistence are
+involved. See `tests/test_agent_brief.py` and `tests/test_agent_brief_http.py`.
+
+### Operator command reasons
+
+Optional `operator_reason` records free-form organizer context on F04 and overlay commands; both desks show it as text and offline audit/evidence-pack digests cover it. No personal data; not authentication or approval evidence.
+
+### Offline origination review inventory (SIMULATED)
+
+`python3 -m capital.origination --workspace DIR` reads `DIR/workspace.json`
+once, audits that capture, and emits canonical JSON in stable `advance_id`
+order for every undrawn, nonterminal F04 case. Each row keeps its recorded
+amount and phase, its independent F04 draw preview, and the separate advisory
+U1–U6 underwriting record. The proposed phase is `OFFERED`.
+`COMPLETE` means inventory coverage. Exit codes are **0** for complete inventory,
+**1** for incomplete policy evidence or failed audit/restoration/invariants,
+and **2** for argument misuse. Audit failure yields `AUDIT_FAILED` with
+`cases: null`; restoration/invariant failure also suppresses all case conclusions.
+Missing policy evidence remains `NOT_BOUND` and makes the report `INCOMPLETE`.
+Even an empty inventory requires the adopted underwriting inputs, including
+the caps, the decision threshold, each U1–U6 check exactly once and an advance
+rate for every defined interest tier. Underwriting requires a payee mapping for
+the case beneficiary and for beneficiaries whose active slices contribute to
+portfolio exposure.
+
+Individually acceptable previews do not establish simultaneous fundability.
+Underwriting remains advisory. F04 previews do not evaluate every live command
+guard, including the separate slice draw guard. This offline tool takes no
+workspace lock, repairs nothing, issues no command, and creates no reservation
+or receipt. Authentication and historical policy provenance remain `NOT_BOUND`;
+the policy provenance describes currently loaded local inputs. It computes no
+combined approval score, funding sequence, shared-cap optimization or admission
+decision, and changes no offer, term, live facade or UI.
+
+The labelled synthetic scenarios in `tests/vectors/origination.json` exercise
+approved, FSM-refused, policy-declined, proposed and slice-constrained cases.
+Amounts are derived from existing policy boundaries. Verify them with
+`python3 -m unittest discover -s tests -p test_origination.py -v` and run
+`python3 scripts/docs_surface.py --check`. The report contract is documented in
+[docs/INTEGRATION.md](docs/INTEGRATION.md).
+
+### Disposable UC3 hold replay (SIMULATED)
+
+The replay fixture `tests/vectors/uc3_replay.json` pins synthetic
 ### Minimum cure quote for a simulated margin call
 
 `python3 -m capital.cure_quote [--scenario ID | --list]` emits canonical JSON

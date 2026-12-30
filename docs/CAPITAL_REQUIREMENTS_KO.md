@@ -310,6 +310,40 @@ offline HTML renderer가 기존 보고서를 소비한다.
 Protocol/Commerce 및 CAP-11/CAP-16 등 upstream readiness와 NOT_BOUND 경계는 그대로다.
 검증 계약과 종료 코드는 [INTEGRATION.md](INTEGRATION.md#residual-obligations-report)에 있다.
 
+## agent-case-brief — 시뮬레이션 사례 요약
+
+`agent-case-brief` implements the adopted provisional disclosure policy in
+`CAPITAL_AGENT_CASE_DISCLOSURE.md`: one explicitly granted synthetic case and
+beneficiary, pinned claim/advance, three attributable facts, uniform unavailable
+result and case-scoped digest. `POST /api/agent/query_case` is a
+`CAPITAL_LOCAL_EXTENSION`, not a sixth covered upstream tool. No command
+permission, model integration or real authentication is created. Authentication
+and execution authority stay `NOT_BOUND`; production is `NOT_AUTHORIZED`.
+
+## 회수 순서 리허설 (SIMULATED)
+
+- **CAP-04**. 호출자가 지정한 순서마다 현재 견적과 기존 회수 명령을 적용한다. 미지정 1차 재원, 타 수익자 거절, 홀더 보호, 과거 소비, 상각 후 잔여 청구를 검증한다.
+- **CAP-11**. 한 번 읽고 오프라인 감사를 통과한 스냅샷을 시나리오별 독립 메모리에서 재생한다. 원본 receipt와 저널, 잠금 파일을 보존하고 재원별 보존식을 검증한다. 내구 거래는 `NOT_BOUND` 상태다.
+- **CAP-19**. 명령일과 선지급별 합산 승인 버킷, 합성 라벨, 정확한 재원과 후보액 바인딩을 검증한다. 이력이 불완전하면 `UNSUPPORTED`다. `executionAuthorized`는 `false`다.
+- **CAP-20**. CLI는 결정적 JSON으로 요청 순서별 회수·잔여액과 앞 순서에서 뒤 순서를 뺀 차이를 제시한다. `tests/test_recovery_compare.py`가 독립 계산 fixture 두 건을 대조한다.
+### CAP-01 / CAP-08 한정 확장: 오프라인 인출 전 검토 목록
+
+`python3 -m capital.origination --workspace DIR`은 캡처한 로컬 작업공간을
+먼저 감사한 뒤, 아직 인출하지 않았고 종료되지 않은 F04 건을 ID 순서로
+나열합니다. 기존 제안 단계는 `OFFERED`이며 각 행은 기존 F04 인출 미리보기와
+U1–U6 자문 심사 기록을 분리해서 보존합니다. 슬라이스의 차입기준액 차감과
+집중도 노출도 기존 규칙을 사용하며 새 금리·수수료·한도를 정하지 않습니다.
+
+라벨은 `SIMULATED`, 모드는 `READ_ONLY_ORIGINATION_REVIEW`입니다.
+`COMPLETE`는 목록의 완전성만 뜻합니다. 개별 미리보기의 수락은 동시 자금조달
+가능성을 보장하지 않으며 심사는 자문입니다. F04 미리보기에는 별도 슬라이스
+인출 가드를 포함한 모든 실시간 명령 가드가 들어 있지 않습니다. 인가·과거
+정책 출처는 `NOT_BOUND`이고, 정책 근거 누락은 `INCOMPLETE`와 기존
+`NOT_BOUND` 기록으로 남습니다. 감사 실패 시 `cases: null`, 종료 코드 1로
+검토 결론을 억제합니다. 정상 완전 목록은 0, 인자 오류는 2입니다.
+작업공간 잠금·수정·예약·영수증 생성이나 실제 자금 이동은 없고, 인출 순서
+최적화·입장 집행·신규 제안·만기 연장·라이브 화면 변경은 범위 밖입니다.
+이는 CAP-01/CAP-08의 제한된 로컬 검토 보조이며 운영 준비 완료를 뜻하지 않습니다.
 
 ## residual-obligation-review-page — 오프라인 운영자 검토
 

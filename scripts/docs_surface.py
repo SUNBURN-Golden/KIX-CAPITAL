@@ -64,6 +64,7 @@ _STAGE_ANCHOR = 'stage id'
 # one prose sentence that names them — the generated matrix repeats those
 # names and is stripped before the search.
 ROUTE_NEEDLES = {
+    ('POST', '/api/agent/query_case'): ('`POST /api/agent/query_case`:',),
     ('GET', '/api/cases/'): ('`GET /api/cases/{advance_id}/dossier',
                            '`GET /api/cases/{advance_id}/interest-trace'),
     ('GET', '/api/state'): ('- `GET /api/state`:',),
@@ -122,6 +123,9 @@ ROUTE_NEEDLES = {
 # needles must stay in README.md, including the artifact path and its
 # verification command where one is defined.
 VECTOR_NEEDLES = {
+    'origination.json': (
+        'tests/vectors/origination.json',
+        'python3 -m unittest discover -s tests -p test_origination.py -v'),
     'shadow_conformance.json': (
         'tests/vectors/shadow_conformance.json',
         "python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v"),
@@ -135,6 +139,8 @@ VECTOR_NEEDLES = {
     'facts/': ('tests/vectors/facts/', 'scripts/facts_vectors.py --check'),
     'manifest/': ('tests/vectors/manifest/', 'scripts/manifest_vectors.py --check'),
     'workspace/': ('tests/vectors/workspace/', 'scripts/workspace_vectors.py --check'),
+    'recovery_compare/': ('tests/vectors/recovery_compare/',
+                          'python3 -m unittest discover -s tests -p test_recovery_compare.py -v'),
     'http/': ('tests/vectors/http/', 'scripts/http_hostile.py --check'),
     'pack/': ('tests/vectors/pack/', 'scripts/pack_vectors.py --check'),
     'finance_vectors.json': (

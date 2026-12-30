@@ -26,7 +26,7 @@
 | `fact_fold_location` | **ADOPTED.** 오버레이 저널의 추가형 폴드 키 `state.external_facts`. 채택된 엔트리 형태 `overlay_id`/`kind`/`payload`, 단일 `kind: EXTERNAL_FACT` + `payload.fact_class` 구분. 새 엔벨로프 섹션·새 파일 없음. append-only, 정정은 `supersedes_fact_id`를 단 새 엔트리 | CAP-10, CAP-14 | `observation-record`, overlay fold |
 | `recon_consumption_rule` | **ADOPTED.** 소비자는 recon과 forecast actuals뿐. 명세서 `actual_paid`는 `NOT_BOUND` 유지, 사실은 별도 `recorded_actuals` 블록. 고정 FSM·shadow slice 파생(`served`/`outstanding`/`source_available`)·`eligible_face`·U1–U6·상계 견적 재원에는 절대 들어가지 않는다 — 주장된 현금은 대사 재원이 아니다 | CAP-09, CAP-14 | `/api/reconciliation`, `/api/terms/portfolio/forecast` |
 | `derived_value_source_rule` | **ADOPTED.** 파생값은 저널+오버레이의 순수 함수로 저장하지 않는다. `derived: true`, `source_fact_ids`, `derivation` 규칙명을 달고, `superseded` 사실은 재계산에서 빠진다. 사실이 없으면 파생 블록 자체가 없다 | CAP-01, CAP-14 | recon·forecast·`/api/overlay` 표면 |
-| `capacity_bounds` | **ADOPTED.** 사실 엔트리 ≤ 128, claim당 ≤ 16, supersede 체인 ≤ 4, 문자열 ≤ 64바이트, 자유 텍스트 없음, 금액은 정수 KRW ≤ `MONEY_MAX`. 초과는 409 `SIMULATION_CAPACITY`(`scope: external_facts`), 축출 없음 | CAP-08, CAP-11 | `observation-record` |
+| `capacity_bounds` | **ADOPTED.** 사실 엔트리 ≤ 128, claim당 ≤ 16, supersede 체인 ≤ 4, 문자열 ≤ 64바이트(선택 항목 `operator_reason` 포함), 금액은 정수 KRW ≤ `MONEY_MAX`. 초과는 409 `SIMULATION_CAPACITY`(`scope: external_facts`), 축출 없음 | CAP-08, CAP-11 | `observation-record` |
 | `digest_export_effect` | **ADOPTED.** 사실은 `overlay_state.digest` 폴드에만 반영되고 빈 책은 키 부재라 `overlay_schema` 1·모든 digest·골든 바이트 불변. export는 V3 `overlay` 섹션 안에만. 기존 일곱 섹션·`content_digest`·`CHECK_IDS` 불변. COA 게시 없음(`NOT_POSTABLE_V1`) | CAP-13, CAP-14, CAP-15 | `export-manifest`, `coa-candidate` |
 
 ## 2. KIX 비전 연결 — 읽은 pack 경로
@@ -91,7 +91,8 @@
 
 ### 3.7 capacity_bounds — ADOPTED
 
-- **값.** 사실 엔트리 ≤ 128, `claim_id`당 ≤ 16, supersede 체인 깊이 ≤ 4(초과 시 409 `FACT_SUPERSEDE_DEPTH`), 문자열 필드 ≤ 64바이트, `reason` 계열은 열거형이라 자유 텍스트·개인정보가 들어갈 자리가 없다. `amount_krw`는 1 이상 `MONEY_MAX`(10^12) 이하 정수. 초과는 409 `SIMULATION_CAPACITY`에 `scope: external_facts`를 담고 축출·자동 삭제는 없다. 전체 오버레이 상한이 더 낮으면 그것이 이긴다. 기록 명령이 `MAX_OPERATIONS 500`에 센다면 시연 스크립트 예산은 ≤ 30 operation이다.
+- **값.** 사실 엔트리 ≤ 128, `claim_id`당 ≤ 16, supersede 체인 깊이 ≤ 4(초과 시 409 `FACT_SUPERSEDE_DEPTH`), 문자열 필드 ≤ 64바이트. 사실의 사유 코드는 열거형이다. `amount_krw`는 1 이상 `MONEY_MAX`(10^12) 이하 정수. 초과는 409 `SIMULATION_CAPACITY`에 `scope: external_facts`를 담고 축출·자동 삭제는 없다. 전체 오버레이 상한이 더 낮으면 그것이 이긴다. 기록 명령이 `MAX_OPERATIONS 500`에 센다면 시연 스크립트 예산은 ≤ 30 operation이다.
+- **운영자 메모(2026-12-30, command-reason-trail).** 엔트리 payload의 선택 필드 `operator_reason`은 운영자가 명령의 맥락을 자유롭게 적는 곳이다. JSON 이스케이프 전 출력 가능한 ASCII 1–64바이트만 허용한다. 개인정보를 적지 않는다. 인증이나 승인 증거로 쓰지 않으며 사실의 폴드에서 제외한다.
 - **근거.** 데모 북(청구 10건)에서 claim당 16·총 128은 recon·forecast 분기를 모두 시연하고도 남는다.
 
 ### 3.8 digest_export_effect — ADOPTED
@@ -229,7 +230,7 @@
         "max_facts_per_claim": 16,
         "max_supersede_chain_depth": 4,
         "string_field_bytes": 64,
-        "free_text": "none; reason fields are enums so no PII slot exists",
+        "free_text": "Domain reason codes are enumerated. The entry payload may also carry operator_reason as free-form operator context (1–64 printable ASCII bytes before JSON escaping). No personal data. It provides no authentication or approval evidence.",
         "amount_krw": "integer >= 1 and <= MONEY_MAX 10^12",
         "overflow": "409 SIMULATION_CAPACITY with scope external_facts; no eviction",
         "precedence": "a lower global overlay bound wins",
