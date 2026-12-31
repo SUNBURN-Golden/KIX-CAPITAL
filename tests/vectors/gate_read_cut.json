@@ -1,0 +1,33 @@
+{
+  "format": "KIX_CAPITAL_READ_CUT_FAULTS_V1",
+  "label": "SIMULATED",
+  "binding": "NOT_BOUND",
+  "cases": {
+    "duplicate-key": "INVALID_SNAPSHOT",
+    "float": "INVALID_SNAPSHOT",
+    "integer-overflow": "INVALID_SNAPSHOT",
+    "invalid-unicode": "INVALID_SNAPSHOT",
+    "broken-json": "INVALID_SNAPSHOT",
+    "truncated": "INVALID_SNAPSHOT",
+    "oversized-header": "INVALID_SNAPSHOT",
+    "oversized-length": "INVALID_SNAPSHOT",
+    "oversized-no-length": "INVALID_SNAPSHOT",
+    "gzip": "INVALID_SNAPSHOT",
+    "redirect": "INVALID_SNAPSHOT",
+    "extra-field": "INVALID_SNAPSHOT",
+    "revision-bool": "INVALID_SNAPSHOT",
+    "journal-gap": "INVALID_SNAPSHOT",
+    "bad-actor": "INVALID_SNAPSHOT",
+    "fixture-hash": "INVALID_SNAPSHOT",
+    "bundle-hash": "INVALID_SNAPSHOT",
+    "request-hash": "INVALID_SNAPSHOT",
+    "result-hash": "INVALID_SNAPSHOT",
+    "cut-hash": "INVALID_SNAPSHOT",
+    "payload-hash": "INVALID_SNAPSHOT",
+    "bad-incarnation": "INVALID_SNAPSHOT",
+    "new-incarnation": "INCARNATION_MISMATCH",
+    "changed-fixture": "INCARNATION_MISMATCH",
+    "rehashed-state": "UNEXPLAINED_PRODUCER_CHANGE",
+    "rehashed-journal": "UNEXPLAINED_PRODUCER_CHANGE"
+  }
+}

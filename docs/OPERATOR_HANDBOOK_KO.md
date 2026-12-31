@@ -338,6 +338,7 @@ CAP-02와 CAP-03의 잠정 값은 `docs/decisions/CAPITAL_SETTLEMENT_POLICY.md`�
 | `ROLE_MISMATCH` | `X-Capital-Role`이 토큰의 역할과 다르다. 헤더로 역할을 바꿀 수 없다. |
 | `SESSION_REQUIRED` | 토큰 없이 organizer가 아닌 역할을 주장했다. 먼저 `POST /api/session`이 필요하다. |
 | `ROLE_UNKNOWN` | `X-Capital-Role`이 알 수 없거나 중복된 역할이다. |
+| `EXTENSION_AGENT_FORBIDDEN` | 만기 연장은 사람 운영자 전용이다. |
 | `SLICE_AGENT_FORBIDDEN` | 슬라이스 레지스트리 게시 작업은 사람 운영자 전용이다. |
 <!-- generated:auth-matrix end -->
 
@@ -456,7 +457,7 @@ Capital이 선언하는 자산은 하나다. `capital/assets.py`의 AssetSpec `{
 
 ### portfolio-risk-analytics
 
-`GET /api/risk`는 읽기 전용 포트폴리오 위험 분석이다. 라벨은 `SIMULATED portfolio risk analytics — read-only, not a credit decision, not an accounting policy`이고 `mode`는 `SIMULATED_RISK_ANALYTICS`, 권한은 `projection:read`라 observer·agent는 `403 ROLE_FORBIDDEN`이다. 수락된 저널, 오버레이 시계 `sim_day`, `CAPITAL-TERMS-V1` 노트를 정수 나눗셈으로만 접으며 영수증·저널·오버레이 항목을 쓰지 않는다. 등급별 노출, 만기 버킷(표준 만기까지 남은 일수 0-30, 31-60, 61-90, >90; 만기일 당일과 연체 노출은 0-30), 연체 경과(`NOT_DUE`, 만기 후 1-30, 31-60, 61-90, >90일, `DEFAULTED`)의 합은 총 미상환과 같고 `reconciliation`이 로컬 투영의 advance 미상환과 맞춘다. 집중도는 수익자(`beneficiary_role`)별 정수 permille HHI와 `underwriting_depth` U4 세 한도(단일 건, 수익자 합계, 포트폴리오)에 대한 사용률(permille)이다. 준비금 요구액은 노트 `reserve.provision_bps_of_outstanding` 표(현재 150/500/2500/10000 bps)를 건별로 적용해 `floor(미상환 × bps / 10000)`을 더한 값이며 회계 정책이 아니고 `applied`는 false다. 스트레스는 마진 조건이 있는 `DRAWN` 건의 `eligible_face`를 고정 정수 충격 `[500, 1000, 2500, 5000]` bps만큼 줄여 다시 재고, 충격이 클수록 마진콜 건수는 줄지 않는다. 이 마진콜은 가정이며 오버레이에 기록되지 않는다. 장부가 알고 있는 만기는 표준 60일뿐이라 실제 데이터에서는 61-90, >90 버킷이 비어 있고 순수 함수 시험으로만 확인한다. 마진 가속 후의 만기 재기준은 이 패널의 만기 버킷에 반영하지 않는다. 연체이자·상각일을 가속 만기로 다시 잡는 재기준은 `docs/decisions/CAPITAL_DEFAULT_RECOVERY.md`(`acceleration_interest_rebase`)의 잠정 제품 결정(PROVISIONAL)대로 `overlay-recovery-writeoff`가 구현했고 가속 건은 `interest_rebased` true다. 노트가 없으면 `NOT_BOUND`이고 숫자가 없다. 브라우저 패널 `#risk`는 `textContent`만 쓴다. 확률 모형, 부동소수점, 외부 데이터, 회계 채택은 범위 밖이다.
+`GET /api/risk`는 읽기 전용 포트폴리오 위험 분석이다. 라벨은 `SIMULATED portfolio risk analytics — read-only, not a credit decision, not an accounting policy`이고 `mode`는 `SIMULATED_RISK_ANALYTICS`, 권한은 `projection:read`라 observer·agent는 `403 ROLE_FORBIDDEN`이다. 수락된 저널, 오버레이 시계 `sim_day`, `CAPITAL-TERMS-V1` 노트를 정수 나눗셈으로만 접으며 영수증·저널·오버레이 항목을 쓰지 않는다. 등급별 노출, 만기 버킷(표준 만기까지 남은 일수 0-30, 31-60, 61-90, >90; 만기일 당일과 연체 노출은 0-30), 연체 경과(`NOT_DUE`, 만기 후 1-30, 31-60, 61-90, >90일, `DEFAULTED`)의 합은 총 미상환과 같고 `reconciliation`이 로컬 투영의 advance 미상환과 맞춘다. 집중도는 수익자(`beneficiary_role`)별 정수 permille HHI와 `underwriting_depth` U4 세 한도(단일 건, 수익자 합계, 포트폴리오)에 대한 사용률(permille)이다. 준비금 요구액은 노트 `reserve.provision_bps_of_outstanding` 표(현재 150/500/2500/10000 bps)를 건별로 적용해 `floor(미상환 × bps / 10000)`을 더한 값이며 회계 정책이 아니고 `applied`는 false다. 스트레스는 마진 조건이 있는 `DRAWN` 건의 `eligible_face`를 고정 정수 충격 `[500, 1000, 2500, 5000]` bps만큼 줄여 다시 재고, 충격이 클수록 마진콜 건수는 줄지 않는다. 이 마진콜은 가정이며 오버레이에 기록되지 않는다. 표준 만기는 60일이며 연장한 건은 기록된 새 만기로 버킷을 계산한다. 마진 가속 후의 만기 재기준은 이 패널의 만기 버킷에 반영하지 않는다. 연체이자·상각일을 가속 만기로 다시 잡는 재기준은 `docs/decisions/CAPITAL_DEFAULT_RECOVERY.md`(`acceleration_interest_rebase`)의 잠정 제품 결정(PROVISIONAL)대로 `overlay-recovery-writeoff`가 구현했고 가속 건은 `interest_rebased` true다. 노트가 없으면 `NOT_BOUND`이고 숫자가 없다. 브라우저 패널 `#risk`는 `textContent`만 쓴다. 확률 모형, 부동소수점, 외부 데이터, 회계 채택은 범위 밖이다.
 
 <!-- /handbook-section -->
 
@@ -464,7 +465,7 @@ Capital이 선언하는 자산은 하나다. `capital/assets.py`의 AssetSpec `{
 
 ### cashflow-forecast
 
-`GET /api/terms/portfolio/forecast`는 읽기 전용 현금 사다리 예측이다. 라벨은 `SIMULATED cash forecast — read-only ladder, not a payment schedule, not funds movement`이고 `mode`는 `SIMULATED_CASH_FORECAST`, 권한은 `projection:read`라 observer·agent는 `403 ROLE_FORBIDDEN`이다. 오버레이 원장의 `sim_day`·건별 `draw_day`와 `CAPITAL-TERMS-V1`을 접어, 인출된 건마다 세 레그를 낸다: `expected_settlement_cash_day`의 `SETTLEMENT_CASH_IN`(미상환 원금, 가정 `SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY`; 인자가 없으면 `day`/`bucket`이 null이고 상태는 `EXPECTED_DAY_NOT_PROVIDED`), 만기일의 `CONTRACT_INTEREST`(ACT/365 단리 정확 유리수, 가정 `NO_DEFAULT_CONTRACTUAL_SCHEDULE`), 만기일의 `PRINCIPAL`(가정 `NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES`). 정산일을 주면 기간은 노트의 settlement-linked 클램프(`term_source` `settlement_linked`)를 따른다. 버킷은 sim_day 이후 0-7/8-30/31-60/61-90/91+일이고 과거 날짜는 0-7에 놓인다. 버킷마다 성분별 유리수 합(`settlement_exact`, `repayment_exact`, `expected_exact`)과 한 번만 내린 `expected_cash_krw`를 담는다 — 레그별 내림이 아니다. `reconciliation.matched`는 상환 레그가 미상환 원금+만기 계약 이자와 정확히 같을 때만 true이고, `posted_accrued_interest_krw`는 오버레이 계상 메모를 참고로만 보여 준다. 미상환 0이거나 티어가 없는 건은 숫자 없이 `NOT_APPLICABLE`이고, 노트가 없거나 쓸 수 없으면 `NOT_BOUND`/`terms not bound`에 숫자 절이 없다. 이 경로만 문서화된 질의 인자(`instance_id`, `expected_settlement_cash_day`) 외에는 `400 INVALID_ARGUMENTS`로 거절한다. 리터럴 경로라 `{advance_id}` 폴스루보다 먼저 매치된다. receipt·저널·오버레이·작업공간 바이트는 바뀌지 않는다. 확률 가중, 할인/NPV, FX, 자금 이동은 범위 밖이다. 시드 데모 장부의 결과는 `tests/vectors/forecast_vectors.json`에 고정되고 `python3 scripts/forecast_vectors.py --check`가 바이트를 비교한다. 병합은 JunTae가 한다.
+`GET /api/terms/portfolio/forecast`는 읽기 전용 현금 사다리 예측이다. 라벨은 `SIMULATED cash forecast — read-only ladder, not a payment schedule, not funds movement`이고 `mode`는 `SIMULATED_CASH_FORECAST`, 권한은 `projection:read`라 observer·agent는 `403 ROLE_FORBIDDEN`이다. 오버레이 원장의 `sim_day`·건별 `draw_day`와 `CAPITAL-TERMS-V1`을 접어, 인출된 건마다 세 레그를 낸다: `expected_settlement_cash_day`의 `SETTLEMENT_CASH_IN`(미상환 원금, 가정 `SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY`; 인자가 없으면 `day`/`bucket`이 null이고 상태는 `EXPECTED_DAY_NOT_PROVIDED`), 만기일의 `CONTRACT_INTEREST`(ACT/365 단리 정확 유리수, 가정 `NO_DEFAULT_CONTRACTUAL_SCHEDULE`), 만기일의 `PRINCIPAL`(가정 `NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES`). 연장 기록이 없는 건에 정산일을 주면 기간은 노트의 settlement-linked 클램프(`term_source` `settlement_linked`)를 따른다. 버킷은 sim_day 이후 0-7/8-30/31-60/61-90/91+일이고 과거 날짜는 0-7에 놓인다. 버킷마다 성분별 유리수 합(`settlement_exact`, `repayment_exact`, `expected_exact`)과 한 번만 내린 `expected_cash_krw`를 담는다 — 레그별 내림이 아니다. `reconciliation.matched`는 상환 레그가 미상환 원금+만기 계약 이자와 정확히 같을 때만 true이고, `posted_accrued_interest_krw`는 오버레이 계상 메모를 참고로만 보여 준다. 미상환 0이거나 티어가 없는 건은 숫자 없이 `NOT_APPLICABLE`이고, 노트가 없거나 쓸 수 없으면 `NOT_BOUND`/`terms not bound`에 숫자 절이 없다. 이 경로만 문서화된 질의 인자(`instance_id`, `expected_settlement_cash_day`) 외에는 `400 INVALID_ARGUMENTS`로 거절한다. 리터럴 경로라 `{advance_id}` 폴스루보다 먼저 매치된다. receipt·저널·오버레이·작업공간 바이트는 바뀌지 않는다. 확률 가중, 할인/NPV, FX, 자금 이동은 범위 밖이다. 시드 데모 장부의 결과는 `tests/vectors/forecast_vectors.json`에 고정되고 `python3 scripts/forecast_vectors.py --check`가 바이트를 비교한다. 병합은 JunTae가 한다.
 
 <!-- /handbook-section -->
 
@@ -709,7 +710,7 @@ organizer만 `POST /api/commands`로 `default`를 기록한다. `args`는 빈 �
 
 `T04-sim`(38단계)은 `python3 -m capital.server --workspace TMP` 하위 프로세스 위의 감사인 경로다. 데모 장부(`scripts/seed_demo.py`의 고정 operation id 스물한 건, `SETTLEMENT_NOT_COMMITTED`로 거절되는 draw 포함)를 HTTP로 다시 넣고 `state_digest`가 `tests/golden/demo.json` 핀과 같은지 본다. organizer가 `POST /api/session`으로 `auditor`를 결합하면, auditor 토큰으로 `/api/overlay`·`/api/risk`·`/api/terms/portfolio`·`/api/reconciliation`을 읽고 `/api/export/manifest`로 `KIX_CAPITAL_EXPORT_MANIFEST_V3`(status `COMPLETE`, signature `UNSIGNED`/`NOT_BOUND`)를 받아 파일로 쓴다. 그 파일을 `python3 -m capital.verify FILE`가 하위 프로세스로 다시 검사하고, `python3 -m capital.verify --workspace DIR`가 살아 있는 작업공간을 잠금 없이 읽기 전용으로 감사한다(`OFFLINE_WORKSPACE_AUDIT`, 열 개 검사 `MATCHED`, `writes` false, `stage5_durable_transactions` `NOT_BOUND`). auditor 토큰의 `advance_day`와 `POST /api/commands`는 `403 ROLE_FORBIDDEN`이고 observer 토큰은 manifest를 받지 못한다.
 
-둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 아홉 여정을 돌리고 evidence의 `stages[*].journeys.items`에 각 여정의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
+둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 C1-sim을 포함한 열 여정을 돌리고 evidence의 `stages[*].journeys.items`에 각 여정의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
 
 <!-- /handbook-section -->
 
@@ -803,7 +804,9 @@ python3 scripts/lifecycle_claims_check.py --execute
 
 ### facade-load-harness
 
-`python3 scripts/load_harness.py`는 stdlib만 쓰는 loopback 부하 하네스다. 워크로드마다 `capital.server.make_server(0)`를 임시 포트에 새로 띄우고 `http.client`와 `ThreadPoolExecutor`로 `POST /api/commands`를 보낸다. 여섯 시드 워크로드는 `low-load-uniform`, `uniform`, `hot-seat`, `same-command-retry`, `history-growth`, `saturation`이고 메모리와 `--workspace` 두 mode로 돈다. `saturation`은 `MAX_OPERATIONS`(500)을 채운 뒤 `SIMULATION_CAPACITY`를 관측하고, 만석에서도 기존 operation_id의 replay는 저장된 receipt를 돌려준다.
+`python3 scripts/load_harness.py`는 stdlib만 쓰는 loopback 부하 하네스다. 워크로드마다 `capital.server.make_server(0)`를 임시 포트에 새로 띄우고 `http.client`와 `ThreadPoolExecutor`로 `POST /api/commands`를 보낸다. 여섯 시드 워크로드는 `low-load-uniform`, `uniform`, `hot-seat`, `same-command-retry`, `history-growth`, `saturation`이고 메모리와 `--workspace` 두 mode로 돈다. `saturation`은 신규 접수 한도(영수증 400건)에서 `SIMULATION_CAPACITY`를 확인한 뒤 기존 사례의 처리 요청으로 `MAX_OPERATIONS`(500)까지 채운다. 만석에서도 같은 operation_id와 본문으로 재요청하면 저장된 영수증을 돌려준다.
+
+`GET /api/state`의 `capacity`에서 `receipts`와 `overlay_entries`를 함께 확인한다. `ADMISSION_CUTOFF`는 해당 항목의 신규 접수 여유가 0이라는 뜻이다. `HARD_EXHAUSTED`이면 그 항목을 늘리는 명령이 모두 거부된다. 오버레이의 신규 접수 한도는 1,800건, 절대 한도는 2,000건이다. 기존 사례 처리와 명시적 시계 진행은 남은 공간을 공유한다. 복원해도 사용량이 초기화되지 않는다.
 
 보고서 형식은 `KIX_CAPITAL_LOAD_REPORT_V1`이고 라벨은 `LOCAL_EXPLORATION`이다. 예정 도착시각(`scheduled_at_ms`)과 서비스 시간(`service_ms`)을 따로 기록하고 new-success·replay·reject·conflict·capacity를 클래스별로 세어 최근접 순위 백분위를 낸다 — 클래스를 절대 섞지 않는다. 입력 fingerprint, python, OS, CPU 정보만 담고 토큰은 쓰지 않는다. 매 실행 뒤 하네스는 저널 길이가 new-success 수와 같고, replay가 새 저널 없이 저장 receipt를 돌려주며, conflict와 capacity가 아무것도 쓰지 않고, 마지막 `state_digest`가 저널 재생과 같음을 확인한다. SLO나 TPS 주장은 없고 **이 보고서는 production 성능 증거가 아니다**. `smoke`는 unittest 안에서 임계값 없이 돌고, `full`은 수동 실행이며 출력은 커밋하지 않는 `build/` 아래에 둔다. 병합은 JunTae가 한다.
 
@@ -976,6 +979,30 @@ JSON 디코딩 전 중첩이 32단계 이하인지 확인한다(`capital.facts.I
 
 <!-- /handbook-section -->
 
+### 만기 연장 · SIMULATED
+
+1. 운영 데스크에서 인출된 건을 선택하고 다음 작업의 **만기 연장**을 확인한다.
+   주최자(`organizer`, `overlay:command`)만 기록한다. 버튼에
+   `aria-disabled=true`가 있으면 서버가 보낸 거절 사유를 먼저 읽는다.
+   미해결 마진콜, 가속, 부도 적격일 도달, 미상환 원금 소진 또는
+   `NOT_BOUND` 상태에서는 진행하지 않는다.
+2. 서버가 표시한 범위 안에서 연장 일수를 입력한다. 기존 만기에서 최대 30일,
+   인출일부터 합계 180일까지 한 번만 허용한다. 마지막 유예일까지 신청할 수
+   있고 새 만기는 현재 `sim_day` 이상이어야 한다. 화면에 표시된 인원만큼
+   서로 다른 모의 사람 승인 라벨을 쉼표로 구분해 입력한다. 실명·개인정보는
+   입력하지 않는다. AI 제안은 승인에 포함하지 않는다.
+3. **일회성 만기 연장 기록**을 누르면 `extend_maturity`가 현재 일자를 대조한 뒤
+   `MATURITY_EXTENSION` 한 건을 기록한다. `SIM_CLOCK_STALE`이면 새로고침한다.
+   이미 연장한 건은 `EXTENSION_LIMIT`으로 거절하고 사유는
+   `EXTENSION_ALREADY_USED`로 표시한다. 응답이 끊기면 `UNKNOWN`을 유지하고
+   원 요청 결과 조회로 `GET /api/overlay?operation_id=…`만 확인한다.
+   일치하는 기록을 찾을 때까지 다시 보내거나 새 명령을 실행하지 않는다.
+4. 포트폴리오·배분·현금 예측에서 `maturity_extended=true`와 새 만기를 확인한다.
+   승인일까지의 연체이자와 지급 이력을 보존하고 이후 새 만기까지 인출 시
+   티어의 계약금리를 쓴다. 새 만기 후 유예 10일을 다시 적용한다. 수수료는
+   0원이며 F04 저널, 시계, 원금, 자금 이동에는 변화가 없다. 잠정 모의 조건이며
+   법률·세무 판단은 전문가 검토 전의 작업 가정이다.
+
 ### 상환 데스크 · SIMULATED / UNVERIFIED_ASSERTED
 
 `#desk`에서 organizer는 사례를 선택하고 양의 정수 모의 주장 금액과 선택적
@@ -1124,8 +1151,8 @@ Enter·Space로 다시 조회한다. 용량 칸은 `현재/최대`로 읽힌다.
 
 ### repayment-recovery-journeys (SIMULATED)
 
-`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
-existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+`python3 scripts/sim_journeys.py --check` runs ten Capital-local journeys in the
+existing `integrated-journeys` stage covering T03-sim–T06-sim, N1-sim–N5-sim and C1-sim.
 N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
 advisory CLEAR and a separate explicit close. N4-sim records human default at the
 adopted eligibility day, bounded recovery, write-off at default day plus the adopted
@@ -1146,6 +1173,33 @@ That cut describes the reopened fixture context; it does not attest persistence 
 disposable settlement book or authenticated recovery cash. `funds_executed`,
 `integrated` and `qualification_claimed` remain false. COA payment postings and
 allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
+### C1-sim 마진 콜 기한 비교 (SIMULATED)
+
+`python3 scripts/sim_journeys.py --journey C1-sim --check`로
+`tests/golden/journey_c1_sim.json`과 대조한다. N1-sim과 같은 방식으로
+`ScenarioReplaySource`에서 배분 전 환불을 한 번 재생한다.
+이 단계는 `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT`이며 일회용 장부에만 적용된다.
+기한 당일의 장부와 정산 뷰를 세 벌로 복사한다. 각 분기의 `same deadline cut`
+단계에서 `input_digest`, `quote_digest`와 두 장부의 다이제스트가 같은지 확인한다.
+
+최소 치유 견적은 읽기 전용이다. organizer가 `post_repayment`로 상환을
+기록하고 `advance_day`로 치유 여부를 평가한다. 아래 금액은 이 합성 사례에서만
+관찰되는 값이다.
+
+| 분기 | 납입과 배분 | 확인할 기록 |
+| --- | --- | --- |
+| 충분 | 6일에 1,305원 중 이자 55원, 원금 1,250원 | 납입 직후 `CALLED`다. 7일로 넘기는 명령이 시계를 옮기기 전에 6일자 `MARGIN_CURE`를 기록해 `CURED`가 된다. |
+| 1원 부족 | 6일에 1,304원 중 원금 1,249원 | 원금이 기준보다 1원 많다. 7일로 넘어가면 `ACCELERATED`가 된다. |
+| 기한 경과 | 7일 가속 후 연체이자 13원, 이자 55원, 원금 1,250원 | 이전 견적은 만료되고 새 치유 금액은 비어 있다. 현재 미납액으로 별도 납입해도 가속은 유지된다. |
+
+각 분기의 `linked payment`에서 F04 operation ID와 영수증 참조를
+`one F04 principal movement`와 맞춰 본다. 기한 경과 분기의
+`DEFAULT_ELIGIBLE`은 제안이며 이때도 `DRAWN`이다. 이후 organizer가 별도로
+`default`를 실행하면 새 상환은 `RECOVERY_LEDGER_ONLY`로 거절된다.
+성공이 확인된 요청만 중복·충돌 검사에 사용한다. 응답을 잃으면 `UNKNOWN`으로
+두고 기존 operation ID로 조회하며 재전송하지 않는다. 실자금 실행, 통합 및
+상위 자격 주장은 모두 false다.
 
 <!-- handbook-section:slice-registry-desk -->
 
@@ -1324,6 +1378,80 @@ exit 1은 findings/입력 오류, exit 2는 인자 오류다. 상세 입력 계�
 `upstream-repin-inventory-contract-invariants`의 `PENDING_NOTE_REGISTRATION`은
 별도 후속이며 이 checker가 범위를 확장하지 않는다.
 
+<!-- handbook-section:servicing-deadline-agenda -->
+
+### servicing-deadline-agenda
+
+상환 관리 일정을 확인할 때 `DIR`을 로컬 모의 작업공간으로 지정한다.
+첫 명령은 JSON을 출력한다. 두 번째 명령처럼 HTML을 저장할 때는 셸이
+출력 파일을 먼저 열기 때문에 **작업공간 밖의 새 파일**을 선택한다.
+
+```sh
+python3 -m capital.servicing_calendar --workspace DIR
+python3 -m capital.servicing_calendar --workspace DIR --horizon-days 0 --html > /tmp/servicing-agenda.html
+```
+
+원본을 한 번 읽고 같은 바이트를 감사·복원한다. 잠금, 시계 변경, 자동 실행,
+알림은 없다. 날짜는 모의 일자 `sim_day`다. 기본 조회 범위는 기록된 기준일부터
+30일 뒤까지이며 양끝을 포함한다. `--horizon-days`는 0~366을 받는다.
+0이어도 미해결 만기와 열린 적격일은 원래 날짜로 한 번 표시한다
+(`OPEN_AT_START`). 지난 이자 발생 중단일은 이월하지 않는다.
+전체 상한은 128행이다. `truncated`가 참이면 `omitted_count`로 생략 건수를 확인한다.
+
+1. 날짜별 표에서 사례와 조건을 읽고 **기준 기록과 규칙**을 펼쳐 인출·호출·부도·종결
+   기록의 위치를 대조한다. `RECORDED`는 기록된 날짜이고 `POLICY_FROM_RECORDS`는
+   기록에 약정 규칙을 적용한 날짜다. `CONDITIONAL_BOUNDARY`에는 추가 조건이 있다.
+2. 호출 기한 당일까지 해소할 수 있다. 기한을 넘겨 미해소 가속이 기록되면
+   기존 만기와 호출 기한 중 이른 날을 적용한다. 원금이 남아 있고 이자 발생이
+   계속되면 만기 다음 날부터 연체이자 적용이 가능하다. 유예기간 마지막 날의
+   다음 날부터 부도 시간 요건을 충족한다.
+3. 부도 적격일과 실제 부도 기록일을 구별한다. 예를 들어 36일에 적격이 되고
+   42일에 부도를 기록했다면 90일 대기 후 132일부터 이자 발생을 제외한다.
+   같은 날 상각 적격 여부를 검토한다. 상각 전에는 잔여 원금과 회수 순서의
+   근거, 권한을 별도로 확인한다. 완납한 경우 종결 기록이 있어야 중단일이 정해진다.
+4. **날짜 미확정**에서 사유를 확인한다. 아직 부도나 종결이 기록되지 않은 경우와
+   이미 수락한 명령의 일자를 확인할 수 없는 경우를 구별한다. 기준일 자체가
+   없으면 `CLOCK_DAY_UNKNOWN`이다. `events=null`을 0건으로 해석하지 않는다.
+
+모든 결과는 `SIMULATED`이며 `execution_authorized=false`다. 적격일이 지나도
+승인이나 실행을 의미하지 않는다. `COMPLETE`는 종료 코드 0, 그 밖의 결과는 1,
+인자 오류는 2다. [출력 계약](INTEGRATION.md#servicing-deadline-agenda)에서
+상태와 증거 항목을 확인한다.
+
+<!-- /handbook-section -->
+
+<!-- handbook-section:vintage-servicing-report -->
+
+### vintage-servicing-report
+
+`python3 -m capital.vintage --workspace DIR`는 `workspace.json`을 한 번만
+읽고 같은 바이트를 감사한 후 메모리에서 복원한다. 원본을 잠그거나 저장하지
+않는다. 기본값은 0일부터 30일 단위 12개 구간이다. 30일부터 89일까지는
+`python3 -m capital.vintage --workspace DIR --cohort-start-sim-day 30 --cohort-count 2`로
+조회한다. 시작일은 0 이상의 30의 배수이고 구간 수는 1~12다.
+
+`source`에서 기준일과 두 저널의 끝 위치, 원본 해시를 확인한다. 인출일이
+29일이면 첫 구간, 30일이면 둘째 구간에 들어간다. 종료일 전인 구간은
+`OPEN_COHORT`다. `inventory`의 전체 인출 건수와 원금을 조회 구간,
+`outside_range`, `unassigned`로 나누어 대조한다. 인출일 기록이 없거나
+서로 맞지 않으면 `UNASSIGNED_DRAW_DAY`로 남기고 만기나 첫 납입일로 추정하지 않는다.
+
+종결·부도·상각 뒤에도 원래 인출 건수와 원금이 분모에 남는다. 상환의 원금은
+F04에서 한 번만 센다. 상각 전 회수는 기록된 배분에서 원금만 반영하고,
+상각 뒤 회수는 `UNALLOCATED_BY_POLICY`로 잔존 청구권에서만 차감한다.
+연체 일수와 부도 명령은 별도로 확인한다. `value`가 null이면
+`ZERO_DENOMINATOR`와 `INCOMPLETE_EVIDENCE`를 구분하고 지표별 완전·누락
+건수와 확인된 소계를 함께 본다.
+
+`COMPLETE`는 종료 코드 0이다. 증거 부족, 감사·대사 실패, 범위 초과는 1,
+명령행 형식 오류는 2다. `SIMULATED` / `DESCRIPTIVE_ONLY`인 잠정 결과이며
+현재 로컬 정책 해시는 과거 정책을 인증하지 않는다. 실제 투자 성과·회계 인식은
+`NOT_BOUND`다. 법률·세무 가정은 전문가 검토 전 잠정값이다.
+`python3 scripts/vintage_vectors.py --check`로 `tests/vectors/vintage.json`을
+변경 없이 검사한다.
+
+<!-- /handbook-section -->
+
 <!-- handbook-section:residual-obligations-report -->
 
 ### residual-obligations-report
@@ -1364,11 +1492,11 @@ navigation, desk, served-UI 변경은 없으며 별도 read-only offline HTML re
 
 ## 운영자 명령 사유 (`operator_reason`)
 
-선택 필드 `operator_reason`은 organizer의 F04 명령과 모든 overlay 명령(시계, 상환, 회수, 슬라이스, 외부 사실)의 최상위에 붙이는 free-form operator context다. Printable ASCII 0x20–0x7E, 1–200자만 받는다. 빈 문자열·null·비문자열·제어문자·비ASCII·201자 이상은 apply나 idempotency 조회 전에 400 `INVALID_REASON`이다. 기존 clock `reason`은 별도 필드다. no personal data: 개인정보를 적지 않는다. not authentication or approval evidence: 인증이나 승인 증거가 아니다. 필수 사유나 추가 승인자는 도입하지 않는다. agent는 사유를 제안에 붙일 수 없고 organizer만 자신의 명령 receipt에 기록한다. UI 입력란은 추가하지 않으며 두 desk의 timeline은 사유를 text node로 표시한다. 작업공간 시계와 F04 사례가 연결되지 않은 fixture의 사유는 선택한 사례가 없어도 표시한다. 거절된 명령과 성공한 `reconcile`은 F04 저널 행이 없으므로 두 데스크에서 특정 사례나 순서를 부여하지 않고 작업공간 영수증 목록에 사유를 표시한다.
+선택 필드 `operator_reason`은 organizer의 F04 명령과 기존 overlay 명령(시계, 상환, 회수, 슬라이스, 외부 사실, 만기 연장 제외)의 최상위에 붙이는 free-form operator context다. Printable ASCII 0x20–0x7E, 1–200자만 받는다. 빈 문자열·null·비문자열·제어문자·비ASCII·201자 이상은 apply나 idempotency 조회 전에 400 `INVALID_REASON`이다. 기존 clock `reason`은 별도 필드다. no personal data: 개인정보를 적지 않는다. not authentication or approval evidence: 인증이나 승인 증거가 아니다. 필수 사유나 추가 승인자는 도입하지 않는다. agent는 사유를 제안에 붙일 수 없고 organizer만 자신의 명령 receipt에 기록한다. UI 입력란은 추가하지 않으며 두 desk의 timeline은 사유를 text node로 표시한다. 작업공간 시계와 F04 사례가 연결되지 않은 fixture의 사유는 선택한 사례가 없어도 표시한다. 거절된 명령과 성공한 `reconcile`은 F04 저널 행이 없으므로 두 데스크에서 특정 사례나 순서를 부여하지 않고 작업공간 영수증 목록에 사유를 표시한다.
 
 F04 receipt의 선택 키는 journal fingerprint 밖에 둔다. 재전송의 사유가 달라지면 409 `IDEMPOTENCY_CONFLICT`다. Overlay entry와 재구성 receipt에 사유가 남는다. 외부 사실 재전송에서 사유가 달라지면 409 `FACT_IDEMPOTENCY_CONFLICT`다. 외부 사실과 슬라이스는 JSON 이스케이프 전 문자열당 64바이트 한도를 적용한다. 다른 조건을 충족한 새 명령이라도 사유가 65–200자이면 409 `SIMULATION_CAPACITY`이며 `scope`는 각각 `external_facts`, `claim_slice_registry`다. 전체 작업공간과 엔트리 용량에는 JSON escaping 후 크기로 합산하므로 200자 이하도 1,024-byte repayment entry 한도를 넘으면 409 `SIMULATION_CAPACITY` (`REPAYMENT_ENTRY_MAX_BYTES`)다. envelope version과 금융 한도는 바뀌지 않는다.
 
-복원할 때도 `operator_reason`이 있는 작업공간 전체는 4 MiB, 사유가 있는 오버레이 엔트리는 각각 4,096바이트까지 허용한다. 모든 상환 엔트리에는 1,024바이트 한도가 적용된다. 용량은 정규화한 JSON으로 계산한다. 슬라이스 명령을 접수하거나 복원할 때는 별도로 읽은 레지스트리 정책에 따라 이스케이프 전 사유 길이도 확인한다. 저장된 제안의 `max_string_bytes`를 늘려도 제안과 후속 명령의 사유 한도는 64바이트로 유지된다. 한도를 넘거나 슬라이스 사유에 적용할 정책 한도를 확인할 수 없으면 체크섬이 일치해도 `WORKSPACE_UNREADABLE`로 복원을 중단한다. 이때 오프라인 감사는 `service_restore`에서 실패하고 증거 팩은 `INCOMPLETE`로 표시된다.
+복원할 때도 사유 유무와 관계없이 작업공간 전체는 4 MiB, 오버레이 엔트리는 각각 4,096바이트까지 허용한다. 모든 상환 엔트리에는 1,024바이트 한도가 적용된다. 용량은 정규화한 JSON으로 계산한다. 슬라이스 명령을 접수하거나 복원할 때는 별도로 읽은 레지스트리 정책에 따라 이스케이프 전 사유 길이도 확인한다. 저장된 제안의 `max_string_bytes`를 늘려도 제안과 후속 명령의 사유 한도는 64바이트로 유지된다. 한도를 넘거나 슬라이스 사유에 적용할 정책 한도를 확인할 수 없으면 체크섬이 일치해도 `WORKSPACE_UNREADABLE`로 복원을 중단한다. 이때 오프라인 감사는 `service_restore`에서 실패하고 증거 팩은 `INCOMPLETE`로 표시된다.
 
 Offline workspace audit의 선택 `operator_reasons` 블록은 count와 F04 operation id / overlay id별 사유의 SHA256을 제공한다. Evidence pack의 manifest 및 workspace audit section digest에도 포함된다. 원시 변조는 checksum으로, 잘못된 형식의 reseal은 restore 검증으로 검출한다. 유효한 사유로 바꾸고 unkeyed checksum을 다시 계산한 경우 이전 신뢰 digest와 비교하거나 DEV_ONLY shared-HMAC manifest로 검증해야 한다. 이것은 원격 인증 증거가 아니다.
 
@@ -1413,6 +1541,96 @@ F04의 실행 원금은 부도 시점에 고정된다. 부도 시 원금 90,000�
 종료 코드 0은 `COMPLETE`, 1은 `INCOMPLETE` 또는 `AUDIT_FAILED`, 2는 인자 오류다.
 감사 또는 메모리 복원에 실패하면 `rows`는 null이다. 세부 계산식과 필드는
 [INTEGRATION.md](INTEGRATION.md#exposure-basis-bridge)를 참고한다.
+
+<!-- /handbook-section -->
+
+<!-- handbook-section:recovery-order-review-page -->
+
+### recovery-order-review-page
+
+같은 정산 재원을 여러 선지급 건이 사용할 때, 처리 순서에 따라 어느 건의
+청구액이 얼마나 남는지 확인한다. 아래 예시는 재원이 소진되는 모의 자료다.
+셸이 출력 파일을 먼저 여므로 **원본 작업공간 밖의 새 경로**를 사용한다.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/exhaustion --spec tests/vectors/recovery_compare/exhaustion/orders.json > /tmp/recovery-comparison.json
+python3 -m capital.recovery_review --report /tmp/recovery-comparison.json > /tmp/recovery-review.html
+```
+
+기존 비교 JSON이 있으면 두 번째 명령만 실행한다. 표준 입력은 `--report -`로
+지정한다. 렌더러는 작업공간을 열거나 리허설을 다시 실행하지 않는다. UTF-8
+HTML을 로컬에서 열고 Tab과 Enter로 링크를 따라가거나 근거를 펼친다.
+
+1. **기준 작업공간**에서 `sim_day`, 원본·맥락·요청 해시와 감사 결과를 확인한다.
+   원본 영수증과 오버레이 기록은 캡처 당시의 근거다. 해시로 자료를 대조할 수
+   있지만 출처나 승인자의 신원을 인증할 수는 없다.
+2. **시나리오 비교**에서 입력 순서별 회수 합계, 소진 재원, 사유별 거절 건수를
+   확인한다. 시나리오 이름을 선택하면 해당 시도로 이동한다. 각 순서는 같은
+   시작 잔액을 사용한다. 순서 사이에 회수액을 합산하지 않는다.
+3. **시도 순서와 배분**에서 재원 가용액과 청구 잔액의 전후 값을 대조한다.
+   `NO_EFFECT / SOURCE_EXHAUSTED`는 가용액이 소진된 경우다.
+   `REFUSED / BENEFICIARY_MISMATCH`는 수취인이 달라 거절된 경우다.
+   미평가 항목과 기록된 0원을 구별한다. `POST_WRITEOFF`에서 회수하면
+   잔여 청구액이 줄고 배분은 `null`로 남는다.
+4. **공유 정산 재원**에서 청구와 수취인별 적격액 O, 기존 사용 C, 보유자 보호 H,
+   모의 사용 R과 잔액을 확인한다. 각 시나리오의 `SIMULATED_SCENARIO_RECEIPT`와
+   `APPLIED`는 해당 메모리 사본의 결과다. 원본에 저장되지 않는다.
+5. **시나리오 간 차이**는 먼저 입력한 순서에서 나중 순서를 뺀 보고서의 원 단위
+   값이다. 부호는 증감 방향만 나타낸다. 순위나 우선권을 정하지 않는다.
+
+비교 전체가 `COMPLETE`이면 개별 거절이 있어도 종료 코드는 0이다. 전체가
+`REFUSED` 또는 `UNSUPPORTED`이면 사유와 확인 가능한 근거만 표시하고 1로
+종료한다. 이때 합계와 차이를 0원으로 해석하지 않는다. 잘못된 입력은 HTML
+없이 종료 코드 1, 인자 오류는 2다. 모든 결과는 `SIMULATED_DISPOSABLE_COMPARISON`이며
+`persisted=false`, `executionAuthorized=false`, `funds_executed=false`다.
+페이지에는 기장 기능과 외부 요청이 없다. 상계와 보유자 우선순위는 전문가
+검토 전의 잠정 가정이다. [비교 입력과 증거 계약](INTEGRATION.md#recovery-order-rehearsal)을 참고한다.
+
+<!-- /handbook-section -->
+
+<!-- handbook-section:origination-review-page -->
+
+### origination-review-page
+
+미인출·미종결 사례를 검토할 때 다음 명령으로 한국어 페이지를 저장한다.
+셸이 검사 전에 출력 파일을 여므로 **원본 작업공간 밖의 새 경로**를 선택한다.
+아래 예시에서 `DIR`은 검토할 작업공간이다.
+
+```sh
+python3 -m capital.origination_html --workspace DIR > /tmp/origination-review.html
+```
+
+명령은 `capital.origination.report_workspace`를 한 번 호출해 같은 시점에
+기록한 사례와 근거를 읽는다. 작업공간을 잠그거나 수정하지 않는다. 기존
+`KIX_CAPITAL_ORIGINATION_READINESS_V1` JSON이 있으면
+`python3 -m capital.origination_html --report FILE`을 사용한다. 표준 입력은
+`--report -`로 지정한다. 이때 원본 경로를 다시 열지 않는다. 두 방식 모두
+UTF-8 HTML을 표준 출력으로 보낸다. 파일에 작업공간 경로, 사례 ID와 금액이
+남으므로 보관 위치에 유의한다.
+
+저장한 파일을 브라우저에서 직접 연다. 서버, 외부 리소스, 스크립트, 입력
+양식이 없다. Tab으로 링크를 선택하고 Enter로 이동한다. 검토 요약의 건수는
+해당 결과의 첫 사례로, 목록의 사례 ID는 개별 검토로 연결된다. 두 요약은
+같은 사례를 서로 다른 기준으로 나눈다. 각 기준의 건수 합을 전체 건수와 대조한다.
+
+- **F04 인출 미리보기**에서 `WOULD_REJECT`와 `NOT_APPLICABLE`의 사유를
+  확인한다. `WOULD_ACCEPT`도 슬라이스 제약 등 모든 실행 조건을 검사하지
+  않으며 여러 사례의 동시 인출 가능성을 보장하지 않는다.
+- **심사 의견**은 자문이다. 인출 미리보기를 통과해도 `DECLINE`이 나올 수
+  있다. 첫 미충족 항목과 U1–U6 표의 원문 사유, 금액을 확인한다. `APPROVE`는
+  권고에 그친다. 이 페이지에서 승인·인출 명령을 보낼 수 없다.
+- **부족한 근거**에서 기준액 미확정과 정책 근거 누락을 구별한다.
+  `NOT_BOUND`이면 심사 의견과 한도 수치를 추정하지 않는다. 원본과 정책 근거의
+  해시를 보관 자료와 대조한다. 구조와 참조 검사만으로 보고서의 진위나
+  과거 적용 정책을 인증할 수 없다. 모의 평가 역할에도 실제 권한은 없다.
+
+모든 결과는 `SIMULATED`다. `COMPLETE`는 목록 검토 완료로 종료 코드 0이다.
+`INCOMPLETE`와 `AUDIT_FAILED`는 진단 페이지를 출력하고 1로 종료한다.
+감사·복원 실패로 사례 수를 확인할 수 없으면 0건으로 해석하지 않는다.
+잘못된 JSON이나 일관성이 깨진 보고서는 HTML 없이 종료 코드 1, 인자 오류는 2다.
+
+`python3 -m unittest discover -s tests -p test_origination_html.py -v`와
+`python3 scripts/docs_surface.py --check`로 확인한다.
 
 <!-- /handbook-section -->
 

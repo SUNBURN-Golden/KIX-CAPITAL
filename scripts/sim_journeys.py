@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Seeded, deterministic SIMULATED journeys T03-sim through T06-sim and N1-sim through N5-sim.
+"""Seeded, deterministic SIMULATED journeys T03-sim through T06-sim, N1-sim through N5-sim and C1-sim.
 
-All nine journeys are scripts of fixed operation ids against a real ``capital.server`` on
+All ten journeys are scripts of fixed operation ids against a real ``capital.server`` on
 127.0.0.1. They are Capital-local simulations. They are not the T03-T06 rungs of the
 acceptance ladder, claim no qualification, move no funds, and call no provider.
 
@@ -53,9 +53,14 @@ before advance recovery and the reverse, retaining holder service after resoluti
 HTTP receipts, entries, stale quotes, source overruns and agent refusals prove
 shared-source conservation. No persistence is claimed for changing fixture sources.
 
+C1-sim: fork a single disposable refund and recorded margin call at the inclusive
+deadline. Compare the quoted minimum, one KRW less and payment after acceleration.
+The quote is local and read-only. Organizer commands use the loopback API.
+
 Each journey's step list is pinned by digest in tests/golden/journey_t03_sim.json,
 journey_t04_sim.json, journey_t05_sim.json, journey_t06_sim.json, journey_n1_sim.json,
-journey_n2_sim.json, journey_n3_sim.json, journey_n4_sim.json and journey_n5_sim.json. A mismatch or a
+journey_n2_sim.json, journey_n3_sim.json, journey_n4_sim.json, journey_n5_sim.json
+and journey_c1_sim.json. A mismatch or a
 missing golden exits 1 unless --update-golden is passed. The golden carries no
 instance id, token, port, path, or timestamp.
 
@@ -64,6 +69,7 @@ Output ends with ``SIM_JOURNEYS {json}`` and ``sim journeys ok SIMULATED ...``.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import http.client
 import importlib.util
@@ -82,7 +88,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from capital import margin
+from capital import cure_quote, margin
 from capital.agent_lane import ACTIVE_GENERATION, ACTIVE_GRANT_ID
 from capital.producer import PinnedFsmProducer
 from capital.server import make_server
@@ -95,7 +101,7 @@ GOLDEN_FILES = {
     'T05-sim': 'journey_t05_sim.json', 'T06-sim': 'journey_t06_sim.json',
     'N1-sim': 'journey_n1_sim.json', 'N2-sim': 'journey_n2_sim.json',
     'N3-sim': 'journey_n3_sim.json', 'N4-sim': 'journey_n4_sim.json',
-    'N5-sim': 'journey_n5_sim.json',
+    'N5-sim': 'journey_n5_sim.json', 'C1-sim': 'journey_c1_sim.json',
 }
 JOURNEY_IDS = tuple(GOLDEN_FILES)
 OUT_OF_BAND = 'SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT'
@@ -1112,8 +1118,8 @@ def _exact(principal_days, bps):
     return Fraction(principal_days * bps, 10000 * 365)
 
 
-def _seed_servicing(journey, session, advance, prefix):
-    for op, args in (('offer', {'fixture_id': 'sim-committed', 'amount': T03_AMOUNT}),
+def _seed_servicing(journey, session, advance, prefix, *, amount=T03_AMOUNT):
+    for op, args in (('offer', {'fixture_id': 'sim-committed', 'amount': amount}),
                      ('approve', {}), ('bind_settlement', {}), ('draw', {})):
         _drive(journey, session, op, op, advance, f'{prefix}-{op.replace("_", "-")}', **args)
 
@@ -1679,9 +1685,236 @@ def run_n5():
     return journey.result()
 
 
+# ------------------------------------------------------------------------ C1-sim
+
+def _c1_deadline(journey, advance):
+    """Draw and bind the refund exactly once. Freeze the book before any payment."""
+    from capital.store import canonical_bytes
+    source = margin.ScenarioReplaySource()
+    seed = _InProcessServer(PinnedFsmProducer(fixtures=source))
+    with seed as port:
+        session = Session(port)
+        _seed_servicing(journey, session, advance, 'c1', amount=T05_A)
+        refund = source.replay_refund_before_distribution('sim-committed')
+        claim = source.view('sim-committed')['claim']
+        face = next(line['outstanding'] for line in claim['obligations'] if line['payee'] == 'organizer')
+        journey.step('C1 refund before distribution', 'SETTLEMENT_EVENT',
+                     [(r['op'], r['matched']) for r in refund],
+                     [('observe_settlement_statement', True), ('bind_refund', True)],
+                     label=OUT_OF_BAND, scope=source.scope, organizer_face_krw=face,
+                     refund_face_krw=claim['refund_face'])
+        _tick(journey, session, 'c1-call', 0, 1)
+        called = session.advance_row(advance)
+        deadline = called['margin']['cure_deadline']
+        policy = _adopted('CAPITAL_FINANCIAL_TERMS.md', 'additional_margin')
+        rate = policy['advance_rate_bps_by_tier']['T1_COMMIT_OBSERVED']
+        eligible = face - claim['refund_face']
+        base = eligible * rate // 10_000
+        journey.step('C1 call on reduced base', 'AUDIT',
+                     (called['margin']['state'], called['margin']['base_krw'], deadline),
+                     ('CALLED', base, 1 + policy['cure_window_days']), **_margin_facts(called))
+        _tick(journey, session, 'c1-deadline', 1, deadline)
+        service = seed.server.service
+        cut = _economic_snapshot(session)
+        envelope = canonical_bytes(service.storage.load())
+        quote = cure_quote.quote(service, advance)
+        journey.step('C1 read-only deadline quote', 'AUDIT',
+                     (quote['outcome'], quote['recorded_cure'], quote['sim_day'], quote['cure_deadline'],
+                      quote['arithmetic_sufficient'], quote['command_admissibility']['status'],
+                      quote['executionAuthorized'], quote['funds_executed'], cut == _economic_snapshot(session),
+                      envelope == canonical_bytes(service.storage.load())),
+                     ('AT_DEADLINE', 'CALLED', deadline, deadline, True, 'ADMISSIBLE_AT_SNAPSHOT',
+                      False, False, True, True),
+                     input_digest=quote['input_digest'], quote_digest=quote['quote_digest'],
+                     advance_id=advance, terms_version=quote['terms_version'], **_snapshot_facts(cut))
+        interest = int(_exact(T05_A * deadline, _servicing_terms()[0]))
+        reduction = T05_A - base
+        amounts = quote['amounts']
+        journey.step('C1 minimum includes posted interest', 'AUDIT',
+                     (amounts['eligible_face_krw'], amounts['base_krw'], amounts['outstanding_principal_krw'],
+                      amounts['required_principal_reduction_krw'], amounts['posted_interest_due_krw'],
+                      amounts['eligible_held_cash_krw'], amounts['minimum_new_cash_krw'],
+                      quote['allocation_projection']['split']['to_principal'], reduction > 1),
+                     (eligible, base, T05_A, reduction, interest, 0, interest + reduction, reduction, True),
+                     **amounts)
+    return source, envelope, cut, quote
+
+
+def _c1_payment(journey, branch, session, service, quote):
+    """Correlate one organizer posting with its overlay entry and one F04 repay."""
+    advance = quote['advance_id']
+    deadline, amounts = quote['cure_deadline'], quote['amounts']
+    late = branch == 'late'
+    day = deadline + 1 if late else deadline
+    before = _economic_snapshot(session)
+    row = session.advance_row(advance)
+    shortfall = 1 if branch == 'short' else 0
+    if late:
+        # No cure quote is available. Pay current posted dues plus the live excess.
+        cash = (row['interest_due_krw'] + row['default_interest_due_krw']
+                + row['principal_outstanding_krw'] - row['margin']['base_krw'])
+    else:
+        cash = amounts['minimum_new_cash_krw'] - shortfall
+    principal = amounts['required_principal_reduction_krw'] - shortfall
+    remaining = T05_A - principal
+    expected = {'default_interest_krw': int(_exact(T05_A, _servicing_terms()[1])) if late else 0,
+                'interest_krw': amounts['posted_interest_due_krw'], 'principal_krw': principal,
+                'unapplied_after_krw': 0}
+    key = f'c1-{branch}-pay'
+    body = _posting(session, 'post_repayment', key, advance, day, amount_krw=cash)
+    receipt = _post(journey, session, body, allocation=expected)
+    after = _economic_snapshot(session)
+    entry = after['overlay_journal'][-1]
+    payload = entry['payload']
+    link = receipt['f04']
+    posting = {'advance_ref': advance, 'amount_krw': cash, 'allocation': expected,
+               'f04_operation_id': link['operation_id'], 'f04_receipt_ref': link['receipt_ref']}
+    journey.step(branch + ' linked payment', 'AUDIT',
+                 (receipt['role'], receipt['funds_executed'], receipt['transport_duplicate'],
+                  after['overlay_journal'][:-1] == before['overlay_journal'],
+                  entry['kind'], entry['overlay_id'], entry['sim_day'], entry['after_journal_index'],
+                  all(payload[k] == v for k, v in posting.items()), sum(expected.values())),
+                 ('organizer', False, False, True, 'repayment', key, day, len(before['journal']) + 1, True, cash),
+                 operation_id=key, payment_day=day, **posting)
+    f04 = _lookup(session, link['operation_id'])
+    effect = f04['result']['effect']
+    repay = {'op': 'repay', 'advance_id': advance, 'idempotency_key': link['operation_id'],
+             'body': {'amount': principal, 'sequence': 1, 'repay_id': link['receipt_ref']}}
+    journey.step(branch + ' one F04 principal movement', 'AUDIT',
+                 (after['journal'] == before['journal'] + [repay], f04['outcome'], f04['funds_executed'],
+                  effect['repay_id'] == link['receipt_ref'], effect['amount'], effect['outstanding_exposure'],
+                  row['principal_outstanding_krw'] - effect['outstanding_exposure']),
+                 (True, 'ACCEPTED', False, True, principal, remaining, principal),
+                 operation_id=f04['operation_id'], repay_id=effect['repay_id'],
+                 principal_before_krw=row['principal_outstanding_krw'], principal_after_krw=effect['outstanding_exposure'],
+                 **_snapshot_facts(after))
+    paid = session.advance_row(advance)
+    fresh = cure_quote.quote(service, advance)
+    outcome, gap = {'sufficient': ('NO_REDUCTION_REQUIRED', 0), 'short': ('AT_DEADLINE', 1),
+                    'late': ('ALREADY_ACCELERATED', None)}[branch]
+    journey.step(branch + ' payment before evaluation', 'AUDIT',
+                 (paid['principal_outstanding_krw'], paid['margin']['headroom_krw'], paid['margin']['state'],
+                  fresh['outcome'], None if fresh['amounts'] is None else fresh['amounts']['minimum_new_cash_krw'],
+                  cure_quote.is_stale(service, quote)),
+                 (remaining, amounts['base_krw'] - remaining, 'ACCELERATED' if late else 'CALLED', outcome, gap, True),
+                 sim_day=day, input_digest=fresh['input_digest'], **_margin_facts(paid))
+    return body, receipt
+
+
+def _c1_probes(journey, branch, session, payment, path):
+    """Probe a known APPLIED result only, including after the terminal transition."""
+    body, original = payment
+    before, raw = _economic_snapshot(session), path.read_bytes()
+    status, duplicate = _send_posting(session, body)
+    journey.step(branch + ' known payment replay', 'AUDIT',
+                 (status, duplicate['transport_duplicate'], _receipt_core(duplicate) == _receipt_core(original),
+                  _economic_snapshot(session) == before, path.read_bytes() == raw),
+                 (200, True, True, True, True), operation_id=body['operation_id'])
+    status, conflict = _send_posting(session, dict(body, amount_krw=body['amount_krw'] + 1))
+    journey.step(branch + ' conflicting amount has no effect', 'AUDIT',
+                 (status, conflict.get('error'), _economic_snapshot(session) == before, path.read_bytes() == raw),
+                 (409, 'IDEMPOTENCY_CONFLICT', True, True), **_snapshot_facts(before))
+
+
+def _c1_on_time(journey, branch, session, service, quote, path):
+    advance, deadline = quote['advance_id'], quote['cure_deadline']
+    payment = _c1_payment(journey, branch, session, service, quote)
+    _tick(journey, session, 'c1-' + branch + '-evaluate', deadline, deadline + 1, branch + ' evaluate')
+    row = session.advance_row(advance)
+    events = session.overlay()['margin']['events']
+    # The clock evaluates a cure on the old day, acceleration on the new day.
+    clock = [('clock', deadline + 1), ('interest_posting', deadline + 1)]
+    if branch == 'sufficient':
+        result = ('CURED', 0, ['MARGIN_CALL', 'MARGIN_CURE'], deadline)
+        expected = [('margin_cure', deadline)] + clock
+    else:
+        result = ('ACCELERATED', -1, ['MARGIN_CALL', 'MARGIN_ACCELERATION'], deadline + 1)
+        expected = clock + [('margin_acceleration', deadline + 1)]
+    journal = _economic_snapshot(session)['overlay_journal']
+    journey.step(branch + ' evaluation order', 'AUDIT',
+                 [(e['kind'], e['sim_day']) for e in journal[payment[1]['entry_no']:]], expected)
+    journey.step(branch + ' recorded result', 'AUDIT',
+                 (row['phase'], row['margin']['state'], row['margin']['headroom_krw'],
+                  [e['record'] for e in events], events[-1]['sim_day']),
+                 ('DRAWN', *result), events=events, **_margin_facts(row))
+    _c1_probes(journey, branch, session, payment, path)
+
+
+def _c1_late(journey, session, service, quote, path):
+    advance, deadline = quote['advance_id'], quote['cure_deadline']
+    day = deadline + 1
+    _tick(journey, session, 'c1-miss', deadline, day, 'late missed deadline')
+    row = session.advance_row(advance)
+    expired = cure_quote.quote(service, advance)
+    journey.step('late acceleration precedes payment', 'AUDIT',
+                 (row['margin']['state'], row['margin']['effective_maturity_day'], row['interest_rebased'],
+                  expired['outcome'], expired['amounts'], cure_quote.is_stale(service, quote)),
+                 ('ACCELERATED', deadline, True, 'ALREADY_ACCELERATED', None, True),
+                 input_digest=expired['input_digest'], **_margin_facts(row))
+    before, raw = _economic_snapshot(session), path.read_bytes()
+    stale = _posting(session, 'post_repayment', 'c1-stale', advance, deadline,
+                     amount_krw=quote['amounts']['minimum_new_cash_krw'])
+    status, refused = _send_posting(session, stale)
+    journey.step('late stale day refused without posting', 'HTTP',
+                 (status, refused.get('error'), _economic_snapshot(session) == before, path.read_bytes() == raw),
+                 (409, 'SIM_CLOCK_STALE', True, True))
+    payment = _c1_payment(journey, 'late', session, service, quote)
+    eligible = row['margin']['default_eligible_day']
+    _tick(journey, session, 'c1-eligible', day, eligible, 'late evaluate after payment')
+    block = session.overlay()['margin']
+    current = session.advance_row(advance)
+    journey.step('late proposal leaves acceleration and draw intact', 'AUDIT',
+                 ([e['record'] for e in block['events']], block['proposals'][0]['authority'],
+                  block['f04_default_called'], current['phase'], current['margin']['state'],
+                  current['margin']['effective_maturity_day']),
+                 (['MARGIN_CALL', 'MARGIN_ACCELERATION', 'DEFAULT_ELIGIBLE_PROPOSAL'],
+                  'HUMAN_OPERATOR_DECISION', False, 'DRAWN', 'ACCELERATED', deadline),
+                 events=block['events'])
+    _drive(journey, session, 'late explicit organizer default', 'default', advance, 'c1-default')
+    before, raw = _economic_snapshot(session), path.read_bytes()
+    status, refused = _send_posting(session, dict(payment[0], operation_id='c1-terminal', at_sim_day=eligible))
+    terminal = cure_quote.quote(service, advance)
+    journey.step('late terminal payment refused', 'AUDIT',
+                 (status, refused.get('error'), refused.get('reason'), terminal['outcome'], terminal['amounts'],
+                  _economic_snapshot(session) == before, path.read_bytes() == raw),
+                 (409, 'REPAYMENT_ADVANCE_STATE', 'RECOVERY_LEDGER_ONLY', 'TERMINAL_CASE', None, True, True))
+    _c1_probes(journey, 'late', session, payment, path)
+    final = session.advance_row(advance)
+    journey.step('late terminal case stays defaulted', 'AUDIT',
+                 (final['phase'], final['margin']['state'], [r['op'] for r in before['journal']]),
+                 ('DEFAULTED', 'ACCELERATED', ['offer', 'approve', 'bind_settlement', 'draw', 'repay', 'default']),
+                 **_margin_facts(final))
+
+
+def run_c1():
+    journey = Journey('C1-sim')
+    advance = 'sim-c1-a'
+    source, envelope, cut, quote = _c1_deadline(journey, advance)
+    for branch in ('sufficient', 'short', 'late'):
+        # The envelope contains no settlement book. Give each fork its own copy
+        # of the same pre-distribution fixture views alongside the same journals.
+        with tempfile.TemporaryDirectory(prefix='capital-sim-c1-') as tmp:
+            path = Path(tmp) / 'workspace.json'
+            path.write_bytes(envelope)
+            server = _InProcessServer(PinnedFsmProducer(fixtures=copy.deepcopy(source)), workspace=tmp)
+            with server as port:
+                session = Session(port)
+                service = server.server.service
+                observed = cure_quote.quote(service, advance)
+                journey.step(branch + ' same deadline cut', 'AUDIT',
+                             (observed == quote, _economic_snapshot(session) == cut, path.read_bytes() == envelope),
+                             (True, True, True), input_digest=observed['input_digest'],
+                             quote_digest=observed['quote_digest'], **_snapshot_facts(cut))
+                if branch == 'late':
+                    _c1_late(journey, session, service, quote, path)
+                else:
+                    _c1_on_time(journey, branch, session, service, quote, path)
+    return journey.result()
+
+
 RUNNERS = {'T03-sim': run_t03, 'T04-sim': run_t04, 'T05-sim': run_t05, 'T06-sim': run_t06,
            'N1-sim': run_n1, 'N2-sim': run_n2, 'N3-sim': run_n3, 'N4-sim': run_n4,
-           'N5-sim': run_n5}
+           'N5-sim': run_n5, 'C1-sim': run_c1}
 
 
 # ------------------------------------------------------------------------ golden
@@ -1712,15 +1945,17 @@ def summary(results):
         'seed': SEED,
         'funds_executed': False,
         'integrated': False,
+        'qualification_claimed': False,
         'journeys': [{'id': r['journey'], 'label': r['label'], 'steps': r['step_count'],
                       'digest': r['digest'], 'funds_executed': r['funds_executed'],
-                      'integrated': r['integrated']} for r in results],
+                      'integrated': r['integrated'], 'qualification_claimed': r['qualification_claimed']}
+                     for r in results],
     }
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--journey', choices=JOURNEY_IDS, default=None, help='Run one journey. Default all nine.')
+    parser.add_argument('--journey', choices=JOURNEY_IDS, default=None, help='Run one journey. Default all ten.')
     parser.add_argument('--golden-dir', type=Path, default=GOLDEN_DIR, help='Default tests/golden')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true', help='Check pins without writing (the default)')

@@ -4259,6 +4259,19 @@
       }
     },
     {
+      "name": "agent cannot approve a maturity extension",
+      "method": "POST",
+      "path": "/api/overlay/commands",
+      "token": "agent",
+      "expect": {
+        "status": 403,
+        "error": "EXTENSION_AGENT_FORBIDDEN"
+      },
+      "body": {
+        "op": "extend_maturity"
+      }
+    },
+    {
       "name": "agent cannot post a claim slice",
       "method": "POST",
       "path": "/api/overlay/commands",

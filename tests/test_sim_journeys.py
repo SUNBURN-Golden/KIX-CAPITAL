@@ -1,4 +1,4 @@
-"""Steps, pins and acceptance evidence for T03-sim through T06-sim and N1-sim through N5-sim.
+"""Steps, pins and acceptance evidence for T03-sim through T06-sim, N1-sim through N5-sim and C1-sim.
 
 The journeys run a real loopback server (T04-sim and T06-sim on --workspace subprocesses,
 T06-sim killed with SIGKILL). Nothing here claims T01-T06 qualification, integration, or
@@ -67,7 +67,8 @@ class JourneyBase(unittest.TestCase):
         cls.n3 = _result('N3-sim')
         cls.n4 = _result('N4-sim')
         cls.n5 = _result('N5-sim')
-        cls.all = (cls.t03, cls.t04, cls.t05, cls.t06, cls.n1, cls.n2, cls.n3, cls.n4, cls.n5)
+        cls.c1 = _result('C1-sim')
+        cls.all = (cls.t03, cls.t04, cls.t05, cls.t06, cls.n1, cls.n2, cls.n3, cls.n4, cls.n5, cls.c1)
 
 
 class CommonTests(JourneyBase):
@@ -374,7 +375,7 @@ class NamedJourneyTests(JourneyBase):
         self.assertEqual(_step(self.n2, 'tampered citation')['status'], [True, False])
 
     def test_new_pins_missing_and_tampered_fail_without_writing(self):
-        for result in (self.n1, self.n2, self.n3, self.n4, self.n5):
+        for result in (self.n1, self.n2, self.n3, self.n4, self.n5, self.c1):
             with tempfile.TemporaryDirectory() as tmp:
                 path = journeys.golden_path(tmp, result['journey'])
                 with self.assertRaises(journeys.JourneyError):
@@ -392,6 +393,104 @@ class NamedJourneyTests(JourneyBase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             journeys.main(['--check', '--update-golden'])
         self.assertEqual(raised.exception.code, 2)
+
+
+class CureBoundaryJourneyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.c1 = _result('C1-sim')
+
+    def test_one_refund_one_quote_cut_and_three_separate_organizer_sessions(self):
+        requests = []
+        send = journeys.Client.request
+
+        def track(client, method, path, body=None, token=None):
+            if method == 'POST':
+                requests.append((body['op'], body['instance_id'], body['operation_id']))
+            return send(client, method, path, body, token)
+
+        replay = journeys.margin.ScenarioReplaySource.replay_refund_before_distribution
+        with patch.object(journeys.Client, 'request', track), patch.object(
+                journeys.margin.ScenarioReplaySource, 'replay_refund_before_distribution',
+                autospec=True, side_effect=replay) as refund:
+            self.assertEqual(journeys.run_c1(), self.c1)
+        refund.assert_called_once()
+        self.assertEqual([op for op, _, _ in requests if op not in ('advance_day', 'post_repayment')],
+                         ['offer', 'approve', 'bind_settlement', 'draw', 'default'])
+        self.assertEqual(len({instance for _, instance, _ in requests}), 4)
+        self.assertEqual(len({instance for op, instance, _ in requests if op == 'post_repayment'}), 3)
+        self.assertEqual(_step(self.c1, 'refund before distribution')['facts']['label'], journeys.OUT_OF_BAND)
+        common = _step(self.c1, 'read-only deadline quote')['facts']
+        for branch in ('sufficient', 'short', 'late'):
+            start = _step(self.c1, branch + ' same deadline cut')
+            self.assertEqual(start['status'], [True, True, True])
+            for key in ('input_digest', 'quote_digest', 'state_digest', 'overlay_state_digest'):
+                self.assertRegex(common[key], r'^[a-f0-9]{64}$')
+                self.assertEqual(start['facts'][key], common[key])
+
+    def test_allocations_and_one_principal_movement_per_branch(self):
+        from tests.test_overlay import terms_value
+        rules = terms_value('additional_margin')
+        interest = terms_value('interest_rate')
+        tier = 'T1_COMMIT_OBSERVED'
+        bps = next(t['all_in_bps_annual'] for t in interest['tiers'] if t['id'] == tier)
+        deadline = 1 + rules['cure_window_days']
+        # Independent arithmetic for sim-committed before distribution.
+        base = (95_000 - 40_000) * rules['advance_rate_bps_by_tier'][tier] // 10_000
+        reduction = 48_000 - base
+        dues = 48_000 * deadline * bps // (365 * 10_000)
+        late_due = 48_000 * (bps + interest['default_interest_add_bps_annual']) // (365 * 10_000)
+        amounts = _step(self.c1, 'minimum includes posted interest')['facts']
+        self.assertEqual((amounts['base_krw'], amounts['required_principal_reduction_krw'],
+                          amounts['minimum_new_cash_krw'], amounts['held_cash_applied_krw']),
+                         (base, reduction, dues + reduction, 0))
+        for branch, principal, overdue in (('sufficient', reduction, 0), ('short', reduction - 1, 0),
+                                           ('late', reduction, late_due)):
+            with self.subTest(branch=branch):
+                paid = _step(self.c1, branch + ' linked payment')['facts']
+                f04 = _step(self.c1, branch + ' one F04 principal movement')['facts']
+                self.assertEqual(paid['payment_day'], deadline + int(branch == 'late'))
+                self.assertEqual(paid['amount_krw'], dues + overdue + principal)
+                self.assertEqual(paid['allocation'], {'default_interest_krw': overdue, 'interest_krw': dues,
+                                                       'principal_krw': principal, 'unapplied_after_krw': 0})
+                self.assertEqual(paid['f04_operation_id'], f04['operation_id'])
+                self.assertEqual(paid['f04_receipt_ref'], f04['repay_id'])
+                self.assertEqual(f04['principal_before_krw'] - f04['principal_after_krw'], principal)
+                self.assertEqual(f04['journal_count'], 5)
+                self.assertEqual(_step(self.c1, branch + ' known payment replay')['status'],
+                                 [200, True, True, True, True])
+                self.assertEqual(_step(self.c1, branch + ' conflicting amount')['status'],
+                                 [409, 'IDEMPOTENCY_CONFLICT', True, True])
+
+    def test_only_the_evaluation_tick_records_cure_and_one_won_short_accelerates(self):
+        deadline = _step(self.c1, 'call on reduced base')['facts']['cure_deadline']
+        clock = [['clock', deadline + 1], ['interest_posting', deadline + 1]]
+        self.assertEqual(_step(self.c1, 'sufficient payment before evaluation')['status'][1:],
+                         [0, 'CALLED', 'NO_REDUCTION_REQUIRED', 0, True])
+        self.assertEqual(_step(self.c1, 'sufficient evaluation order')['status'],
+                         [['margin_cure', deadline]] + clock)
+        self.assertEqual(_step(self.c1, 'sufficient recorded result')['status'],
+                         ['DRAWN', 'CURED', 0, ['MARGIN_CALL', 'MARGIN_CURE'], deadline])
+        self.assertEqual(_step(self.c1, 'short payment before evaluation')['status'][1:],
+                         [-1, 'CALLED', 'AT_DEADLINE', 1, True])
+        self.assertEqual(_step(self.c1, 'short evaluation order')['status'],
+                         clock + [['margin_acceleration', deadline + 1]])
+        self.assertEqual(_step(self.c1, 'short recorded result')['status'],
+                         ['DRAWN', 'ACCELERATED', -1, ['MARGIN_CALL', 'MARGIN_ACCELERATION'], deadline + 1])
+
+    def test_late_cash_cannot_undo_acceleration_or_default(self):
+        self.assertEqual(_step(self.c1, 'late acceleration precedes payment')['status'][3:],
+                         ['ALREADY_ACCELERATED', None, True])
+        self.assertEqual(_step(self.c1, 'late stale day refused')['status'], [409, 'SIM_CLOCK_STALE', True, True])
+        self.assertEqual(_step(self.c1, 'late payment before evaluation')['status'][1:],
+                         [0, 'ACCELERATED', 'ALREADY_ACCELERATED', None, True])
+        proposal = _step(self.c1, 'late proposal')
+        self.assertEqual(proposal['status'][1:5], ['HUMAN_OPERATOR_DECISION', False, 'DRAWN', 'ACCELERATED'])
+        self.assertLess(proposal['n'], _step(self.c1, 'explicit organizer default')['n'])
+        self.assertEqual(_step(self.c1, 'late terminal payment refused')['status'],
+                         [409, 'REPAYMENT_ADVANCE_STATE', 'RECOVERY_LEDGER_ONLY', 'TERMINAL_CASE', None, True, True])
+        self.assertEqual(_step(self.c1, 'late terminal case stays defaulted')['status'],
+                         ['DEFAULTED', 'ACCELERATED', ['offer', 'approve', 'bind_settlement', 'draw', 'repay', 'default']])
 
 
 class ServicingJourneyTests(JourneyBase):
@@ -658,13 +757,14 @@ def _stage(script, kind='integrated-journeys'):
 
 _STUB_JOURNEY_LINE = (
     'sim journeys ok SIMULATED T03-sim steps=3 T04-sim steps=3 T05-sim steps=3 T06-sim steps=4 '
-    'N1-sim steps=16 N2-sim steps=16 N3-sim steps=34 N4-sim steps=43 N5-sim steps=105'
+    'N1-sim steps=16 N2-sim steps=16 N3-sim steps=34 N4-sim steps=43 N5-sim steps=105 C1-sim steps=48'
 )
 
 
 def _summary_script(mutate=None, exit_code=0):
     summary = {
         'label': 'SIMULATED', 'seed': 'x', 'funds_executed': False, 'integrated': False,
+        'qualification_claimed': False,
         'journeys': [
             {'id': 'T03-sim', 'label': 'SIMULATED', 'steps': 3, 'digest': 'a' * 64,
              'funds_executed': False, 'integrated': False},
@@ -679,7 +779,10 @@ def _summary_script(mutate=None, exit_code=0):
     summary['journeys'].extend(
         {'id': name, 'label': 'SIMULATED', 'steps': steps, 'digest': 'e' * 64,
          'funds_executed': False, 'integrated': False}
-        for name, steps in (('N1-sim', 16), ('N2-sim', 16), ('N3-sim', 34), ('N4-sim', 43), ('N5-sim', 105)))
+        for name, steps in (('N1-sim', 16), ('N2-sim', 16), ('N3-sim', 34), ('N4-sim', 43), ('N5-sim', 105),
+                            ('C1-sim', 48)))
+    for item in summary['journeys']:
+        item['qualification_claimed'] = False
     if mutate:
         mutate(summary)
     return ('import sys\nprint("SIM_JOURNEYS " + ' + repr(json.dumps(summary)) + ')\n'
@@ -707,12 +810,15 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(code, 0, evidence['stages'][-1])
         body = next(item for item in evidence['stages'] if item['id'] == 'integrated-journeys')
         self.assertEqual(body['status'], 'passed')
-        self.assertEqual(body['test_count'], {'ran': 9, 'passed': 9, 'failed': 0})
+        self.assertEqual(body['test_count'], {'ran': 10, 'passed': 10, 'failed': 0})
         items = {item['id']: item for item in body['journeys']['items']}
         self.assertEqual(sorted(items), sorted(journeys.JOURNEY_IDS))
+        self.assertIn('C1-sim', items)
         for journey_id, item in items.items():
             golden = json.loads((GOLDEN / journeys.GOLDEN_FILES[journey_id]).read_text(encoding='utf-8'))
             self.assertEqual(item['label'], 'SIMULATED')
+            for flag in ('funds_executed', 'integrated', 'qualification_claimed'):
+                self.assertIs(item[flag], False)
             self.assertEqual((item['steps'], item['digest']), (golden['step_count'], golden['digest']))
         self.assertEqual(body['journeys']['label'], 'SIMULATED')
         self.assertIs(body['journeys']['integrated'], False)
@@ -741,6 +847,9 @@ class EvidenceTests(unittest.TestCase):
             'integrated true': lambda s: s['journeys'][0].update(integrated=True),
             'funds executed true': lambda s: s['journeys'][1].update(funds_executed=True),
             'top level integrated': lambda s: s.update(integrated=True),
+            'top level qualification': lambda s: s.update(qualification_claimed=True),
+            'cure qualification': lambda s: s['journeys'][-1].update(qualification_claimed=True),
+            'missing cure non-claim': lambda s: s['journeys'][-1].pop('qualification_claimed'),
             'label not simulated': lambda s: s['journeys'][0].update(label='REAL'),
             'missing journey': lambda s: s['journeys'].pop(),
             'extra journey': lambda s: s['journeys'].append(dict(s['journeys'][0], id='T07-sim')),

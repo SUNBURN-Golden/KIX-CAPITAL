@@ -207,12 +207,12 @@ test('keyboard-only path completes advance_day with a tested focus order', async
     }
     expect(reached).toBe(true);
     const order = ['desk-refresh'];
-    for (let index = 0; index < 7; index += 1) {
+    for (let index = 0; index < 8; index += 1) {
       await page.keyboard.press('Tab');
       order.push(await active());
     }
-    expect(order).toEqual(['desk-refresh', 'desk-case', 'desk-days', 'desk-advance', 'desk-act-close', 'desk-act-default', 'desk-overlay-region', 'desk-timeline-region']);
-    for (let index = 0; index < 5; index += 1) await page.keyboard.press('Shift+Tab');
+    expect(order).toEqual(['desk-refresh', 'desk-case', 'desk-days', 'desk-advance', 'desk-act-close', 'desk-act-default', 'desk-act-extend_maturity', 'desk-overlay-region', 'desk-timeline-region']);
+    for (let index = 0; index < 6; index += 1) await page.keyboard.press('Shift+Tab');
     expect(await active()).toBe('desk-days');
     await page.keyboard.press('Control+A');
     await page.keyboard.type('2');
@@ -291,6 +291,35 @@ test('CSP header is unchanged and the page keeps the desk hidden outside #desk',
     await page.locator('nav a[href="#overview"]').click();
     await expect(page.locator('#desk')).toBeHidden();
     await expect(page.locator('#create')).toBeVisible();
+  });
+});
+
+test('an extension with a lost response is looked up once and cannot be repeated', async ({page}) => {
+  await withDesk(async base => {
+    const seen = watch(page);
+    await page.route('**/api/overlay/commands', async route => { await route.fetch(); await route.abort('failed'); });
+    await page.goto(`${base}/?case=sim-unbound#desk`);
+    const action = page.locator('#desk-act-extend_maturity');
+    await action.click();
+    await page.locator('#desk-extension-days').fill('15');
+    await page.locator('#desk-extension-labels').fill('operator-a');
+    await page.locator('#desk-extension button').click();
+    await expect(page.locator('#notice')).toContainText('UNKNOWN');
+    await expect(page.locator('#desk-advance')).toBeDisabled();
+    const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('kix-capital-pending-v1')));
+    expect(pending.op).toBe('extend_maturity');
+    const lookup = page.waitForRequest(req => req.method() === 'GET' && req.url().endsWith(`/api/overlay?operation_id=${pending.operation_id}`));
+    await page.locator('#recover').click();
+    await lookup;
+    await expect(page.locator('#recovery')).toBeHidden();
+    await expect(action).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('#desk-reason-extend_maturity')).toContainText('EXTENSION_ALREADY_USED');
+    await action.click({force: true});
+    expect(commandPosts(seen)).toHaveLength(1);
+    const view = (await getJson(base, '/api/overlay')).body;
+    expect(view.sim_day).toBe(0);
+    expect(view.advances.find(row => row.advance_id === 'sim-unbound').maturity_day).toBe(75);
+    expect(view.entry_count).toBe(1);
   });
 });
 

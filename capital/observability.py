@@ -27,7 +27,7 @@ LOOKUP_OUTCOMES = ('KNOWN', 'UNKNOWN')
 OVERLAY_OPERATIONS = (
     'advance_day', 'post_repayment', 'post_recovery', 'post_writeoff',
     'record_acceleration', 'register_slice', 'open_slice', 'impair_slice',
-    'post_slice_recourse', 'resolve_slice', 'void_slice', 'record_external_fact', 'other',
+    'post_slice_recourse', 'resolve_slice', 'void_slice', 'record_external_fact', 'extend_maturity', 'other',
 )
 OVERLAY_OUTCOMES = (
     'NEW_SUCCESS', 'REPLAY', 'CONFLICT', 'REFUSAL', 'CAPACITY', 'PERSISTENCE_FAILURE',

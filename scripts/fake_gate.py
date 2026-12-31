@@ -45,6 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from capital import read_cut
 from capital.producer import CreditError, PinnedFsmProducer
 from capital.limits import request_length
 from capital.strict_json import loads
@@ -183,6 +184,9 @@ class FakeGate:
         self.delivery = read_delivery(ROOT)
         self.fault_delay = fault_delay
         self.producer = PinnedFsmProducer()
+        # Out-of-band launcher binding, never learned from a snapshot response.
+        self.cut_anchor = self.producer._cut_anchor
+        self.cut_policy = self.producer._cut_policy
         self.lock = threading.Lock()
         self.httpd = None
         self.thread = None
@@ -236,7 +240,7 @@ class FakeGate:
             try:
                 result = self.producer.apply(
                     action, body['advance_id'], idempotency_key=body['operation_id'],
-                    args=body['args'], bound_settlement_id=body['bound_settlement_id'])
+                    args=body['args'], bound_settlement_id=body['bound_settlement_id'], actor=actor)
             except CreditError as exc:
                 if exc.code == 'IDEMPOTENCY_CONFLICT':
                     # The FSM refuses a same-key replay whose request differs.
@@ -265,6 +269,21 @@ class FakeGate:
     def read_journal(self):
         with self.lock:
             return _stamp(journal=self.producer.export_journal())
+
+    def read_cut(self):
+        deadline = read_cut.budget(self.cut_policy)
+        lock_end = min(deadline, time.monotonic() + self.cut_policy['capture_lock_ms'] / 1000)
+        if not self.lock.acquire(timeout=read_cut.remaining(lock_end)):
+            raise read_cut.ReadCutError('READ_UNAVAILABLE')
+        try:
+            if self.producer._cut_anchor is None:
+                raise read_cut.ReadCutError('INCARNATION_MISMATCH')
+            frozen = self.producer.freeze_cut(lock_end)
+        finally:
+            self.lock.release()
+        raw = read_cut.encode(*frozen)
+        read_cut.remaining(deadline)
+        return raw
 
     def read_view(self, advance_id):
         with self.lock:
@@ -336,6 +355,10 @@ class GateHTTPServer(ThreadingHTTPServer):
     request_queue_size = 16
 
 
+class IPv6GateHTTPServer(GateHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def _http_url(host, port):
     if ':' in host:
         return f'http://[{host}]:{port}'
@@ -347,7 +370,8 @@ def start(host=LOOPBACK, port=0, fault_delay=1.0):
     require_loopback(host)
     gate = FakeGate(fault_delay=fault_delay)
     try:
-        httpd = GateHTTPServer((host, port), Handler)
+        server_type = IPv6GateHTTPServer if host == '::1' else GateHTTPServer
+        httpd = server_type((host, port), Handler)
     except OSError as exc:
         raise FakeGateError('GATE_NOT_READY') from exc
     bound_host, bound_port = httpd.server_address[:2]
@@ -404,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(409, 'PROTOCOL_DELIVERY_MISMATCH')
             elif not mutate and path == '/v1/delivery' and not parts.query:
                 self._json(200, _stamp(delivery=gate.delivery))
+            elif not mutate and path == '/v1/read-cut' and not parts.query:
+                self._read_cut()
             elif not mutate and path == '/v1/state' and not parts.query:
                 self._json(200, gate.read_state())
             elif not mutate and path == '/v1/journal' and not parts.query:
@@ -437,6 +463,22 @@ class Handler(BaseHTTPRequestHandler):
             self._error(403, 'LOOPBACK_HOST_REQUIRED')
             return False
         return True
+
+    def _read_cut(self):
+        self.close_connection = True
+        try:
+            raw = self.server.gate.read_cut()
+        except read_cut.ReadCutError as exc:
+            status = {'INCARNATION_MISMATCH': 409, 'INVALID_SNAPSHOT': 422}.get(exc.code, 503)
+            self._error(status, exc.code)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(raw)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.wfile.write(raw)
 
     def _view(self, query):
         parsed = parse_qs(query, keep_blank_values=True)

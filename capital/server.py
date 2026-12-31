@@ -576,6 +576,8 @@ def make_server(port=8765, authorizer=None, workspace=None, signer=None, terms=N
             if overlay and op == 'record_external_fact':
                 return 'FACT_AGENT_FORBIDDEN' if role == 'agent' else 'FACT_ROLE_FORBIDDEN'
             if role == 'agent':
+                if overlay and op == 'extend_maturity':
+                    return 'EXTENSION_AGENT_FORBIDDEN'
                 from capital.slices import COMMANDS as slice_commands
                 if type(op) is str and op in slice_commands:
                     return 'SLICE_AGENT_FORBIDDEN'

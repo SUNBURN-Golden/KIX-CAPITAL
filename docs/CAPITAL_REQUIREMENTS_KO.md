@@ -200,6 +200,16 @@ exit 1이다. 서명은 선택적 DEV_ONLY 키/키셋으로 manifest 무결성�
 
 `recovery-posting-desk`는 CAP-04/10의 기존 `recovery` 읽기 모델과 `post_recovery`/`post_writeoff`를 `#desk`에 연결합니다. 서버의 source/quote·가용 금액·waterfall·상각 적격일·잔여 청구액을 그대로 표시하고 브라우저에서 금융 산술을 하지 않습니다. CAP-19: organizer만 기록하며 직접 선택한 합성 승인 라벨은 SIMULATED controls / identity·authentication NOT_BOUND로서 인증된 2인 승인이 아닙니다. auditor는 읽기 전용이고 observer는 receipt 조회도 금지합니다. CAP-20: `tests/browser/recovery-posting-desk.spec.cjs`가 상각 전 회수·명시적 상각·상각 후 회수, 서버 거절, UNKNOWN/reload/원 receipt 조회, 역할, 키보드, 375px·데스크톱을 검증합니다. 준비금 기장은 NOT_BOUND / UNBUILT_V1이며 상환·가속 UI, 새 경로·금융조건·정책·실제 추심은 추가하지 않습니다.
 
+## 다중 수취인 동결 스냅샷 배정
+
+`multipayee-shadow-allocation`은 [잠정 입력 결정](decisions/CAPITAL_MULTIPAYEE_SHADOW.md)에 따라
+`GET /api/policy/shadow`에 고정 사례 세 개를 제공한다. CAP-02·CAP-05는 클래스 우선순위,
+잔여 의무 상한과 동률 처리를 검증한다. CAP-08·CAP-20은 바이트·행·금액 한도 초과 시
+전체 입력을 거부한다. CAP-09·CAP-20은 동결 입력이 같은 두 계산의 정책 출처와
+후보에서 기준선을 뺀 차이를 확인한다. `SIMULATED` / `SHADOW_NOT_APPLIED` 범위이며
+고정 FSM, 수익참여, 슬라이스, 누적 지연 입금에는 반영하지 않는다.
+법무·세무 가정은 전문가 검토 전 잠정값이고 production은 `NOT_AUTHORIZED`다.
+
 ## Finance 후보 8개를 유지하는 후속 위치
 
 `fin-ledger-contract`(계약), `fin-double-entry-projection`, `fin-multi-payee-refund-proof`, `fin-observation-reconciliation`, `fin-credit-exposure-reconciliation`, `fin-consistent-accounting-export`, `fin-catalogue-read-model`, `fin-finance-closeout`의 정확한 이름/선행은 upstream `FINANCE_PENDING_NODES.json`이 정본이다. 이 PR에서 노드를 adopt/DONE으로 바꾸거나 분모를 줄이지 않는다. Capital 시뮬레이션·참조 pin·문서 매핑은 그 실행 영수증을 대신하지 않는다. 후보 node ID가 개정되면 원 정의와 digest를 함께 대조한다.
@@ -244,7 +254,7 @@ F04/overlay digest에 연결한다. CAP-04: 가속·부도 anchor·상각 적격
 - `CAP-08`: 활성 slice 이중 등록과 두 lane source 초과 거절; 독립 관측 산술로 현금 초과 사용 없음.
 - `CAP-10`: GET 원 receipt와 entry 대조; 거절 ID는 UNKNOWN, 재게시 없음; 저널·receipt·예약·digest 불변.
 - `CAP-19`: agent의 여섯 slice 명령 및 post_recovery는 403, 상태 변화 없음.
-- `CAP-20`: 기존 integrated-journeys 단계에 결정론적 N5 pin 추가, Capital-local 아홉 여정.
+- `CAP-20`: 기존 `integrated-journeys` 단계에 결정론적 N5 pin 추가. 현재 C1-sim을 포함해 Capital-local 열 여정을 검사한다.
 
 변경 가능한 ScenarioReplaySource는 disposable 장부 전용이며 워크스페이스
 READ_ONLY_FIXTURE는 불변이다. SIMULATED / SHADOW_NOT_APPLIED,

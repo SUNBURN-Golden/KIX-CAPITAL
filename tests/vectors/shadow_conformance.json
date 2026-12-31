@@ -6,6 +6,17 @@
   "upstream_receipt": "NONE",
   "semantic_conformance": false,
   "inputs": {
+    "allocation-cut": {
+      "schema": "CAPITAL-MULTIPAYEE-SHADOW-INPUT-V1",
+      "fixture_id": "fx-shortfall",
+      "snapshot_id": "fx-cut",
+      "shadow_cash_krw": 5,
+      "payees": [
+        {"payee_label": "fx-p2", "class_id": "PROTECTED_THIRD_PARTY", "shadow_remaining_obligation_krw": 3},
+        {"payee_label": "fx-l1", "class_id": "COUNTERPARTY_PROCEEDS", "shadow_remaining_obligation_krw": 9},
+        {"payee_label": "fx-p1", "class_id": "PROTECTED_THIRD_PARTY", "shadow_remaining_obligation_krw": 5}
+      ]
+    },
     "refund-rc1-split": {
       "gross": 100000,
       "policy": {"residual_payee": "organizer", "fee_payee": "platform"},
@@ -589,6 +600,23 @@
     }
   },
   "bodies": {
+    "allocation-computed": {
+      "adapter_outcome": "COMPUTED", "shadow_status": "SHADOW_COMPUTED", "reason": null,
+      "rows": [
+        {"payee_label": "fx-l1", "class_id": "COUNTERPARTY_PROCEEDS", "shadow_allocation_krw": 0, "shadow_remaining_after_krw": 9},
+        {"payee_label": "fx-p1", "class_id": "PROTECTED_THIRD_PARTY", "shadow_allocation_krw": 3, "shadow_remaining_after_krw": 2},
+        {"payee_label": "fx-p2", "class_id": "PROTECTED_THIRD_PARTY", "shadow_allocation_krw": 2, "shadow_remaining_after_krw": 1}
+      ],
+      "shadow_total_allocated_krw": 5, "shadow_unallocated_cash_krw": 0
+    },
+    "allocation-capacity": {
+      "adapter_outcome": "SIMULATION_CAPACITY", "shadow_status": "SHADOW_DEFERRED", "reason": "max_payee_rows",
+      "rows": [], "shadow_total_allocated_krw": null, "shadow_unallocated_cash_krw": null
+    },
+    "allocation-unbound": {
+      "adapter_outcome": "NOT_BOUND", "shadow_status": "SHADOW_NOT_BOUND", "reason": "POLICY_LOAD_FAILURE",
+      "rows": [], "shadow_total_allocated_krw": null, "shadow_unallocated_cash_krw": null
+    },
     "replay-rejection": {
       "mode": "SHADOW_NOT_APPLIED",
       "production": "NOT_AUTHORIZED",
@@ -2053,6 +2081,40 @@
       "method": "participation_replay",
       "args": [{}],
       "expected": "replay-invalid"
-    }
+    },
+    {"id": "multipayee_missing-status", "profile": "multipayee_missing", "method": "status", "args": [], "expected": "status-bound"},
+    {"id": "multipayee_malformed-status", "profile": "multipayee_malformed", "method": "status", "args": [], "expected": "status-bound"},
+    {"id": "multipayee_override-status", "profile": "multipayee_override", "method": "status", "args": [], "expected": "status-bound"},
+    {"id": "multipayee_missing-refund", "profile": "multipayee_missing", "method": "refund", "args": ["refund-rc1-split"], "expected": "refund-rc1-split"},
+    {"id": "multipayee_malformed-refund", "profile": "multipayee_malformed", "method": "refund", "args": ["refund-rc1-split"], "expected": "refund-rc1-split"},
+    {"id": "multipayee_override-refund", "profile": "multipayee_override", "method": "refund", "args": ["refund-rc1-split"], "expected": "refund-rc1-split"},
+    {"id": "multipayee_missing-resale", "profile": "multipayee_missing", "method": "resale", "args": ["resale-ru1-premium"], "expected": "resale-ru1-premium"},
+    {"id": "multipayee_malformed-resale", "profile": "multipayee_malformed", "method": "resale", "args": ["resale-ru1-premium"], "expected": "resale-ru1-premium"},
+    {"id": "multipayee_override-resale", "profile": "multipayee_override", "method": "resale", "args": ["resale-ru1-premium"], "expected": "resale-ru1-premium"},
+    {"id": "multipayee_missing-participation", "profile": "multipayee_missing", "method": "participation", "args": ["participation-floor-and-headroom"], "expected": "participation-floor-and-headroom"},
+    {"id": "multipayee_malformed-participation", "profile": "multipayee_malformed", "method": "participation", "args": ["participation-floor-and-headroom"], "expected": "participation-floor-and-headroom"},
+    {"id": "multipayee_override-participation", "profile": "multipayee_override", "method": "participation", "args": ["participation-floor-and-headroom"], "expected": "participation-floor-and-headroom"},
+    {"id": "multipayee_missing-claim_purchase", "profile": "multipayee_missing", "method": "claim_purchase", "args": ["purchase-t1"], "expected": "purchase-t1"},
+    {"id": "multipayee_malformed-claim_purchase", "profile": "multipayee_malformed", "method": "claim_purchase", "args": ["purchase-t1"], "expected": "purchase-t1"},
+    {"id": "multipayee_override-claim_purchase", "profile": "multipayee_override", "method": "claim_purchase", "args": ["purchase-t1"], "expected": "purchase-t1"},
+    {"id": "multipayee_missing-residual_partition", "profile": "multipayee_missing", "method": "residual_partition", "args": ["partition-uc1-uc2-uc3"], "expected": "partition-uc1-uc2-uc3"},
+    {"id": "multipayee_malformed-residual_partition", "profile": "multipayee_malformed", "method": "residual_partition", "args": ["partition-uc1-uc2-uc3"], "expected": "partition-uc1-uc2-uc3"},
+    {"id": "multipayee_override-residual_partition", "profile": "multipayee_override", "method": "residual_partition", "args": ["partition-uc1-uc2-uc3"], "expected": "partition-uc1-uc2-uc3"},
+    {"id": "multipayee_missing-divide", "profile": "multipayee_missing", "method": "divide", "args": [2, [["c", 1], ["a", 1], ["b", 1]]], "expected": [["c", 0], ["a", 1], ["b", 1]]},
+    {"id": "multipayee_malformed-divide", "profile": "multipayee_malformed", "method": "divide", "args": [2, [["c", 1], ["a", 1], ["b", 1]]], "expected": [["c", 0], ["a", 1], ["b", 1]]},
+    {"id": "multipayee_override-divide", "profile": "multipayee_override", "method": "divide", "args": [2, [["c", 1], ["a", 1], ["b", 1]]], "expected": [["c", 0], ["a", 1], ["b", 1]]},
+    {"id": "multipayee_missing-participation_replay", "profile": "multipayee_missing", "method": "participation_replay", "args": [{}], "expected": "replay-invalid"},
+    {"id": "multipayee_malformed-participation_replay", "profile": "multipayee_malformed", "method": "participation_replay", "args": [{}], "expected": "replay-invalid"},
+    {"id": "multipayee_override-participation_replay", "profile": "multipayee_override", "method": "participation_replay", "args": [{}], "expected": "replay-invalid"},
+    {"id": "bound-allocation", "profile": "bound", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-computed"},
+    {"id": "settlement_missing-allocation", "profile": "settlement_missing", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-unbound"},
+    {"id": "settlement_malformed-allocation", "profile": "settlement_malformed", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-unbound"},
+    {"id": "terms_missing-allocation", "profile": "terms_missing", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-computed"},
+    {"id": "terms_malformed-allocation", "profile": "terms_malformed", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-computed"},
+    {"id": "shadow_missing-allocation", "profile": "shadow_missing", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-unbound"},
+    {"id": "shadow_malformed-allocation", "profile": "shadow_malformed", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-unbound"},
+    {"id": "multipayee_missing-allocation", "profile": "multipayee_missing", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-unbound"},
+    {"id": "multipayee_malformed-allocation", "profile": "multipayee_malformed", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-unbound"},
+    {"id": "multipayee_override-allocation", "profile": "multipayee_override", "method": "multipayee_allocation", "args": ["allocation-cut"], "expected": "allocation-capacity"}
   ]
 }

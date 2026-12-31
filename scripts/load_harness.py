@@ -56,6 +56,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from capital.capacity import load_policy
 from capital.producer import PinnedFsmProducer
 from capital.server import make_server
 from capital.service import MAX_OPERATIONS, digest
@@ -315,11 +316,23 @@ def _history_growth(rng, sizes):
 
 def _saturation(rng, sizes):
     del rng, sizes
+    # Keep one real fixture case in the book. Only servicing that case can
+    # fill the reserve after rejected approvals reach the admission cutoff.
+    policy = load_policy()
+    if policy is None:
+        raise HarnessError('workspace capacity NOT_BOUND')
+    cutoff = policy.receipt_admission
+    case = 'sim-load-existing'
+    opening = _spec(0, 'sat-offer', 'offer', case, {'fixture_id': _T1[0], 'amount': 1000}, 0)
     specs = [
-        [_spec(i, f'sat-{i}', 'approve', f'sim-load-sat-{i}', {}, i * 0.4)]
-        for i in range(MAX_OPERATIONS + 5)
+        [_spec(i + 1, f'sat-{i}', 'approve', f'sim-load-sat-{i}', {}, i * 0.4)]
+        for i in range(cutoff)
     ]
-    seq = len(specs)
+    servicing = [
+        [_spec(i + 1, f'sat-{i}', 'close', case, {}, (i - cutoff) * 0.4)]
+        for i in range(cutoff, MAX_OPERATIONS + 4)
+    ]
+    seq = 1 + len(specs) + len(servicing)
     probe = [
         [_spec(seq, 'sat-0', 'approve', 'sim-load-sat-0', {}, 0,
                scheduled=False, keep_response=True)],
@@ -332,10 +345,12 @@ def _saturation(rng, sizes):
     ]
     return {
         'phases': [
+            {'name': 'open', 'threads': [[opening]]},
             {'name': 'fill', 'threads': specs},
+            {'name': 'servicing', 'threads': servicing},
             {'name': 'probe', 'threads': probe},
         ],
-        'expected': {'reject', 'capacity', 'replay', 'conflict'},
+        'expected': {'new_success', 'reject', 'capacity', 'replay', 'conflict'},
     }
 
 

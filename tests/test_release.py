@@ -270,6 +270,25 @@ print(json.dumps({'terms': service.terms_status(), 'policy': service.policy_stat
                     for other in notes.keys() - {name}:
                         self.assertIs(broken['runtime_policies'][other], True)
 
+    def test_multipayee_bundled_sources_and_damaged_artifacts(self):
+        notes = dict(multipayee='docs/decisions/CAPITAL_MULTIPAYEE_SHADOW.md',
+                     shadow='docs/decisions/CAPITAL_SHADOW_POLICY.md', settlement=self.POLICY)
+        catalog = self.probe()['shadow']['multipayee_allocation']
+        self.assertEqual(catalog['fx-shortfall']['shadow_total_allocated_krw'], 5)
+        for name, path in notes.items():
+            self.assert_provenance(catalog['fx-tie']['policy_refs'][name],
+                                   'BUNDLED_IN_ARTIFACT', (REPO / path).read_bytes())
+            for raw in (None, b'SIMULATED malformed policy'):
+                with self.subTest(note=name, raw=raw):
+                    broken = self.probe(self.damaged({path: raw}))['shadow']['multipayee_allocation']
+                    self.assertEqual(broken.keys(), catalog.keys())
+                    for result in broken.values():
+                        self.assertEqual(result['adapter_outcome'], 'NOT_BOUND')
+                        self.assertIsNone(result['shadow_total_allocated_krw'])
+                        self.assertIsNone(result['rule_digest'])
+                        self.assert_provenance(result['policy_refs'][name],
+                                               'NONE' if raw is None else 'BUNDLED_IN_ARTIFACT', raw)
+
     def test_explicit_overrides_win_including_missing_and_unusable_files(self):
         overrides = {}
         for key, name in (('terms', self.TERMS), ('policy', self.POLICY)):
@@ -283,6 +302,9 @@ print(json.dumps({'terms': service.terms_status(), 'policy': service.policy_stat
         for key in ('terms', 'state_terms', 'underwriting'):
             self.assert_provenance(body[key], 'OVERRIDE_FILE', Path(overrides['terms']).read_bytes())
         self.assert_provenance(body['policy'], 'OVERRIDE_FILE', Path(overrides['policy']).read_bytes())
+        allocation = body['shadow']['multipayee_allocation']['fx-shortfall']
+        self.assert_provenance(allocation['policy_refs']['settlement'], 'OVERRIDE_FILE',
+                               Path(overrides['policy']).read_bytes())
         self.assert_provenance(body['decisions'], 'BUNDLED_IN_ARTIFACT', (REPO / self.TERMS).read_bytes())
         for raw in (None, b'\xff', b'```capital-decision-v1\n{"schema":"capital-decision-v1","entries":{}}\n```'):
             with self.subTest(raw=raw):
@@ -295,6 +317,7 @@ print(json.dumps({'terms': service.terms_status(), 'policy': service.policy_stat
                 body = self.probe(**overrides)
                 self.assertEqual(body['terms']['status'], 'NOT_BOUND')
                 self.assertEqual(body['policy']['outcome'], 'NOT_BOUND')
+                self.assertEqual(body['shadow']['multipayee_allocation']['fx-shortfall']['adapter_outcome'], 'NOT_BOUND')
                 self.assertEqual(body['underwriting']['status'], 'NOT_BOUND')
                 for key in ('terms', 'state_terms', 'underwriting', 'policy'):
                     self.assert_provenance(body[key], 'NONE' if raw is None else 'OVERRIDE_FILE', raw)
@@ -308,6 +331,7 @@ print(json.dumps({'terms': service.terms_status(), 'policy': service.policy_stat
                 body = self.probe(self.damaged({self.TERMS: raw, self.POLICY: raw}))
                 self.assertEqual(body['terms']['status'], 'NOT_BOUND')
                 self.assertEqual(body['policy']['outcome'], 'NOT_BOUND')
+                self.assertEqual(body['shadow']['multipayee_allocation']['fx-shortfall']['adapter_outcome'], 'NOT_BOUND')
                 self.assertEqual(body['underwriting']['status'], 'NOT_BOUND')
                 self.assertEqual(body['decisions']['status'], 'NOT_BOUND')
                 for key in ('terms', 'state_terms', 'underwriting', 'policy', 'decisions'):

@@ -399,6 +399,15 @@ class V1UnchangedTests(unittest.TestCase):
                 if note in changed:
                     self.assertEqual(hashlib.sha256((ROOT / note).read_bytes()).hexdigest(), pinned_sha)
                     changed.remove(note)
+            # Pin both sides of the adopted extend_maturity admission amendment.
+            headroom = 'docs/decisions/CAPITAL_SERVICING_HEADROOM.md'
+            if headroom in changed:
+                original = subprocess.check_output(['git', 'show', f'{base}:{headroom}'], cwd=ROOT)
+                self.assertEqual(hashlib.sha256(original).hexdigest(),
+                                 'c8ea0cefeddd1594ecb61b535cb26dc29d1f3013282b94f874d83f3128129c0d')
+                self.assertEqual(hashlib.sha256((ROOT / headroom).read_bytes()).hexdigest(),
+                                 '21244a835cedb91600fff49b1a5f599716a86f6144fda190d205f8036633bb9e')
+                changed.remove(headroom)
             self.assertEqual(changed, [])
             # Also preserve the closeout binding note against the incoming reviewed
             # commit during a merge, when HEAD still points at the old branch tip.
@@ -412,7 +421,20 @@ class V1UnchangedTests(unittest.TestCase):
         # Pin the reviewed command-reason-trail overlay, removing only main's
         # three exact provider-capture dispatch additions before legacy hashing.
         # Export, V1 projection and vendor remain pinned to main.
-        overlay_bytes = without_observation_dispatch((ROOT / 'capital/overlay.py').read_bytes())
+        # Pin the entire extended module too. Only these exact additions are
+        # removed to check every earlier byte against its existing digest.
+        overlay_bytes = (ROOT / 'capital/overlay.py').read_bytes()
+        self.assertEqual(hashlib.sha256(overlay_bytes).hexdigest(),
+                         'f0654d86367134764bfa40a99ee56020041d019add922ace149da2f341181983')
+        for addition in (
+            b"\nCOMMAND_EXTEND = 'extend_maturity'\nKIND_EXTENSION = 'MATURITY_EXTENSION'",
+            b"    if entry['kind'] == KIND_EXTENSION:\n        from capital import extension\n        extension.validate_entry(entry)\n        return\n",
+            b"        elif entry['kind'] == KIND_EXTENSION:\n            from capital import extension\n            extension.fold_entry(state, entry)\n",
+            b"        if entry['overlay_id'] == operation_id and entry['kind'] == KIND_EXTENSION:\n            from capital import extension\n            return extension.receipt(entry)\n",
+        ):
+            self.assertEqual(overlay_bytes.count(addition), 1)
+            overlay_bytes = overlay_bytes.replace(addition, b'')
+        overlay_bytes = without_observation_dispatch(overlay_bytes)
         self.assertEqual(hashlib.sha256(overlay_bytes).hexdigest(),
                          '8874a13abc7cefd689fa9079c877261c6695430b44acd195fbe3045378a36a03')
         # Claim slices add only these three exact dispatch extensions. Keep the

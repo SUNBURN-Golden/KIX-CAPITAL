@@ -99,7 +99,8 @@ class FacadeContractTests(unittest.TestCase):
         counters = metrics['counters']
         matrix = counters['overlay_commands']
         row = matrix['advance_day']
-        self.assertEqual(len(matrix), 13)
+        self.assertEqual(len(matrix), 14)
+        self.assertIn('extend_maturity', matrix)
         self.assertTrue(all(len(counts) == 6 for counts in matrix.values()))
         self.assertEqual(self.doc['definitions']['overlay_outcome_counts']['properties'],
                          {key: {'type': 'integer', 'minimum': 0} for key in row})

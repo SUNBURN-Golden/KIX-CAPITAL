@@ -11,7 +11,7 @@ import uuid
 from capital import __version__
 from capital.assets import declared as declared_assets, matches as asset_matches
 from capital import (
-    agent_brief, assets, coa, covenants, dossier, forecast, interest_trace, margin, overlay, portfolio_snapshot,
+    agent_brief, assets, capacity, coa, covenants, dossier, forecast, interest_trace, margin, overlay, portfolio_snapshot,
     recovery, refund_frontier, risk, risk_whatif, shared_caps,
 )
 from capital.agent_lane import AgentLane, AgentLaneError, ident as agent_ident
@@ -44,7 +44,7 @@ from capital.setoff import DecisionNoteSetoff
 from capital.resources import note_path
 from capital.terms import TERMS_NOT_BOUND, DecisionNoteTermsPolicy
 from capital.underwriting import DecisionNoteUnderwriting
-from capital import slices, observation_record
+from capital import extension, slices, observation_record
 from capital.readiness import GROUPS, UPSTREAM_BINDING_NOTE, resolve_note_blockers, source_integrity
 from capital.resources import vendor_manifest
 from capital.store import InMemoryStorage, WorkspaceError, canonical_bytes, envelope, overlay_section, verify_document
@@ -65,6 +65,29 @@ OPS = {
     'reject': set(), 'cancel': set(), 'bind_settlement': set(),
     'draw': set(), 'repay': {'amount', 'sequence'}, 'close': set(),
     'default': set(), 'reconcile': set(),
+}
+
+
+def _allocation_fixture(name, cash, rows):
+    """Packaged synthetic examples. Class membership is input, priority comes from policy."""
+    return canonical_bytes({
+        'schema': 'CAPITAL-MULTIPAYEE-SHADOW-INPUT-V1', 'fixture_id': name, 'snapshot_id': 'fx-cut',
+        'shadow_cash_krw': cash, 'payees': [
+            dict(payee_label=label, class_id=group, shadow_remaining_obligation_krw=due)
+            for label, group, due in rows],
+    })
+
+
+_ALLOCATION_FIXTURES = {
+    'fx-shortfall': _allocation_fixture('fx-shortfall', 5, [
+        ('fx-p2', 'PROTECTED_THIRD_PARTY', 3), ('fx-l1', 'COUNTERPARTY_PROCEEDS', 9),
+        ('fx-p1', 'PROTECTED_THIRD_PARTY', 5)]),
+    'fx-tie': _allocation_fixture('fx-tie', 2, [
+        ('fx-p3', 'PROTECTED_THIRD_PARTY', 1), ('fx-p2', 'PROTECTED_THIRD_PARTY', 1),
+        ('fx-p1', 'PROTECTED_THIRD_PARTY', 1)]),
+    'fx-surplus': _allocation_fixture('fx-surplus', 10, [
+        ('fx-l1', 'COUNTERPARTY_PROCEEDS', 4), ('fx-p1', 'PROTECTED_THIRD_PARTY', 2),
+        ('fx-p2', 'PROTECTED_THIRD_PARTY', 1)]),
 }
 
 
@@ -158,7 +181,7 @@ class ApiError(Exception):
 
 
 class CapitalService:
-    def __init__(self, storage=None, authorizer=None, signer=None, *, projection=None, coa_projection=None, producer=None, terms=None, policy=None, underwriting=None, setoff=None, observability=None, decisions=None, shadow=None, overlay_bounds=None, repayment_bounds=None, recovery_policy=_LOAD_POLICY, slice_policy=_LOAD_POLICY):
+    def __init__(self, storage=None, authorizer=None, signer=None, *, projection=None, coa_projection=None, producer=None, terms=None, policy=None, underwriting=None, setoff=None, observability=None, decisions=None, shadow=None, overlay_bounds=None, repayment_bounds=None, recovery_policy=_LOAD_POLICY, slice_policy=_LOAD_POLICY, extension_policy=_LOAD_POLICY):
         self.lock = threading.RLock()
         self.authorizer = authorizer or LocalRoleAuthorizer()
         self.signer = signer if signer is not None else UnsignedSigner()
@@ -174,7 +197,8 @@ class CapitalService:
         self.policy = policy if policy is not None else DecisionNoteSettlementPolicy()
         self.underwriting = underwriting if underwriting is not None else DecisionNoteUnderwriting(self.terms)
         self.setoff = setoff if setoff is not None else DecisionNoteSetoff(self.terms, self.policy)
-        self.shadow = shadow if shadow is not None else DecisionNoteShadow()
+        self.shadow = shadow if shadow is not None else DecisionNoteShadow(
+            allocation_note=policy.note if isinstance(policy, DecisionNoteSettlementPolicy) else None)
         self.decision_index = decisions if decisions is not None else DecisionIndex()
         self.agent_lane = AgentLane(self.terms)
         self.agent_brief_policy = agent_brief.DisclosurePolicy()
@@ -185,11 +209,20 @@ class CapitalService:
         self.workspace_status = 'ACTIVE'
         self.overlay_entries = []
         self.recovery_principals = {}
-        self.overlay_bounds = overlay_bounds if overlay_bounds is not None else overlay.load_bounds(
-            note_path(overlay.STATE_NOTE), note_path(overlay.EXPORT_NOTE))
+        adopted = overlay.load_bounds(note_path(overlay.STATE_NOTE), note_path(overlay.EXPORT_NOTE))
+        self.capacity_policy = capacity.load_policy(note_path(capacity.NOTE), overlay_bounds=adopted)
+        self.overlay_bounds = capacity.bounded_by(adopted, overlay_bounds, (*overlay.BOUND_NAMES, 'max_step_days'))
         self.recovery_policy = recovery.load_policy(self.terms) if recovery_policy is _LOAD_POLICY else recovery_policy
-        self.slice_policy = slices.load_policy(self.terms) if slice_policy is _LOAD_POLICY else slice_policy
-        self.repayment_bounds = repayment_bounds if repayment_bounds is not None else overlay.load_repayment_bounds(note_path(overlay.REPAYMENT_NOTE))
+        self.extension_policy = extension.load_policy(self.terms) if extension_policy is _LOAD_POLICY else extension_policy
+        self.slice_policy = slices.load_policy(self.terms)
+        if slice_policy is not _LOAD_POLICY:
+            limits = slice_policy.get('bounds') if type(slice_policy) is dict else None
+            original = self.slice_policy and self.slice_policy['bounds']
+            limits = capacity.bounded_by(original, limits, original) if original and limits else None
+            self.slice_policy = {**slice_policy, 'bounds': limits} if limits else None
+        self.repayment_bounds = capacity.bounded_by(
+            overlay.load_repayment_bounds(note_path(overlay.REPAYMENT_NOTE)),
+            repayment_bounds, overlay.REPAYMENT_BOUND_NAMES)
         self.source = vendor_manifest()
         self._scenario_results = None
         self._load_workspace()
@@ -248,6 +281,12 @@ class CapitalService:
             payload['receipts'], payload['journal'], payload['case_fixtures'], payload['state_digest'])
         if type(receipts) is not dict or type(journal) is not list or type(mapping) is not dict or type(state_digest) is not str:
             raise WorkspaceError('WORKSPACE_UNREADABLE')
+        # Historical occupancy never goes through the fresh admission or fact gates.
+        section = overlay_section(document)
+        bounds = self.overlay_bounds or (self.capacity_policy.hard_limits if self.capacity_policy else _RESTORE_BYTE_LIMITS)
+        if (len(receipts) > MAX_OPERATIONS
+                or (section and 'OVERLAY_MAX_ENTRIES' in bounds and len(section['journal']) > bounds['OVERLAY_MAX_ENTRIES'])):
+            raise WorkspaceError('WORKSPACE_UNREADABLE')
         self._require_receipts(receipts)
         restored = None
         try:
@@ -275,14 +314,8 @@ class CapitalService:
             labeled = self._label_restored_receipts(receipts)
             mapping_copy = copy.deepcopy(mapping)
             entries = self._restore_overlay(document, len(journal))
-            if self._retains_operator_reason(receipts, entries):
-                # Use the original document, including its writer, timestamp and folded cache.
-                bounds = self.overlay_bounds if self.overlay_bounds is not None else _RESTORE_BYTE_LIMITS
-                reason_entries = (entry for entry in entries if 'operator_reason' in entry['payload'])
-                if not self._envelope_fits(document, bounds) or not self._entries_fit(reason_entries, bounds):
-                    raise WorkspaceError('WORKSPACE_UNREADABLE')
-            if any(entry['kind'] == overlay.KIND_REPAYMENT and not self._repayment_entry_fits(entry)
-                   for entry in entries):
+            if capacity.evaluate(document, receipt_max=MAX_OPERATIONS, bounds=bounds,
+                                 repayment_bounds=self.repayment_bounds, policy=self.capacity_policy):
                 raise WorkspaceError('WORKSPACE_UNREADABLE')
             try:
                 validate_repayment_links(entries, journal, receipts=receipts)
@@ -290,6 +323,7 @@ class CapitalService:
                 slices.validate_links(entries, journal, self.fixtures,
                                       reason_bounds=self.slice_policy.get('bounds') if self.slice_policy else None)
                 observation_record.validate_links(entries, journal, self.fixtures)
+                extension.validate_links(entries, journal, receipts)
             except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
         except Exception:
@@ -307,11 +341,6 @@ class CapitalService:
             return restore_entries(section, journal_length)
         except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
             raise WorkspaceError('WORKSPACE_UNREADABLE') from exc
-
-    def _repayment_entry_fits(self, entry):
-        """Posting and restore share the canonical byte limit, including escaped context."""
-        return (self.repayment_bounds is not None
-                and overlay.entry_size(entry) <= self.repayment_bounds['entry_canonical_bytes_max'])
 
     def _label_restored_receipts(self, receipts):
         """Keep a stored role. A pre-label workspace file loads as UNLABELED and is not rewritten here."""
@@ -385,6 +414,7 @@ class CapitalService:
                     'fixtures': copy.deepcopy(self.fixtures.rows),
                     'state_digest': self.machine.state_digest(),
                     'operation_count': len(self.receipts), 'operation_capacity': MAX_OPERATIONS,
+                    'capacity': self._capacity_diagnostics(),
                     'auth': self.authorizer.describe(principal),
                     'workspace': self.workspace_view(),
                     'terms': self._terms_snapshot(),
@@ -517,6 +547,15 @@ class CapitalService:
                 if not self._same_frozen(frozen):
                     raise ApiError('READ_ONLY_INVARIANT', 500)
 
+    def _extension_inputs(self, advance_id, case, as_of_day, state=None):
+        if state is None:
+            if not any(e['kind'] == overlay.KIND_EXTENSION for e in self.overlay_entries):
+                return {}
+            state = overlay.fold(self.overlay_entries)
+        view = extension.projection(state, self.overlay_entries, self.terms, advance_id,
+                                    case['outstanding_exposure'], as_of_day)
+        return {'extended': view} if view else {}
+
     def case_terms(self, advance_id, instance_id, draw_day, as_of_day, expected_settlement_cash_day=None):
         """Read-only simulated overlay for one case. Days are hypothetical query inputs."""
         with self.lock:
@@ -535,7 +574,8 @@ class CapitalService:
                 gate = self._case_gate(advance_id, case)
                 body = self.terms.overlay(
                     case, claim, draw_day=draw_day, as_of_day=as_of_day,
-                    expected_settlement_cash_day=expected_settlement_cash_day, gate=gate)
+                    expected_settlement_cash_day=expected_settlement_cash_day, gate=gate,
+                    **self._extension_inputs(advance_id, case, as_of_day))
                 body = dict(body)
                 body['advance_id'] = advance_id
                 return self._terms_envelope({**body, **self._terms_provenance()})
@@ -562,7 +602,8 @@ class CapitalService:
                 gate = self._case_gate(advance_id, case)
                 body = self.terms.allocation(
                     case, claim, draw_day=draw_day, as_of_day=as_of_day,
-                    expected_settlement_cash_day=expected_settlement_cash_day, gate=gate, cash=cash)
+                    expected_settlement_cash_day=expected_settlement_cash_day, gate=gate, cash=cash,
+                    **self._extension_inputs(advance_id, case, as_of_day))
                 body = dict(body)
                 body['advance_id'] = advance_id
                 return self._terms_envelope({**body, **self._terms_provenance()})
@@ -614,11 +655,13 @@ class CapitalService:
             frozen = self._frozen()
             try:
                 subjects = []
+                folded = overlay.fold(self.overlay_entries)
                 for advance_id in sorted(self.case_fixtures):
                     case = self.machine.view(advance_id)
                     claim = self.fixtures.view(self.case_fixtures[advance_id])['claim']
                     subjects.append({'advance_id': advance_id, 'case': case, 'claim': claim,
-                                     'gate': self._case_gate(advance_id, case)})
+                                     'gate': self._case_gate(advance_id, case),
+                                     **self._extension_inputs(advance_id, case, as_of_day, folded)})
                 body = self.terms.portfolio(
                     subjects, draw_day=draw_day, draw_day_source=draw_day_source,
                     as_of_day=as_of_day, expected_settlement_cash_day=expected_settlement_cash_day)
@@ -990,6 +1033,8 @@ class CapitalService:
             'note_digest': self.shadow.note_digest,
             'outcome': 'SHADOW_COMPUTED' if bound else 'SHADOW_NOT_BOUND',
             'reason': None if bound else self.shadow.reason,
+            'multipayee_allocation': {name: self.shadow.multipayee_allocation(raw)
+                                      for name, raw in _ALLOCATION_FIXTURES.items()},
             'items': items,
             'applied_to_fsm': False,
             'policy_adopted': False,
@@ -1368,8 +1413,6 @@ class CapitalService:
                 result['transport_duplicate'] = True
                 self._note_receipt(body['op'], result)
                 return result
-            if len(self.receipts) >= MAX_OPERATIONS:
-                raise ApiError('SIMULATION_CAPACITY', 409)
             op, case, args = body['op'], body['advance_id'], body['args']
             if type(op) is not str or op not in OPS:
                 self.observability.record_command(op if type(op) is str else None, 'REJECTED', None)
@@ -1378,6 +1421,7 @@ class CapitalService:
                 raise ApiError('SYNTHETIC_ID_REQUIRED')
             if type(args) is not dict or set(args) != OPS[op]:
                 raise ApiError('INVALID_ARGUMENTS')
+            budget = self._command_budget('facade', op, existing_target=case in self.case_fixtures)
             cited = None
             if 'proposal_id' in body:
                 try:
@@ -1423,28 +1467,36 @@ class CapitalService:
                             'policy_digest': self.recovery_policy['policy_digest']}}
             bound = self.case_fixtures.get(case) if op == 'bind_settlement' else None
             apply_args = {'idempotency_key': operation_id, 'args': args, 'bound_settlement_id': bound}
-            check_envelope = operator_reason is not None or self._retains_operator_reason(
-                self.receipts, self.overlay_entries)
             try:
-                if check_envelope or default_entry is not None:
-                    self._require_overlay_bounds()
+                # Plan a stored rejection as well as an acceptance. Copy the live local
+                # book so a changed fixture cannot reprice an earlier journal prefix.
+                pinned = type(self.producer) is PinnedFsmProducer
+                if pinned:
+                    scratch = self.producer.stage()
+                else:
                     scratch = self.producer.restored(before_journal)
-                    try:
-                        projected = {**receipt, **self._f04_outcome(scratch, op, case, apply_args, recovery_context)}
-                        receipts = {**self.receipts, operation_id: {'fingerprint': fingerprint, 'receipt': projected}}
-                        fixtures = self.case_fixtures
-                        if op == 'offer' and projected['outcome'] == 'ACCEPTED':
-                            fixtures = {**fixtures, case: args['fixture_id']}
-                        payload = self._workspace_payload(scratch, receipts, fixtures)
-                    finally:
-                        _release_producer(scratch)
+                try:
+                    projected = {**receipt, **self._f04_outcome(scratch, op, case, apply_args, recovery_context)}
+                    receipts = {**self.receipts, operation_id: {'fingerprint': fingerprint, 'receipt': projected}}
+                    fixtures = self.case_fixtures
                     entries = self.overlay_entries
-                    if default_entry is not None and projected['outcome'] == 'ACCEPTED':
-                        self._overlay_check_capacity(entries, [default_entry], default_entry['sim_day'], payload)
-                        overlay.fold(entries + [default_entry], len(payload['journal']))
-                    elif check_envelope:
-                        self._check_envelope_capacity(payload, entries)
-                receipt.update(self._f04_outcome(self.producer, op, case, apply_args, recovery_context))
+                    if projected['outcome'] == 'ACCEPTED':
+                        if op == 'offer':
+                            fixtures = {**fixtures, case: args['fixture_id']}
+                        if default_entry is not None:
+                            entries = entries + [default_entry]
+                    payload = self._workspace_payload(scratch, receipts, fixtures)
+                    self._check_capacity(budget, entries, payload)
+                finally:
+                    _release_producer(scratch)
+                # The pinned book is the complete local effect. Publish the exact
+                # candidate we measured. Injected adapters and instance overrides
+                # still own their live dispatch (including transport failures).
+                if pinned and 'apply' not in vars(self.producer):
+                    self.producer.publish_staged(scratch)
+                    receipt = projected
+                else:
+                    receipt.update(self._f04_outcome(self.producer, op, case, apply_args, recovery_context))
                 if op == 'offer' and receipt['outcome'] == 'ACCEPTED':
                     self.case_fixtures[case] = args['fixture_id']
             except TransportLost:
@@ -1483,25 +1535,6 @@ class CapitalService:
         except CreditError as exc:
             return {'outcome': 'REJECTED', 'error': exc.code}
         return {'outcome': 'ACCEPTED', 'result': result, **recovery_context}
-
-    @staticmethod
-    def _retains_operator_reason(receipts, entries):
-        return (any('operator_reason' in stored['receipt'] for stored in receipts.values())
-                or any('operator_reason' in entry['payload'] for entry in entries))
-
-    @staticmethod
-    def _envelope_fits(document, bounds):
-        return len(canonical_bytes(document)) <= bounds['ENVELOPE_MAX_BYTES']
-
-    @staticmethod
-    def _entries_fit(entries, bounds):
-        return all(overlay.entry_size(entry) <= bounds['OVERLAY_ENTRY_MAX_BYTES'] for entry in entries)
-
-    def _check_envelope_capacity(self, payload, entries):
-        # Use the same serialization as FileWorkspace.save, including the folded cache.
-        document = envelope(self.storage.writer_instance, payload, overlay.build_section(entries))
-        if not self._envelope_fits(document, self.overlay_bounds):
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'ENVELOPE_MAX_BYTES'})
 
     def _note_receipt(self, op, receipt):
         """Count one returned receipt. A persist failure never reaches this."""
@@ -1588,10 +1621,31 @@ class CapitalService:
     def _overlay_not_bound(self, reason=TERMS_NOT_BOUND):
         return ApiError('NOT_BOUND', 400, {'reason': reason})
 
-    def _require_overlay_bounds(self):
-        if self.overlay_bounds is None:
-            raise self._overlay_not_bound('overlay capacity not bound')
-        return self.overlay_bounds
+    def _command_budget(self, surface, op, *, existing_target=False):
+        if self.capacity_policy is None or self.overlay_bounds is None:
+            raise self._overlay_not_bound('workspace capacity not bound')
+        budget = self.capacity_policy.classify(surface, op, existing_target=existing_target)
+        if budget is None:
+            raise ApiError('UNSUPPORTED_OPERATION')
+        return budget
+
+    def _capacity_diagnostics(self):
+        return capacity.diagnostics(self.capacity_policy, self.receipts, self.overlay_entries,
+                                    MAX_OPERATIONS, self.overlay_bounds)
+
+    def _check_capacity(self, budget, entries, payload=None, *, recording_fact=False):
+        # Measure exactly what the storage port serializes, including the folded cache.
+        if payload is None:
+            payload = self._workspace_payload(self.producer, self.receipts, self.case_fixtures)
+        state = overlay.fold(entries, len(payload['journal']))
+        document = envelope(self.storage.writer_instance, payload, overlay.build_section(entries, state))
+        detail = capacity.evaluate(document, receipt_max=MAX_OPERATIONS, bounds=self.overlay_bounds,
+                                   repayment_bounds=self.repayment_bounds, policy=self.capacity_policy,
+                                   budget=budget, recording_fact=recording_fact)
+        if detail:
+            if 'reason' in detail:
+                raise self._overlay_not_bound(detail['reason'])
+            raise ApiError('SIMULATION_CAPACITY', 409, detail)
 
     def _overlay_subjects(self, entries, *, advance_id=None):
         """One subject per drawn advance. Tier comes from the accepted draw receipt's gate."""
@@ -1621,8 +1675,10 @@ class CapitalService:
             claim = {**claim, 'refund_face': 0}
         return self.terms.ledger_terms(subject['case'], claim, gate=subject['gate'], draw_day=subject['draw_day'])
 
-    def _margin_subjects(self, drawn):
+    def _margin_subjects(self, drawn, state=None):
         """Drawn advances that carry margin terms; the rest are NOT_BOUND for the margin rules."""
+        if state is None:
+            state = overlay.fold(self.overlay_entries)
         provider = getattr(self.terms, 'margin_terms', None)
         if not callable(provider):
             return []
@@ -1631,6 +1687,9 @@ class CapitalService:
             terms = provider(subject['case'], subject['claim'], gate=subject['gate'], draw_day=subject['draw_day'],
                              refund_after_draw=margin.views_mutable(self.fixtures))
             if terms is not None:
+                ref = subject['advance_id']
+                if ref in state.get('maturity_extension', {}):
+                    terms['maturity_day'] = recovery.effective_maturity(state, ref, terms['maturity_day'])
                 out.append({**subject, 'margin': terms})
         return out
 
@@ -1646,35 +1705,19 @@ class CapitalService:
             for item in value:
                 self._overlay_volatile(item, False)
 
-    def _overlay_capacity(self, entries):
+    def _overlay_capacity(self, state):
         bounds = self.overlay_bounds
-        records = sum(1 for entry in entries if entry['kind'] in (overlay.KIND_TERMS, *overlay.MARGIN_KINDS, 'default_anchor', 'acceleration_event'))
+        records = capacity.decision_records(self.overlay_entries)
         return {
-            'label': CAPACITY_LABEL,
-            'entries': {'current': len(entries), 'max': bounds['OVERLAY_MAX_ENTRIES']},
+            'label': CAPACITY_LABEL, 'headroom': self._capacity_diagnostics(),
+            'entries': {'current': len(self.overlay_entries), 'max': bounds['OVERLAY_MAX_ENTRIES']},
             'entry_max_bytes': bounds['OVERLAY_ENTRY_MAX_BYTES'],
             'sim_day_max': bounds['SIM_DAY_MAX'],
             'max_step_days': bounds['max_step_days'],
             'decision_records': {'current': records, 'max': bounds['DECISION_RECORDS_MAX']},
-            'agent_proposals': {'current': 0, 'max': bounds['AGENT_PROPOSALS_MAX']},
+            'agent_proposals': {'current': len(state['sections']['agent_proposals']), 'max': bounds['AGENT_PROPOSALS_MAX']},
             'envelope_max_bytes': bounds['ENVELOPE_MAX_BYTES'],
         }
-
-    def _overlay_check_capacity(self, entries, new, to_day, payload):
-        bounds = self._require_overlay_bounds()
-        if to_day > bounds['SIM_DAY_MAX']:
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'SIM_DAY_MAX'})
-        merged = entries + new
-        if len(merged) > bounds['OVERLAY_MAX_ENTRIES']:
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'OVERLAY_MAX_ENTRIES'})
-        if not self._entries_fit(new, bounds):
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'OVERLAY_ENTRY_MAX_BYTES'})
-        if sum(1 for entry in merged if entry['kind'] in (overlay.KIND_TERMS, *overlay.MARGIN_KINDS, 'default_anchor', 'acceleration_event')) > bounds['DECISION_RECORDS_MAX']:
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'DECISION_RECORDS_MAX'})
-        if self._retains_operator_reason(payload['receipts'], merged):
-            self._check_envelope_capacity(payload, merged)
-        elif overlay.section_size(payload, merged) > bounds['ENVELOPE_MAX_BYTES']:
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'ENVELOPE_MAX_BYTES'})
 
     def _overlay_check_entry_ids(self, entries, new):
         used = {entry['overlay_id'] for entry in entries}
@@ -1709,6 +1752,8 @@ class CapitalService:
 
     def _dispatch_overlay_command(self, body, role):
         principal = Principal(role if type(role) is str else '')
+        if principal.role == 'agent' and type(body) is dict and body.get('op') == overlay.COMMAND_EXTEND:
+            raise ApiError('EXTENSION_AGENT_FORBIDDEN', 403)
         if type(body) is dict and body.get('op') == observation_record.OP:
             if principal.role != 'organizer':
                 raise ApiError('FACT_AGENT_FORBIDDEN' if principal.role == 'agent' else 'FACT_ROLE_FORBIDDEN', 403)
@@ -1726,6 +1771,10 @@ class CapitalService:
         if operator_reason is not None:
             body = {key: value for key, value in body.items() if key != 'operator_reason'}
         self._overlay_volatile(body)
+        if body.get('op') == overlay.COMMAND_EXTEND:
+            if operator_reason is not None:
+                raise ApiError('INVALID_COMMAND')
+            return self._extend_maturity(body, principal)
         if body.get('op') == observation_record.OP:
             return self._post_external_fact(body, principal, operator_reason)
         if type(body.get('op')) is str and body['op'] in slices.COMMANDS:
@@ -1772,6 +1821,7 @@ class CapitalService:
             return prior
         if any(e['overlay_id'] == operation_id for e in self.overlay_entries):
             raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+        budget = self._command_budget('overlay', body['op'])
         status = self._overlay_terms()
         if status is None:
             raise self._overlay_not_bound()
@@ -1796,7 +1846,7 @@ class CapitalService:
         binding = {'terms_version': status['terms_version'], 'status': status['status']}
         # Margin rules journal only against a source whose settlement views can change
         # (a disposable book). Immutable workspace fixtures are reported, never journaled.
-        margin_subjects = self._margin_subjects(drawn) if margin.views_mutable(self.fixtures) else []
+        margin_subjects = self._margin_subjects(drawn, state) if margin.views_mutable(self.fixtures) else []
         cures = margin.plan_cures(state, margin_subjects, operation_id=operation_id,
                                   journal_length=len(journal), day=from_day)
         scheduled = margin.plan_rules(state, margin_subjects, operation_id=operation_id,
@@ -1843,10 +1893,9 @@ class CapitalService:
             new.append(self._plan_recovery_command(command, principal, stepped, self.overlay_entries + new))
         payload = {'receipts': self.receipts, 'journal': journal,
                    'case_fixtures': dict(self.case_fixtures), 'state_digest': self.machine.state_digest()}
-        self._overlay_check_capacity(self.overlay_entries, new, to_day, payload)
         candidate = self.overlay_entries + new
         try:
-            overlay.fold(candidate, len(journal))
+            self._check_capacity(budget, candidate, payload)
         except ValueError:
             raise ApiError('READ_ONLY_INVARIANT', 500)
         try:
@@ -1885,6 +1934,7 @@ class CapitalService:
                         'transport_duplicate': True}
             if body['operation_id'] in self.receipts:
                 raise ApiError('FACT_IDEMPOTENCY_CONFLICT', 409)
+            budget = self._command_budget('overlay', body['op'])
             state = overlay.fold(self.overlay_entries)
             if body['at_sim_day'] != state['sim_day']:
                 raise ApiError('SIM_CLOCK_STALE', 409)
@@ -1897,11 +1947,8 @@ class CapitalService:
             entry = {'overlay_id': body['operation_id'], 'kind': observation_record.KIND,
                      'after_journal_index': len(journal), 'sim_day': state['sim_day'], 'payload': payload}
             candidate = self.overlay_entries + [entry]
-            observation_record.validate_links(candidate, journal, self.fixtures, policy)
-            self._overlay_check_capacity(self.overlay_entries, [entry], state['sim_day'],
-                                         self._workspace_payload(self.producer, self.receipts, self.case_fixtures))
-            if len(self.receipts) + sum(e['kind'] == observation_record.KIND for e in candidate) > MAX_OPERATIONS:
-                raise ApiError('SIMULATION_CAPACITY', 409, {'scope': 'external_facts'})
+            observation_record.validate_facts(candidate, journal, self.fixtures, policy)
+            self._check_capacity(budget, candidate, recording_fact=True)
             self._persist(candidate)
             self.overlay_entries = candidate
             return {**self._overlay_receipt_common(principal), **observation_record.receipt(entry),
@@ -2041,10 +2088,12 @@ class CapitalService:
                 return {**self._overlay_receipt_common(principal), **prior, 'transport_duplicate': True}
             if any(e['overlay_id'] == body['operation_id'] for e in self.overlay_entries) or body['operation_id'] in self.receipts:
                 raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+            state = overlay.fold(self.overlay_entries)
+            budget = self._command_budget('overlay', command['op'],
+                                          existing_target=command.get('slice_id') in slices.registry(state))
             index = len(self.machine.export_journal())
             if command['op'] == 'open_slice' and command['expected_after_journal_index'] != index:
                 raise ApiError('REGISTRY_STALE_CAS', 409)
-            state = overlay.fold(self.overlay_entries)
             if command['at_sim_day'] != state['sim_day']:
                 raise ApiError('SIM_CLOCK_STALE', 409)
             if self.slice_policy is None or self._overlay_terms() is None:
@@ -2090,15 +2139,13 @@ class CapitalService:
             payload = {**ident, 'command': command, 'policy': context['policy'], 'witness': context['witness']}
             # A follow-up's context contains the proposal's stamped policy.
             reason_bounds = self.slice_policy.get('bounds')
+            slices.check_capacity(state, kind, ident, self.slice_policy, operator_reason)
             if operator_reason is not None:
-                slices.check_reason_capacity(operator_reason, reason_bounds)
                 payload['operator_reason'] = operator_reason
             entry = slices.entry(body['operation_id'], kind, state, index, payload)
             candidate = self.overlay_entries + additions + [entry]
-            overlay.fold(candidate, index)
             slices.validate_links(candidate, self.machine.export_journal(), self.fixtures, reason_bounds=reason_bounds)
-            self._overlay_check_capacity(self.overlay_entries, additions + [entry], state['sim_day'],
-                                         self._workspace_payload(self.producer, self.receipts, self.case_fixtures))
+            self._check_capacity(budget, candidate)
             try:
                 self._persist(candidate)
             except WorkspaceError as exc:
@@ -2190,7 +2237,7 @@ class CapitalService:
             terms = self.terms.margin_terms(subject['case'], subject['claim'], gate=subject['gate'], draw_day=subject['draw_day'], refund_after_draw=margin.views_mutable(self.fixtures))
             if terms is None:
                 raise self._overlay_not_bound()
-            payload.update(principal_krw=subject['principal'], maturity_before=terms['maturity_day'],
+            payload.update(principal_krw=subject['principal'], maturity_before=recovery.effective_maturity(state, subject['advance_id'], terms['maturity_day']),
                            authority=self._recovery_authorize(principal.role, command['approvals'], subject['principal'], command.get('proposal_id')))
         else:
             a = recovery.anchor(state, ref)
@@ -2209,6 +2256,69 @@ class CapitalService:
         except recovery.RecoveryError as exc:
             raise ApiError(exc.code, exc.status) from exc
 
+    def _extend_maturity(self, body, principal):
+        if set(body) - {'proposal_id'} != {'instance_id', 'operation_id', 'op', 'advance_ref',
+                                          'at_sim_day', 'extension_days', 'approvals'}:
+            raise ApiError('INVALID_COMMAND')
+        if body['instance_id'] != self.instance_id:
+            raise ApiError('SESSION_CHANGED', 409)
+        key, ref, day = body['operation_id'], body['advance_ref'], body['at_sim_day']
+        if type(key) is not str or not _OVERLAY_ID.fullmatch(key):
+            raise ApiError('INVALID_OPERATION_ID')
+        self._require_day(day)
+        if type(ref) is not str or not _ADVANCE_REF.fullmatch(ref) or type(body['extension_days']) is not int:
+            raise ApiError('INVALID_ARGUMENTS')
+        try:
+            labels = extension.approvals(body['approvals'])
+        except ValueError as exc:
+            raise ApiError('INVALID_ARGUMENTS') from exc
+        authority = {'role': 'HUMAN_OPERATOR', 'approvals': labels}
+        if 'proposal_id' in body:
+            if type(body['proposal_id']) is not str or not recovery.LABEL.fullmatch(body['proposal_id']):
+                raise ApiError('INVALID_ARGUMENTS')
+            authority['proposal_id'] = body['proposal_id']
+        prior = self._overlay_operation_receipt(self.overlay_entries, key)
+        if prior is not None:
+            if (prior['op'] != overlay.COMMAND_EXTEND or prior['entry']['authority'] != authority
+                    or any(prior[k] != body[k] for k in ('advance_ref', 'at_sim_day', 'extension_days'))):
+                raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+            return {**prior, **self._overlay_receipt_common(principal), 'transport_duplicate': True}
+        self._overlay_check_entry_ids(self.overlay_entries, [{'overlay_id': key}])
+        state = overlay.fold(self.overlay_entries)
+        if day != state['sim_day']:
+            raise ApiError('SIM_CLOCK_STALE', 409, {'sim_day': state['sim_day']})
+        if not self._overlay_terms() or not self.extension_policy:
+            raise self._overlay_not_bound('maturity extension not bound')
+        drawn = self._overlay_subjects(self.overlay_entries, advance_id=ref)
+        if not drawn:
+            raise ApiError('EXTENSION_NOT_LIVE', 409)
+        subject = drawn[0]
+        ledger = self._ledger_terms(subject)
+        option = extension.quote(state, subject, ledger and ledger['maturity_day'],
+                                 self.extension_policy, body['extension_days'])
+        reason = option['reason']
+        if reason == 'NOT_BOUND':
+            raise self._overlay_not_bound()
+        if reason:
+            code = 'EXTENSION_LIMIT' if reason == 'EXTENSION_ALREADY_USED' else reason
+            detail = {'reason': reason}
+            if reason == 'EXTENSION_CAP_EXCEEDED':
+                detail.update({k: option[k] for k in ('min_admissible_extension_days', 'max_admissible_extension_days')})
+            raise ApiError(code, 409, detail)
+        if len(labels) < option['approvals_required']:
+            raise ApiError('TWO_PERSON_REQUIRED' if option['approvals_required'] > 1 else 'HUMAN_APPROVAL_REQUIRED', 409)
+        entry = extension.make_entry(body, authority, subject, ledger, state, len(self.machine.export_journal()),
+                                     self.extension_policy, option)
+        candidate = self.overlay_entries + [entry]
+        self._check_capacity(self._command_budget('overlay', body['op'], existing_target=True), candidate)
+        try:
+            self._persist(candidate)
+        except WorkspaceError as exc:
+            self.workspace_status = exc.code
+            raise ApiError(exc.code, 503) from exc
+        self.overlay_entries = candidate
+        return {**extension.receipt(entry), **self._overlay_receipt_common(principal), 'transport_duplicate': False}
+
     def _post_recovery_command(self, body, principal, operator_reason):
         command = self._validate_recovery_command(body, principal)
         prior = self._overlay_operation_receipt(self.overlay_entries, body['operation_id'])
@@ -2218,6 +2328,7 @@ class CapitalService:
             return {**prior, **self._overlay_receipt_common(principal), 'transport_duplicate': True}
         if any(e['overlay_id'] == body['operation_id'] for e in self.overlay_entries):
             raise ApiError('IDEMPOTENCY_CONFLICT', 409)
+        budget = self._command_budget('overlay', body['op'], existing_target=body['advance_ref'] in self.case_fixtures)
         state = overlay.fold(self.overlay_entries)
         if state['terms_binding'] is None:
             raise self._overlay_not_bound('overlay not active')
@@ -2225,9 +2336,7 @@ class CapitalService:
         if operator_reason is not None:
             entry['payload']['operator_reason'] = operator_reason
         candidate = self.overlay_entries + [entry]
-        overlay.fold(candidate, len(self.machine.export_journal()))
-        self._overlay_check_capacity(self.overlay_entries, [entry], state['sim_day'],
-                                     self._workspace_payload(self.producer, self.receipts, self.case_fixtures))
+        self._check_capacity(budget, candidate)
         try:
             self._persist(candidate)
         except WorkspaceError as exc:
@@ -2280,6 +2389,7 @@ class CapitalService:
             prior.update(self._overlay_receipt_common(principal), f04_journal_written=prior['f04'] is not None,
                          transport_duplicate=True)
             return prior
+        budget = self._command_budget('overlay', body['op'], existing_target=ref in self.case_fixtures)
         if proposal is not None:
             try:
                 self.agent_lane.reference('repay', {'amount': amount}, proposal)
@@ -2333,8 +2443,6 @@ class CapitalService:
         if part > 0:
             if type(self.producer) is not PinnedFsmProducer:
                 raise ApiError('REPAYMENT_PRODUCER_UNSUPPORTED', 409)
-            if len(self.receipts) >= MAX_OPERATIONS:
-                raise ApiError('SIMULATION_CAPACITY', 409)
             f04_id = f04_repayment_operation_id(operation_id)
             # Rejected first results occupy IDs even though they are absent from the F04 journal.
             if f04_id in self.receipts:
@@ -2363,17 +2471,14 @@ class CapitalService:
             denominator=denominator, principal_before=subject['principal'],
             terms_version=status['terms_version'], split=split, f04=f04, evidence_ref=evidence, proposal_id=proposal,
             operator_reason=operator_reason)
-        if not self._repayment_entry_fits(entry):
-            raise ApiError('SIMULATION_CAPACITY', 409, {'bound': 'REPAYMENT_ENTRY_MAX_BYTES'})
         candidate = self.overlay_entries + [entry]
+        receipts = self.receipts if f04_stored is None else {**self.receipts, f04[0]: f04_stored}
         try:
-            overlay.fold(candidate, len(scratch_journal))
+            self._check_capacity(budget, candidate, {
+                'receipts': receipts, 'journal': scratch_journal, 'case_fixtures': dict(self.case_fixtures),
+                'state_digest': self.machine.state_digest() if scratch_digest is None else scratch_digest})
         except ValueError:
             raise ApiError('READ_ONLY_INVARIANT', 500)
-        receipts = self.receipts if f04_stored is None else {**self.receipts, f04[0]: f04_stored}
-        self._overlay_check_capacity(self.overlay_entries, [entry], state['sim_day'], {
-            'receipts': receipts, 'journal': scratch_journal, 'case_fixtures': dict(self.case_fixtures),
-            'state_digest': self.machine.state_digest() if scratch_digest is None else scratch_digest})
         if part > 0:
             try:
                 self.producer.apply('repay', ref, idempotency_key=f04[0], args=args, bound_settlement_id=None)
@@ -2445,6 +2550,10 @@ class CapitalService:
                'interest_paid_krw': paid_interest, 'default_interest_paid_krw': paid_default,
                'unapplied_cash_krw': paid['unapplied_cash_krw'] if paid else 0,
                'accrued_through_sim_day': recorded['last_accrued_day'] if recorded else subject['draw_day']}
+        fact = state.get('maturity_extension', {}).get(advance_id)
+        if fact:
+            row.update(maturity_extended=True, original_maturity_sim_day=fact['payload']['original_maturity_sim_day'],
+                       extension_days=fact['payload']['extension_days'])
         if self.overlay_entries:
             row['close_gate'] = overlay.advance_gate(state, advance_id)
         if recorded:
@@ -2520,7 +2629,7 @@ class CapitalService:
                     'entry_count': state['entry_count'],
                     'interest_payments': self._interest_payments(state, status), 'export': 'INCLUDED_IN_MANIFEST_V3' if self.overlay_entries else 'ABSENT_WHEN_EMPTY',
                     'f04_journal_written': False, 'workspace_status': self.workspace_status,
-                    'capacity': 'NOT_BOUND' if self.overlay_bounds is None else self._overlay_capacity(self.overlay_entries),
+                    'capacity': 'NOT_BOUND' if self.overlay_bounds is None else self._overlay_capacity(state),
                     'advances': [], 'warnings': self._overlay_warnings(),
                 }
                 if self.overlay_entries:
@@ -2533,7 +2642,12 @@ class CapitalService:
                         or state['terms_binding']['terms_version'] == status['terms_version'])
                     drawn = self._overlay_subjects(self.overlay_entries)
                     body['advances'] = [self._overlay_row(subject, state, status) for subject in drawn]
-                    margin_subjects = self._margin_subjects(drawn)
+                    # Command availability is transient. Keep it out of the recorded ledger row and dossier.
+                    body['extension_options'] = [
+                        {'advance_id': subject['advance_id'],
+                         **extension.quote(state, subject, row.get('maturity_day'), self.extension_policy)}
+                        for subject, row in zip(drawn, body['advances'])]
+                    margin_subjects = self._margin_subjects(drawn, state)
                     mutable = margin.views_mutable(self.fixtures)
                     by_id = margin.row_blocks(state, margin_subjects, mutable=mutable)
                     body['margin'] = margin.status_block(
@@ -2632,7 +2746,11 @@ class CapitalService:
         covenant folds share, so every read folds the same book at the same sim_day."""
         overlay_state = overlay.fold(self.overlay_entries)
         drawn = self._overlay_subjects(self.overlay_entries)
-        margin_subjects = self._margin_subjects(drawn)
+        for subject in drawn:
+            ref = subject['advance_id']
+            if ref in overlay_state.get('maturity_extension', {}):
+                subject['extended_maturity'] = recovery.effective_maturity(overlay_state, ref, None)
+        margin_subjects = self._margin_subjects(drawn, overlay_state)
         mutable = margin.views_mutable(self.fixtures)
         margin_rows = margin.row_blocks(overlay_state, margin_subjects, mutable=mutable)
         margin_block = margin.status_block(
@@ -2930,6 +3048,9 @@ class CapitalService:
                 drawn = self._overlay_subjects(self.overlay_entries)
                 posted = {advance_id: row['posted_contract_krw'] + row['posted_default_krw']
                           for advance_id, row in state['advances'].items()}
+                for subject in drawn:
+                    subject['extended'] = extension.projection(state, self.overlay_entries, self.terms,
+                                                               subject['advance_id'], subject['principal'])
                 body = forecast.build(drawn, terms=self.terms, sim_day=sim_day,
                                       expected_settlement_cash_day=expected_settlement_cash_day,
                                       posted_interest=posted)

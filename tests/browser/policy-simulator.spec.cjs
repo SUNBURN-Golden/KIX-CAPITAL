@@ -23,6 +23,13 @@ test('adopted order is shown beside fixture orders and the page does not POST', 
     expect(simulation.body.funds_executed).toBe(false);
     expect(simulation.body.workspace_mutated).toBe(false);
     expect(simulation.body.comparison).toHaveLength(3);
+    const shadow = await getJson(base, '/api/policy/shadow');
+    expect(shadow.status).toBe(200);
+    expect(shadow.body.items).toHaveLength(5);
+    const cut = shadow.body.multipayee_allocation['fx-shortfall'];
+    expect(cut.mode).toBe('SHADOW_NOT_APPLIED');
+    expect(cut.effects_applied).toBe(false);
+    expect(cut.rows.map(row => row.shadow_allocation_krw)).toEqual([0, 3, 2]);
     await expect(page.locator('#policy-head th[data-kind="DECIDED"]')).toHaveCount(1);
     await expect(page.locator('#policy-head th[data-kind="FIXTURE"]')).toHaveCount(2);
     const decided = simulation.body.comparison.find(row => row.kind === 'DECIDED');
@@ -63,6 +70,13 @@ test('undecided allocation stays comparison-only', async ({page}) => {
     const simulation = await getJson(base, '/api/policy/simulation');
     expect(simulation.body.outcome).toBe('POLICY_UNDECIDED');
     expect(simulation.body.decided).toBeNull();
+    const shadow = await getJson(base, '/api/policy/shadow');
+    expect(shadow.status).toBe(200);
+    for (const cut of Object.values(shadow.body.multipayee_allocation)) {
+      expect(cut.adapter_outcome).toBe('NOT_BOUND');
+      expect(cut.shadow_total_allocated_krw).toBeNull();
+      expect(cut.policy_refs.settlement.notes_source).toBe('OVERRIDE_FILE');
+    }
     expect(simulation.body.comparison.every(row => row.kind === 'FIXTURE')).toBe(true);
     expect(posts).toEqual([]);
   } finally {

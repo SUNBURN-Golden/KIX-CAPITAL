@@ -123,7 +123,7 @@ def advance_rows(drawn, terms, sim_day):
         case, outstanding = subject['case'], subject['principal']
         ledger = terms.ledger_terms(case, subject['claim'], gate=subject['gate'], draw_day=subject['draw_day'])
         tier = TIER_NONE if ledger is None else ledger['tier']
-        maturity = subject['draw_day'] + standard
+        maturity = subject.get('extended_maturity', subject['draw_day'] + standard)
         phase = case['phase']
         past_due = outstanding > 0 and phase != _DEFAULTED and sim_day > maturity
         reserve_class = reserve_bucket(weights, tier, defaulted=phase == _DEFAULTED, past_due=past_due)

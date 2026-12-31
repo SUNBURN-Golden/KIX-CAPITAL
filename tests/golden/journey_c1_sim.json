@@ -1,0 +1,1301 @@
+{
+  "digest": "f6c8505bccbb463f75fedc09671faefd0bfe9d8c69e6c49f7573392e7d9d340b",
+  "funds_executed": false,
+  "integrated": false,
+  "journey": "C1-sim",
+  "label": "SIMULATED",
+  "qualification_claimed": false,
+  "seed": "CAPITAL-SIM-JOURNEYS-V1",
+  "step_count": 48,
+  "steps": [
+    {
+      "expect": [
+        200,
+        "ACCEPTED",
+        null
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "op": "offer"
+      },
+      "kind": "HTTP",
+      "n": 1,
+      "name": "offer",
+      "status": [
+        200,
+        "ACCEPTED",
+        null
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "ACCEPTED",
+        null
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "op": "approve"
+      },
+      "kind": "HTTP",
+      "n": 2,
+      "name": "approve",
+      "status": [
+        200,
+        "ACCEPTED",
+        null
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "ACCEPTED",
+        null
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "op": "bind_settlement"
+      },
+      "kind": "HTTP",
+      "n": 3,
+      "name": "bind_settlement",
+      "status": [
+        200,
+        "ACCEPTED",
+        null
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "ACCEPTED",
+        null
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "op": "draw"
+      },
+      "kind": "HTTP",
+      "n": 4,
+      "name": "draw",
+      "status": [
+        200,
+        "ACCEPTED",
+        null
+      ]
+    },
+    {
+      "expect": [
+        [
+          "observe_settlement_statement",
+          true
+        ],
+        [
+          "bind_refund",
+          true
+        ]
+      ],
+      "facts": {
+        "label": "SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT",
+        "organizer_face_krw": 95000,
+        "refund_face_krw": 40000,
+        "scope": "DISPOSABLE_BOOK_ONLY"
+      },
+      "kind": "SETTLEMENT_EVENT",
+      "n": 5,
+      "name": "C1 refund before distribution",
+      "status": [
+        [
+          "observe_settlement_statement",
+          true
+        ],
+        [
+          "bind_refund",
+          true
+        ]
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "facts": {
+        "sim_day": 1
+      },
+      "kind": "HTTP",
+      "n": 6,
+      "name": "advance_day 0->1",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": [
+        "CALLED",
+        46750,
+        6
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": null,
+        "interest_rebased": false,
+        "margin_state": "CALLED",
+        "principal_outstanding_krw": 48000
+      },
+      "kind": "AUDIT",
+      "n": 7,
+      "name": "C1 call on reduced base",
+      "status": [
+        "CALLED",
+        46750,
+        6
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "facts": {
+        "sim_day": 6
+      },
+      "kind": "HTTP",
+      "n": 8,
+      "name": "advance_day 1->6",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": [
+        "AT_DEADLINE",
+        "CALLED",
+        6,
+        6,
+        true,
+        "ADMISSIBLE_AT_SNAPSHOT",
+        false,
+        false,
+        true,
+        true
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "input_digest": "d418441c5879cfb943d712d365e417e8d5bf1df29f51e57ea13c177428ec0c77",
+        "journal_count": 4,
+        "overlay_entry_count": 6,
+        "overlay_state_digest": "5a2d88df2088e7168b0cc08475ac67addfc6e8a154403ccb7dbfe30053f8e05d",
+        "quote_digest": "c73e8641a3a3e4491d01394dccdbee979e9f9f701ff08397ac7e265bec38c490",
+        "state_digest": "5e17070a01af425f0b91246a7e78ef2f985c85b00138da49ec095d8a8df324e4",
+        "terms_version": "CAPITAL-TERMS-V1"
+      },
+      "kind": "AUDIT",
+      "n": 9,
+      "name": "C1 read-only deadline quote",
+      "status": [
+        "AT_DEADLINE",
+        "CALLED",
+        6,
+        6,
+        true,
+        "ADMISSIBLE_AT_SNAPSHOT",
+        false,
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        55000,
+        46750,
+        48000,
+        1250,
+        55,
+        0,
+        1305,
+        1250,
+        true
+      ],
+      "facts": {
+        "base_krw": 46750,
+        "default_interest_due_krw": 0,
+        "eligible_face_krw": 55000,
+        "eligible_held_cash_krw": 0,
+        "gross_repayment_resources_krw": 1305,
+        "held_cash_applied_krw": 0,
+        "interest_due_krw": 55,
+        "minimum_new_cash_krw": 1305,
+        "outstanding_principal_krw": 48000,
+        "posted_interest_due_krw": 55,
+        "required_principal_reduction_krw": 1250
+      },
+      "kind": "AUDIT",
+      "n": 10,
+      "name": "C1 minimum includes posted interest",
+      "status": [
+        55000,
+        46750,
+        48000,
+        1250,
+        55,
+        0,
+        1305,
+        1250,
+        true
+      ]
+    },
+    {
+      "expect": [
+        true,
+        true,
+        true
+      ],
+      "facts": {
+        "input_digest": "d418441c5879cfb943d712d365e417e8d5bf1df29f51e57ea13c177428ec0c77",
+        "journal_count": 4,
+        "overlay_entry_count": 6,
+        "overlay_state_digest": "5a2d88df2088e7168b0cc08475ac67addfc6e8a154403ccb7dbfe30053f8e05d",
+        "quote_digest": "c73e8641a3a3e4491d01394dccdbee979e9f9f701ff08397ac7e265bec38c490",
+        "state_digest": "5e17070a01af425f0b91246a7e78ef2f985c85b00138da49ec095d8a8df324e4"
+      },
+      "kind": "AUDIT",
+      "n": 11,
+      "name": "sufficient same deadline cut",
+      "status": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "kind": "HTTP",
+      "n": 12,
+      "name": "c1-sufficient-pay",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": {
+        "default_interest_krw": 0,
+        "interest_krw": 55,
+        "principal_krw": 1250,
+        "unapplied_after_krw": 0
+      },
+      "kind": "AUDIT",
+      "n": 13,
+      "name": "c1-sufficient-pay allocation",
+      "status": {
+        "default_interest_krw": 0,
+        "interest_krw": 55,
+        "principal_krw": 1250,
+        "unapplied_after_krw": 0
+      }
+    },
+    {
+      "expect": [
+        "organizer",
+        false,
+        false,
+        true,
+        "repayment",
+        "c1-sufficient-pay",
+        6,
+        5,
+        true,
+        1305
+      ],
+      "facts": {
+        "advance_ref": "sim-c1-a",
+        "allocation": {
+          "default_interest_krw": 0,
+          "interest_krw": 55,
+          "principal_krw": 1250,
+          "unapplied_after_krw": 0
+        },
+        "amount_krw": 1305,
+        "f04_operation_id": "rp-4842d641994db97e6832bb377d32c3de",
+        "f04_receipt_ref": "repay-rp-4842d641994db97e6832bb377d32c3de",
+        "operation_id": "c1-sufficient-pay",
+        "payment_day": 6
+      },
+      "kind": "AUDIT",
+      "n": 14,
+      "name": "sufficient linked payment",
+      "status": [
+        "organizer",
+        false,
+        false,
+        true,
+        "repayment",
+        "c1-sufficient-pay",
+        6,
+        5,
+        true,
+        1305
+      ]
+    },
+    {
+      "expect": [
+        true,
+        "ACCEPTED",
+        false,
+        true,
+        1250,
+        46750,
+        1250
+      ],
+      "facts": {
+        "journal_count": 5,
+        "operation_id": "rp-4842d641994db97e6832bb377d32c3de",
+        "overlay_entry_count": 7,
+        "overlay_state_digest": "c5f532fb73fa29e59e8901c174dc323daa008e8b191bc7218cdf16556dfc4a38",
+        "principal_after_krw": 46750,
+        "principal_before_krw": 48000,
+        "repay_id": "repay-rp-4842d641994db97e6832bb377d32c3de",
+        "state_digest": "b9443d99deb3b0b124993e042fcb483372d0d9a247456c6d06b51dde1cf0c597"
+      },
+      "kind": "AUDIT",
+      "n": 15,
+      "name": "sufficient one F04 principal movement",
+      "status": [
+        true,
+        "ACCEPTED",
+        false,
+        true,
+        1250,
+        46750,
+        1250
+      ]
+    },
+    {
+      "expect": [
+        46750,
+        0,
+        "CALLED",
+        "NO_REDUCTION_REQUIRED",
+        0,
+        true
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": null,
+        "input_digest": "91f3452b64f87f4db5688813db63ea81bfacefe86c73bfe728c40fc88dc9e849",
+        "interest_rebased": false,
+        "margin_state": "CALLED",
+        "principal_outstanding_krw": 46750,
+        "sim_day": 6
+      },
+      "kind": "AUDIT",
+      "n": 16,
+      "name": "sufficient payment before evaluation",
+      "status": [
+        46750,
+        0,
+        "CALLED",
+        "NO_REDUCTION_REQUIRED",
+        0,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "facts": {
+        "sim_day": 7
+      },
+      "kind": "HTTP",
+      "n": 17,
+      "name": "sufficient evaluate",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": [
+        [
+          "margin_cure",
+          6
+        ],
+        [
+          "clock",
+          7
+        ],
+        [
+          "interest_posting",
+          7
+        ]
+      ],
+      "kind": "AUDIT",
+      "n": 18,
+      "name": "sufficient evaluation order",
+      "status": [
+        [
+          "margin_cure",
+          6
+        ],
+        [
+          "clock",
+          7
+        ],
+        [
+          "interest_posting",
+          7
+        ]
+      ]
+    },
+    {
+      "expect": [
+        "DRAWN",
+        "CURED",
+        0,
+        [
+          "MARGIN_CALL",
+          "MARGIN_CURE"
+        ],
+        6
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": null,
+        "events": [
+          {
+            "advance_id": "sim-c1-a",
+            "base_krw": 46750,
+            "cure_deadline": 6,
+            "outstanding_krw": 48000,
+            "overlay_id": "c1-call:margin:sim-c1-a:margin_call",
+            "record": "MARGIN_CALL",
+            "sim_day": 1
+          },
+          {
+            "advance_id": "sim-c1-a",
+            "base_krw": 46750,
+            "cure_option": "PARTIAL_REPAY_TO_WITHIN_BASE",
+            "outstanding_krw": 46750,
+            "overlay_id": "c1-sufficient-evaluate:margin:sim-c1-a:margin_cure",
+            "record": "MARGIN_CURE",
+            "sim_day": 6
+          }
+        ],
+        "interest_rebased": false,
+        "margin_state": "CURED",
+        "principal_outstanding_krw": 46750
+      },
+      "kind": "AUDIT",
+      "n": 19,
+      "name": "sufficient recorded result",
+      "status": [
+        "DRAWN",
+        "CURED",
+        0,
+        [
+          "MARGIN_CALL",
+          "MARGIN_CURE"
+        ],
+        6
+      ]
+    },
+    {
+      "expect": [
+        200,
+        true,
+        true,
+        true,
+        true
+      ],
+      "facts": {
+        "operation_id": "c1-sufficient-pay"
+      },
+      "kind": "AUDIT",
+      "n": 20,
+      "name": "sufficient known payment replay",
+      "status": [
+        200,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        true,
+        true
+      ],
+      "facts": {
+        "journal_count": 5,
+        "overlay_entry_count": 10,
+        "overlay_state_digest": "4a978d81084cd345b7222f4844483e2f4a29d2aca751f4873d88097404c24ee1",
+        "state_digest": "b9443d99deb3b0b124993e042fcb483372d0d9a247456c6d06b51dde1cf0c597"
+      },
+      "kind": "AUDIT",
+      "n": 21,
+      "name": "sufficient conflicting amount has no effect",
+      "status": [
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        true,
+        true,
+        true
+      ],
+      "facts": {
+        "input_digest": "d418441c5879cfb943d712d365e417e8d5bf1df29f51e57ea13c177428ec0c77",
+        "journal_count": 4,
+        "overlay_entry_count": 6,
+        "overlay_state_digest": "5a2d88df2088e7168b0cc08475ac67addfc6e8a154403ccb7dbfe30053f8e05d",
+        "quote_digest": "c73e8641a3a3e4491d01394dccdbee979e9f9f701ff08397ac7e265bec38c490",
+        "state_digest": "5e17070a01af425f0b91246a7e78ef2f985c85b00138da49ec095d8a8df324e4"
+      },
+      "kind": "AUDIT",
+      "n": 22,
+      "name": "short same deadline cut",
+      "status": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "kind": "HTTP",
+      "n": 23,
+      "name": "c1-short-pay",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": {
+        "default_interest_krw": 0,
+        "interest_krw": 55,
+        "principal_krw": 1249,
+        "unapplied_after_krw": 0
+      },
+      "kind": "AUDIT",
+      "n": 24,
+      "name": "c1-short-pay allocation",
+      "status": {
+        "default_interest_krw": 0,
+        "interest_krw": 55,
+        "principal_krw": 1249,
+        "unapplied_after_krw": 0
+      }
+    },
+    {
+      "expect": [
+        "organizer",
+        false,
+        false,
+        true,
+        "repayment",
+        "c1-short-pay",
+        6,
+        5,
+        true,
+        1304
+      ],
+      "facts": {
+        "advance_ref": "sim-c1-a",
+        "allocation": {
+          "default_interest_krw": 0,
+          "interest_krw": 55,
+          "principal_krw": 1249,
+          "unapplied_after_krw": 0
+        },
+        "amount_krw": 1304,
+        "f04_operation_id": "rp-ef58afa5bc8c4dbb942663a9af6d3696",
+        "f04_receipt_ref": "repay-rp-ef58afa5bc8c4dbb942663a9af6d3696",
+        "operation_id": "c1-short-pay",
+        "payment_day": 6
+      },
+      "kind": "AUDIT",
+      "n": 25,
+      "name": "short linked payment",
+      "status": [
+        "organizer",
+        false,
+        false,
+        true,
+        "repayment",
+        "c1-short-pay",
+        6,
+        5,
+        true,
+        1304
+      ]
+    },
+    {
+      "expect": [
+        true,
+        "ACCEPTED",
+        false,
+        true,
+        1249,
+        46751,
+        1249
+      ],
+      "facts": {
+        "journal_count": 5,
+        "operation_id": "rp-ef58afa5bc8c4dbb942663a9af6d3696",
+        "overlay_entry_count": 7,
+        "overlay_state_digest": "0854e4b634469041b7f66950f4c02a922df070c0cda7b64e86d74091187eec06",
+        "principal_after_krw": 46751,
+        "principal_before_krw": 48000,
+        "repay_id": "repay-rp-ef58afa5bc8c4dbb942663a9af6d3696",
+        "state_digest": "614529cc52629cf9b144c4cbe56df1f0d671c8187b21c0e4da8fb8d29594565a"
+      },
+      "kind": "AUDIT",
+      "n": 26,
+      "name": "short one F04 principal movement",
+      "status": [
+        true,
+        "ACCEPTED",
+        false,
+        true,
+        1249,
+        46751,
+        1249
+      ]
+    },
+    {
+      "expect": [
+        46751,
+        -1,
+        "CALLED",
+        "AT_DEADLINE",
+        1,
+        true
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": null,
+        "input_digest": "6234c7151f1d97dbe891452847c501d37a35f3f4e12bf51ea232bbd081ba741c",
+        "interest_rebased": false,
+        "margin_state": "CALLED",
+        "principal_outstanding_krw": 46751,
+        "sim_day": 6
+      },
+      "kind": "AUDIT",
+      "n": 27,
+      "name": "short payment before evaluation",
+      "status": [
+        46751,
+        -1,
+        "CALLED",
+        "AT_DEADLINE",
+        1,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "facts": {
+        "sim_day": 7
+      },
+      "kind": "HTTP",
+      "n": 28,
+      "name": "short evaluate",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": [
+        [
+          "clock",
+          7
+        ],
+        [
+          "interest_posting",
+          7
+        ],
+        [
+          "margin_acceleration",
+          7
+        ]
+      ],
+      "kind": "AUDIT",
+      "n": 29,
+      "name": "short evaluation order",
+      "status": [
+        [
+          "clock",
+          7
+        ],
+        [
+          "interest_posting",
+          7
+        ],
+        [
+          "margin_acceleration",
+          7
+        ]
+      ]
+    },
+    {
+      "expect": [
+        "DRAWN",
+        "ACCELERATED",
+        -1,
+        [
+          "MARGIN_CALL",
+          "MARGIN_ACCELERATION"
+        ],
+        7
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": 17,
+        "events": [
+          {
+            "advance_id": "sim-c1-a",
+            "base_krw": 46750,
+            "cure_deadline": 6,
+            "outstanding_krw": 48000,
+            "overlay_id": "c1-call:margin:sim-c1-a:margin_call",
+            "record": "MARGIN_CALL",
+            "sim_day": 1
+          },
+          {
+            "advance_id": "sim-c1-a",
+            "default_eligible_day": 17,
+            "maturity_after": 6,
+            "maturity_before": 60,
+            "outstanding_krw": 46751,
+            "overlay_id": "c1-short-evaluate:margin:sim-c1-a:margin_acceleration",
+            "record": "MARGIN_ACCELERATION",
+            "sim_day": 7
+          }
+        ],
+        "interest_rebased": true,
+        "margin_state": "ACCELERATED",
+        "principal_outstanding_krw": 46751
+      },
+      "kind": "AUDIT",
+      "n": 30,
+      "name": "short recorded result",
+      "status": [
+        "DRAWN",
+        "ACCELERATED",
+        -1,
+        [
+          "MARGIN_CALL",
+          "MARGIN_ACCELERATION"
+        ],
+        7
+      ]
+    },
+    {
+      "expect": [
+        200,
+        true,
+        true,
+        true,
+        true
+      ],
+      "facts": {
+        "operation_id": "c1-short-pay"
+      },
+      "kind": "AUDIT",
+      "n": 31,
+      "name": "short known payment replay",
+      "status": [
+        200,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        true,
+        true
+      ],
+      "facts": {
+        "journal_count": 5,
+        "overlay_entry_count": 10,
+        "overlay_state_digest": "8c5fee41cdc1e1afacf1fd5d6c492b8ebdc6d7a3f8216974a8110ac133c5d43f",
+        "state_digest": "614529cc52629cf9b144c4cbe56df1f0d671c8187b21c0e4da8fb8d29594565a"
+      },
+      "kind": "AUDIT",
+      "n": 32,
+      "name": "short conflicting amount has no effect",
+      "status": [
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        true,
+        true,
+        true
+      ],
+      "facts": {
+        "input_digest": "d418441c5879cfb943d712d365e417e8d5bf1df29f51e57ea13c177428ec0c77",
+        "journal_count": 4,
+        "overlay_entry_count": 6,
+        "overlay_state_digest": "5a2d88df2088e7168b0cc08475ac67addfc6e8a154403ccb7dbfe30053f8e05d",
+        "quote_digest": "c73e8641a3a3e4491d01394dccdbee979e9f9f701ff08397ac7e265bec38c490",
+        "state_digest": "5e17070a01af425f0b91246a7e78ef2f985c85b00138da49ec095d8a8df324e4"
+      },
+      "kind": "AUDIT",
+      "n": 33,
+      "name": "late same deadline cut",
+      "status": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "facts": {
+        "sim_day": 7
+      },
+      "kind": "HTTP",
+      "n": 34,
+      "name": "late missed deadline",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": [
+        "ACCELERATED",
+        6,
+        true,
+        "ALREADY_ACCELERATED",
+        null,
+        true
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": 17,
+        "input_digest": "5437799134eb401b62b5c72be7decce91775138fd7c06e4b5eab905cdbfa4a2a",
+        "interest_rebased": true,
+        "margin_state": "ACCELERATED",
+        "principal_outstanding_krw": 48000
+      },
+      "kind": "AUDIT",
+      "n": 35,
+      "name": "late acceleration precedes payment",
+      "status": [
+        "ACCELERATED",
+        6,
+        true,
+        "ALREADY_ACCELERATED",
+        null,
+        true
+      ]
+    },
+    {
+      "expect": [
+        409,
+        "SIM_CLOCK_STALE",
+        true,
+        true
+      ],
+      "kind": "HTTP",
+      "n": 36,
+      "name": "late stale day refused without posting",
+      "status": [
+        409,
+        "SIM_CLOCK_STALE",
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "kind": "HTTP",
+      "n": 37,
+      "name": "c1-late-pay",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": {
+        "default_interest_krw": 13,
+        "interest_krw": 55,
+        "principal_krw": 1250,
+        "unapplied_after_krw": 0
+      },
+      "kind": "AUDIT",
+      "n": 38,
+      "name": "c1-late-pay allocation",
+      "status": {
+        "default_interest_krw": 13,
+        "interest_krw": 55,
+        "principal_krw": 1250,
+        "unapplied_after_krw": 0
+      }
+    },
+    {
+      "expect": [
+        "organizer",
+        false,
+        false,
+        true,
+        "repayment",
+        "c1-late-pay",
+        7,
+        5,
+        true,
+        1318
+      ],
+      "facts": {
+        "advance_ref": "sim-c1-a",
+        "allocation": {
+          "default_interest_krw": 13,
+          "interest_krw": 55,
+          "principal_krw": 1250,
+          "unapplied_after_krw": 0
+        },
+        "amount_krw": 1318,
+        "f04_operation_id": "rp-e4bf1d6a8fa1ee61f78dc61f14a20178",
+        "f04_receipt_ref": "repay-rp-e4bf1d6a8fa1ee61f78dc61f14a20178",
+        "operation_id": "c1-late-pay",
+        "payment_day": 7
+      },
+      "kind": "AUDIT",
+      "n": 39,
+      "name": "late linked payment",
+      "status": [
+        "organizer",
+        false,
+        false,
+        true,
+        "repayment",
+        "c1-late-pay",
+        7,
+        5,
+        true,
+        1318
+      ]
+    },
+    {
+      "expect": [
+        true,
+        "ACCEPTED",
+        false,
+        true,
+        1250,
+        46750,
+        1250
+      ],
+      "facts": {
+        "journal_count": 5,
+        "operation_id": "rp-e4bf1d6a8fa1ee61f78dc61f14a20178",
+        "overlay_entry_count": 10,
+        "overlay_state_digest": "bcfb19e64140145f4826772ed8838d882c525041acbeefbcf1565fe2d7a6a5f4",
+        "principal_after_krw": 46750,
+        "principal_before_krw": 48000,
+        "repay_id": "repay-rp-e4bf1d6a8fa1ee61f78dc61f14a20178",
+        "state_digest": "567af695d4d36b82a3654802c7a16016f46be592c3b47aa3afcb499b817352ba"
+      },
+      "kind": "AUDIT",
+      "n": 40,
+      "name": "late one F04 principal movement",
+      "status": [
+        true,
+        "ACCEPTED",
+        false,
+        true,
+        1250,
+        46750,
+        1250
+      ]
+    },
+    {
+      "expect": [
+        46750,
+        0,
+        "ACCELERATED",
+        "ALREADY_ACCELERATED",
+        null,
+        true
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": 17,
+        "input_digest": "d4f124d5f8b2e775c33fa5d79659b4393f1822a87932e6283a7dcf8b67539db9",
+        "interest_rebased": true,
+        "margin_state": "ACCELERATED",
+        "principal_outstanding_krw": 46750,
+        "sim_day": 7
+      },
+      "kind": "AUDIT",
+      "n": 41,
+      "name": "late payment before evaluation",
+      "status": [
+        46750,
+        0,
+        "ACCELERATED",
+        "ALREADY_ACCELERATED",
+        null,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "APPLIED"
+      ],
+      "facts": {
+        "sim_day": 17
+      },
+      "kind": "HTTP",
+      "n": 42,
+      "name": "late evaluate after payment",
+      "status": [
+        200,
+        "APPLIED"
+      ]
+    },
+    {
+      "expect": [
+        [
+          "MARGIN_CALL",
+          "MARGIN_ACCELERATION",
+          "DEFAULT_ELIGIBLE_PROPOSAL"
+        ],
+        "HUMAN_OPERATOR_DECISION",
+        false,
+        "DRAWN",
+        "ACCELERATED",
+        6
+      ],
+      "facts": {
+        "events": [
+          {
+            "advance_id": "sim-c1-a",
+            "base_krw": 46750,
+            "cure_deadline": 6,
+            "outstanding_krw": 48000,
+            "overlay_id": "c1-call:margin:sim-c1-a:margin_call",
+            "record": "MARGIN_CALL",
+            "sim_day": 1
+          },
+          {
+            "advance_id": "sim-c1-a",
+            "default_eligible_day": 17,
+            "maturity_after": 6,
+            "maturity_before": 60,
+            "outstanding_krw": 48000,
+            "overlay_id": "c1-miss:margin:sim-c1-a:margin_acceleration",
+            "record": "MARGIN_ACCELERATION",
+            "sim_day": 7
+          },
+          {
+            "advance_id": "sim-c1-a",
+            "authority": "HUMAN_OPERATOR_DECISION",
+            "default_eligible_day": 17,
+            "outstanding_krw": 46750,
+            "overlay_id": "c1-eligible:margin:sim-c1-a:default_eligible_proposal",
+            "proposal_kind": "DEFAULT_ELIGIBLE",
+            "record": "DEFAULT_ELIGIBLE_PROPOSAL",
+            "sim_day": 17
+          }
+        ]
+      },
+      "kind": "AUDIT",
+      "n": 43,
+      "name": "late proposal leaves acceleration and draw intact",
+      "status": [
+        [
+          "MARGIN_CALL",
+          "MARGIN_ACCELERATION",
+          "DEFAULT_ELIGIBLE_PROPOSAL"
+        ],
+        "HUMAN_OPERATOR_DECISION",
+        false,
+        "DRAWN",
+        "ACCELERATED",
+        6
+      ]
+    },
+    {
+      "expect": [
+        200,
+        "ACCEPTED",
+        null
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "op": "default"
+      },
+      "kind": "HTTP",
+      "n": 44,
+      "name": "late explicit organizer default",
+      "status": [
+        200,
+        "ACCEPTED",
+        null
+      ]
+    },
+    {
+      "expect": [
+        409,
+        "REPAYMENT_ADVANCE_STATE",
+        "RECOVERY_LEDGER_ONLY",
+        "TERMINAL_CASE",
+        null,
+        true,
+        true
+      ],
+      "kind": "AUDIT",
+      "n": 45,
+      "name": "late terminal payment refused",
+      "status": [
+        409,
+        "REPAYMENT_ADVANCE_STATE",
+        "RECOVERY_LEDGER_ONLY",
+        "TERMINAL_CASE",
+        null,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        200,
+        true,
+        true,
+        true,
+        true
+      ],
+      "facts": {
+        "operation_id": "c1-late-pay"
+      },
+      "kind": "AUDIT",
+      "n": 46,
+      "name": "late known payment replay",
+      "status": [
+        200,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        true,
+        true
+      ],
+      "facts": {
+        "journal_count": 6,
+        "overlay_entry_count": 14,
+        "overlay_state_digest": "5ce69f4c897f68aaaf5744b1d08753bf562e60cecba115da797e486498c11b38",
+        "state_digest": "6aa47fbbd9053d241dad34a4fb1b6a0058c0047a8b9b4539c65f789912fa261f"
+      },
+      "kind": "AUDIT",
+      "n": 47,
+      "name": "late conflicting amount has no effect",
+      "status": [
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        true,
+        true
+      ]
+    },
+    {
+      "expect": [
+        "DEFAULTED",
+        "ACCELERATED",
+        [
+          "offer",
+          "approve",
+          "bind_settlement",
+          "draw",
+          "repay",
+          "default"
+        ]
+      ],
+      "facts": {
+        "advance_id": "sim-c1-a",
+        "base_krw": 46750,
+        "cure_deadline": 6,
+        "default_eligible_day": 17,
+        "interest_rebased": true,
+        "margin_state": "ACCELERATED",
+        "principal_outstanding_krw": 46750
+      },
+      "kind": "AUDIT",
+      "n": 48,
+      "name": "late terminal case stays defaulted",
+      "status": [
+        "DEFAULTED",
+        "ACCELERATED",
+        [
+          "offer",
+          "approve",
+          "bind_settlement",
+          "draw",
+          "repay",
+          "default"
+        ]
+      ]
+    }
+  ]
+}

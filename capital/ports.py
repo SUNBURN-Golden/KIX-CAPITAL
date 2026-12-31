@@ -76,6 +76,11 @@ class ProducerPort(Protocol):
     Protocol/Commerce producer tuple.
     """
 
+    # Optional structural refinement: capital.read_cut.ReadCutProducer adds
+    # read_cut(*, deadline=None) -> dict. Its atomic V1 envelope includes
+    # terminal rejections. Separate getters cannot implement this capability.
+    # Keep the mandatory producer contract compatible with command-only ports.
+
     def apply(self, op, advance_id, *, idempotency_key, args, bound_settlement_id):
         """Apply one local command. Domain refusal raises CreditError."""
 

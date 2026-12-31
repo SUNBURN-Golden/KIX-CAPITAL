@@ -70,6 +70,8 @@ class CurrentTreeTests(unittest.TestCase):
 
 class JourneyDocTests(unittest.TestCase):
     def test_servicing_goldens_require_names_and_paths(self):
+        self.assertEqual(docs_surface.JOURNEY_NEEDLES['journey_c1_sim.json'],
+                         ('C1-sim', 'tests/golden/journey_c1_sim.json'))
         for suffix in ('3', '4'):
             name = f'journey_n{suffix}_sim.json'
             self.assertEqual(docs_surface.JOURNEY_NEEDLES[name],

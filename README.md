@@ -17,6 +17,31 @@ JSON. The reversal fixture recovers 100,000 KRW in either order, with 80,000 KRW
 going to the first advance and 20,000 KRW to the second. See the
 [integration contract](docs/INTEGRATION.md#recovery-order-rehearsal) for input and evidence fields.
 
+### Offline recovery order review (SIMULATED)
+
+Save the rehearsal JSON, then render it as a standalone Korean page. Use new
+paths outside the source workspace because shell redirection opens files
+before validation.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/exhaustion --spec tests/vectors/recovery_compare/exhaustion/orders.json > /tmp/recovery-comparison.json
+python3 -m capital.recovery_review --report /tmp/recovery-comparison.json > /tmp/recovery-review.html
+```
+
+Open the UTF-8 HTML locally. The renderer reads only the supplied JSON
+(`--report -` for stdin). It copies integer KRW values and signed differences
+in caller order. Compare each attempt's before and after balances, allocations,
+refusals and exhausted sources. Recorded workspace references and disposable
+`SIMULATED_SCENARIO_RECEIPT` entries appear separately. The page has no
+posting controls or network dependencies and assigns no priority.
+
+`COMPLETE` exits 0 even when individual attempts were refused. A report-level
+`REFUSED` or `UNSUPPORTED` produces a diagnostic page and exits 1. Invalid
+input exits 1 without HTML. Argument errors exit 2.
+See the [operator handbook](docs/OPERATOR_HANDBOOK_KO.md#recovery-order-review-page).
+Run `python3 -m unittest discover -s tests -p test_recovery_review.py -v`
+and `python3 scripts/docs_surface.py --check`.
+
 ## Offline draw order rehearsal
 
 ```sh
@@ -202,9 +227,9 @@ not SEMANTIC_CONFORMANCE.
 
 ## Capital-local named journeys (SIMULATED)
 
-`python3 scripts/sim_journeys.py --check` runs nine named synthetic journeys in
-the `integrated-journeys` acceptance stage, covering T03-sim through T06-sim
-and N1-sim through N5-sim. The N identifiers are Capital-local. All retain `funds_executed: false`,
+`python3 scripts/sim_journeys.py --check` runs ten named synthetic journeys in
+the `integrated-journeys` acceptance stage, covering T03-sim through T06-sim,
+N1-sim through N5-sim and C1-sim. The N and C identifiers are Capital-local. All retain `funds_executed: false`,
 `integrated: false`, and `qualification_claimed: false`.
 
 - N1-sim: disposable ScenarioReplaySource margin call, inclusive uncured deadline,
@@ -227,6 +252,12 @@ and N1-sim through N5-sim. The N identifiers are Capital-local. All retain `fund
   all seven agent write refusals are checked against HTTP receipts and journals.
   Pin: `tests/golden/journey_n5_sim.json`. Run only this journey with
   `python3 scripts/sim_journeys.py --journey N5-sim --check`.
+- C1-sim compares three copies of the same disposable margin call. The quoted
+  minimum paid on the inclusive deadline records `CURED` on the next clock tick.
+  One KRW less leaves a breach. A late payment reduces principal while the
+  acceleration stands. Only an explicit organizer command records default.
+  Run `python3 scripts/sim_journeys.py --journey C1-sim --check` to compare
+  receipts and journal transitions with `tests/golden/journey_c1_sim.json`.
 
 N3-sim and N4-sim restart file workspaces, preserve original posting receipt cores
 and both digests, and probe duplicates/conflicting identities without a second economic
@@ -363,6 +394,7 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 - 오프라인 증거 교차 검사(`python3 -m capital.evidence_crosscut --workspace FILE --manifest FILE --facts DIR`, 형식 `KIX_CAPITAL_EVIDENCE_CROSSCUT_V1`, 라벨 `SIMULATED`/`LOCAL_ONLY`). 명시한 세 입력을 각각 한 번 읽어(잠금·쓰기·복구 없음) 기존 오프라인 검증기(`audit_workspace_bytes`, `verify_manifest`, `facts.verify_dir`)로 확인한 뒤 셋이 공유하는 약속을 비교합니다: F04 저널 내용, 재생 `state_digest`·`journal_length`, 오버레이 존재·내용·`overlay_state_digest`, fixture digest. 검사마다 `MATCHED`/`MISMATCH`/`NOT_CHECKED`를 찍고, 서로 다른 컷에서 온 개별적으로 정상인 아티팩트는 각자의 내부 해시가 맞아도 `CROSS_JOURNAL_CONTENT_MISMATCH`·`CROSS_STATE_DIGEST_MISMATCH`·`CROSS_OVERLAY_PRESENCE_MISMATCH`·`CROSS_OVERLAY_CONTENT_MISMATCH`·`CROSS_OVERLAY_DIGEST_MISMATCH`·`CROSS_FIXTURES_MISMATCH`·`CROSS_JOURNAL_REPLAY_FAILED` 같은 이름 있는 이유로 1로 끝납니다. 빈 오버레이 V2 조합과 비어 있지 않은 V3 조합은 통과하고, 누락·실패 입력은 의존 검사를 `NOT_CHECKED`로 둡니다. `--key-file`/`--keyset-file`은 기존 DEV_ONLY 로더로 manifest 서명만 검사합니다. 페이지 수집·SQL 투영 점검·새 manifest 형식·서명·출처 인증·완전히 일관된 대체 장부로의 통째 교체 탐지는 범위 밖이고 `wholesale_replacement`는 `NOT_DETECTABLE`입니다. 종료 코드는 일치 0, 입력 실패·교차 불일치 1, 인수 오류 2입니다.
 - 금융 벡터 팩(`tests/vectors/finance_vectors.json`, 형식 `KIX_CAPITAL_FINANCE_VECTORS_V1`, 라벨 `SIMULATED`). 여덟 그룹이 각각 `FINANCE_PENDING_NODES` 후보 하나(`fin-ledger-contract`, `fin-double-entry-projection`, `fin-observation-reconciliation`, `fin-multi-payee-refund-proof`, `fin-credit-exposure-reconciliation`, `fin-consistent-accounting-export`, `fin-catalogue-read-model`, `fin-finance-closeout`)의 입력으로 `INPUT_VECTOR_CANDIDATE` 역할을 합니다. 여덟 후보 모두 `vectors`가 null이 아니고 `reason`은 null입니다. `fin-finance-closeout`의 그룹 `closeout_digest`는 아래 클로즈아웃 다이제스트를 그대로 내장합니다. `semantic_conformance`는 false이고 `upstream_nodes_completed`는 비어 있습니다. `SEMANTIC_CONFORMANCE`가 아니며 어떤 upstream 노드도 완료하지 않고, 회계 정책을 채택하거나 정산 정책을 고르지도 않습니다. 후보는 자기 upstream 완료 증거가 있어야만 이 벡터를 채택할 수 있습니다. 내장하므로 다이제스트를 먼저 다시 쓴 뒤 `python3 scripts/finance_vectors.py --write`가 다시 쓰고 `python3 scripts/finance_vectors.py --check`가 바이트를 비교해 어긋남이나 누락이면 1로 끝나며, 고정된 로컬 코드가 여전히 같은 바이트를 낸다는 뜻일 뿐 의미 적합성의 증거가 아닙니다.
 - 클로즈아웃 다이제스트(`tests/vectors/closeout_digest.json`, 형식 `KIX_CAPITAL_CLOSEOUT_DIGEST_V1`, 라벨 `SIMULATED`/`INPUT_VECTOR_CANDIDATE`). 커밋하지 않는 `build/acceptance-evidence.json`에서 파생한 결정론적 부분집합으로, 수용 단계마다 `stage_id`·명령·`status`·기대 종료 코드·`test_count`·라벨 `SIMULATED`·`funds_executed` false를 싣고 seeded-demo `state_digest`·`content_digest`·`debit`·`credit`, vendor pin commit과 69개 파일 `verified`, 패키지 `sha256`을 더합니다. git `head_sha`, 도구 버전, 시각, instance id, 경로는 `docs/decisions/CAPITAL_CLOSEOUT_ARTIFACT.md`의 제거 키 목록대로 빼고 그 목록을 `stripped_keys`에 적습니다. `python3 scripts/closeout_digest.py --write`는 `ok:true`·`SIMULATED`·`funds_executed` false이고 아홉 단계가 모두 통과한 evidence에서만 다시 쓰고, 두 번 실행해도 같은 바이트입니다. `python3 scripts/closeout_digest.py --check`는 evidence 없이 구조·라벨·제거 키 부재·금융 벡터 팩의 내장 사본과의 바이트 일치를 보고 어긋남이면 1로 끝나며, `--check-evidence`는 새 evidence에서 다시 만들어 비교하고 첫 어긋난 경로를 이름 붙입니다. `SEMANTIC_CONFORMANCE`가 아니고 어떤 upstream 노드도 완료하지 않으며 이 저장소 도구가 스스로 낸 증거일 뿐입니다. 수용 사다리에는 단계를 더하지 않았습니다.
+- 로컬 게이트 읽기 스냅샷(`SIMULATED`, `CAPITAL_LOCAL_FAKE_READ_CUT_V1`). `PinnedFsmProducer`와 직접 실행한 `GateHttpProducer`의 `read_cut()`은 한 시점의 상태, 거절을 포함한 명령 이력, 합성 입력을 복사해 반환한다. 게이트는 `GET /v1/read-cut` 한 번으로 가져온 자료를 재생해 검증한다. 결함 벡터는 `tests/vectors/gate_read_cut.json`에 있다. 명령 `UNKNOWN`은 유지되며 게이트 포트폴리오는 계속 `INCOMPLETE`다. CAP-16은 `NOT_BOUND`다.
 - 게이트 결함 코퍼스(`tests/vectors/gate_faults.json`, 형식 `KIX_CAPITAL_GATE_FAULTS_V1`, 라벨 `LOCAL_FAKE_GATE`). 옵트인 `--producer gate-fake` 경로를 127.0.0.1의 `scripts/fake_gate.py`에 붙이고 정상 수락·5xx·잘못된 JSON·연결 절단·지연 후 유실·같은 operationId 다른 본문(409 `IDEMPOTENCY_CONFLICT`)을 고정합니다. 유실 응답은 `retry_authorized=false`인 `UNKNOWN`이고 자동 재전송은 없습니다. `python3 scripts/gate_faults.py --check`가 코퍼스를 다시 실행해 어긋남이면 1로 끝나며 아무것도 다시 쓰지 않습니다. SIMULATED이고 ProducerPort는 `NOT_BOUND`입니다. SEMANTIC_CONFORMANCE가 아닙니다.
 - 호환 manifest 사전점검 리허설(`tests/vectors/compat/`, 형식 `capital-compat-expected/1`, 라벨 `READ_ONLY_FIXTURE`/`SIMULATED`). `capital/compat_preflight.py`가 합성 `kix-compat-manifest/1` 번들을 호출자가 따로 핀한 expected tuple(`tests/vectors/compat/expected.json`)과 오프라인으로 대조합니다. producer identity·profile·두 contract 파일·generator/toolchain·SDK 출력·vector 해시와 `manifest_sha256`을 모두 검사하고, 중복 키·자기 digest 필드·누락 파일·루트 밖 경로를 거절합니다. 인코딩은 인용된 `kix-canonical-json/1`(kix-protocol `9b462fd2cd6890cd0d8fbc2930f2cc54255e2915`의 `docs/contracts/sdk/COMPATIBILITY_MANIFEST_V1.md`)이고 Capital의 레거시 ASCII 이스케이프 인코딩과 별도로 둡니다. `python3 scripts/compat_preflight.py --check`가 코퍼스 해시·인벤토리·canonical 벡터·expected tuple을 검사해 어긋남이면 1로 끝나고 아무것도 다시 쓰지 않습니다. 바이트 일치(`MATCHED`)는 `semantic_consumption` `HOLD`·`adoption` `NOT_BOUND`를 바꾸지 않고, 자기 선언 `SEMANTIC_CONFORMANCE` 문자열은 어댑터를 승인하지 않습니다. 계약은 [docs/COMPAT_PREFLIGHT.md](docs/COMPAT_PREFLIGHT.md)에 있습니다.
 - 현금 사다리 예측(`GET /api/terms/portfolio/forecast`, 권한 `projection:read`, 라벨 `SIMULATED`, `mode` `SIMULATED_CASH_FORECAST`). 오버레이 원장의 `sim_day`·인출일과 `CAPITAL-TERMS-V1`을 접어 날짜가 박힌 세 레그(`SETTLEMENT_CASH_IN` 예상 정산 입금일, `CONTRACT_INTEREST` 만기, `PRINCIPAL` 만기)를 건별로 보여 주고 0-7/8-30/31-60/61-90/91+ sim 일 버킷으로 묶습니다. 버킷마다 정확한 유리수 합을 한 번만 1원에 내리고, 상환 레그는 미상환 원금+만기 계약 이자와 대사(`reconciliation.matched`)합니다. 가정(`SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY`, `NO_DEFAULT_CONTRACTUAL_SCHEDULE`, `NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES`)은 SIMULATED 표시이고, 확률 가중·할인/NPV·FX·자금 이동은 범위 밖입니다. `instance_id`·`expected_settlement_cash_day` 외의 질의 인자는 `400 INVALID_ARGUMENTS`이고 노트가 쓸 수 없으면 `NOT_BOUND`에 숫자가 없습니다. 읽기는 아무것도 쓰지 않습니다. 시드 데모 장부의 예측은 `tests/vectors/forecast_vectors.json`에 바이트로 고정되고 `python3 scripts/forecast_vectors.py --check`가 어긋남·누락이면 1로 끝납니다.
@@ -387,11 +419,30 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 
 [청사진 요구사항·선행 매핑](docs/CAPITAL_REQUIREMENTS_KO.md), [API·연동 경계](docs/INTEGRATION.md), [검증 범위](docs/VALIDATION.md)를 참고하세요. 운영 절차는 [운영 핸드북](docs/OPERATOR_HANDBOOK_KO.md), [CAP 커버리지](docs/CAP_COVERAGE.md), [수용 점검표](docs/ACCEPTANCE_KO.md)에 있습니다. 채택된 금융 원장·수익참여·채권양수·담보/준비금·다중 자산·실제 Commerce/Protocol 연동은 정의와 선행조건을 유지하며 미구현 상태를 표시합니다. 로컬 복식 투영은 비채택 후보입니다.
 
+## 오프라인 정책 캡슐 (SIMULATED)
+
+기존 `workspace.json`을 담은 디렉터리와 같은 시점의 V2/V3 export manifest를
+지정합니다. 원본은 읽기만 하며 캡슐은 작업공간 밖의 새 파일에 저장합니다.
+
+```sh
+python3 scripts/policy_capsule.py capture --workspace book --manifest evidence/manifest.json --out evidence/book.policy-capsule.json
+python3 scripts/policy_capsule.py verify --workspace book --manifest evidence/manifest.json --capsule evidence/book.policy-capsule.json
+python3 scripts/policy_capsule.py --check
+```
+
+`--check`는 합성 벡터 `tests/vectors/policy_capsule.json`을 읽기 전용으로
+검증합니다. `integrity`와 evaluator `compatibility`는 별도 결과입니다.
+`VERIFIED_CAPTURE_ONLY`는 포착 당시의 입력만 확인합니다. 인출 시점의 정책을
+인증하거나 과거 포트폴리오를 재계산하지 않습니다.
+[입력, 거부 판정과 보관 범위](docs/INTEGRATION.md#offline-policy-capsules-simulated)를 참고하세요.
+
 ## 검증
 
 [`ProjectionPort` 교체 검증](docs/SEAMS.md#projectionport-replacement-gate)은 `python3 scripts/projection_vectors.py --check`로 실행합니다. `tests/vectors/projection_vectors.json`의 `SIMULATED` / `READ_ONLY_FIXTURE` 사례로 두 계정표의 원금 보존, 분개 균형, 입력·결과 분리와 오류 처리를 확인합니다. `LOCAL_PORT_CONFORMANCE`는 로컬 직접 호출에만 해당하며 CAP-13은 `NOT_BOUND`입니다.
 
-`ShadowPolicyPort` 교체 검증은 `tests/vectors/shadow_conformance.json`의 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터로 여덟 메서드의 결과, 입력 보존, 반복 호출, 정책 노트 누락·손상을 확인합니다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 실행합니다. 통과는 로컬 포트 적합성만 뜻하며 업스트림은 `NOT_BOUND`, receipt는 `NONE`입니다.
+`GET /api/policy/shadow`의 `multipayee_allocation`은 동결된 합성 스냅샷 세 개에 클래스 우선 배정과 클래스 내 최대 잉여법을 적용합니다. `SHADOW_NOT_APPLIED` 결과는 정산이나 지급에 반영되지 않습니다. 손으로 계산한 `tests/vectors/multipayee_shadow.json`의 일곱 사례는 `python3 scripts/multipayee_shadow_vectors.py --check`로 확인합니다.
+
+`ShadowPolicyPort` 교체 검증은 `tests/vectors/shadow_conformance.json`의 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터로 열 가지 노트 구성에서 아홉 메서드의 결과, 입력 보존, 반복 호출, 정책 노트 누락·손상을 확인합니다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 실행합니다. 통과는 로컬 포트 적합성만 뜻하며 업스트림은 `NOT_BOUND`, receipt는 `NONE`입니다.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -408,6 +459,7 @@ python3 scripts/pack_vectors.py --check
 python3 scripts/finance_vectors.py --check
 python3 scripts/closeout_digest.py --check
 python3 scripts/gate_faults.py --check
+python3 -m unittest discover -s tests -p test_read_cut.py -v
 python3 scripts/compat_preflight.py --check
 python3 -m unittest discover -s tests -p test_port_composition.py -v
 python3 scripts/forecast_vectors.py --check
@@ -449,7 +501,7 @@ unittest 결과에서 건너뛴 테스트(`skipped`)와 예상된 실패(`expect
 
 `python3 scripts/seed_demo.py --workspace DIR`는 쓰기 잠금을 얻은 뒤에만 기존 데모 파일을 초기화합니다. 잠긴 작업공간은 그대로 둡니다. `python3 scripts/seed_demo.py`는 고정 operation id로 종결·미이행·거절·취소·UNBOUND·정산 대기 케이스를 만듭니다. `tests/golden/demo.json`은 여섯 케이스의 `phase`·`settlement_gate`(`cases`), `state_digest`, 투영 합계, manifest `content_digest`, 그리고 읽기 전용 위험 분석의 `risk` 블록(`sim_day` 0, 미상환·준비금 요구액·HHI·`risk_digest`)을 고정합니다. instance id와 시각은 넣지 않습니다. 값이 달라지면 실패하고, 핀을 고치려면 `python3 scripts/seed_demo.py --update-golden`이 필요합니다. 금액은 합성 fixture 단위입니다.
 
-`python3 scripts/sim_journeys.py`는 이름 붙은 합성 여정 `T03-sim`(예외 없는 전체 수명주기: 제안·승인·정산 결합·인출·`advance_day` 이자 발생·원금 전액 상환·종결), `T04-sim`(감사인 증적 사슬: 데모 장부 시드·auditor 결합·manifest 내보내기·`python3 -m capital.verify`·오프라인 작업공간 감사·대사 전부 MATCHED), `T05-sim`(부분 배정·상환·상환 중 환불·마진 콜·가속·늦은 현금·종결 또는 부도), `T06-sim`(`--workspace` 서버 SIGKILL 재시작·UNKNOWN 펜스·agent 제안을 사람이 실행)을 루프백 API로 돌립니다. 앞서 소개한 N1-sim부터 N5-sim까지 포함한 아홉 여정 모두 `SIMULATED`이고 `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아닙니다. 핀은 `tests/golden/journey_t03_sim.json`, `journey_t04_sim.json`, `journey_t05_sim.json`, `journey_t06_sim.json`이고 어긋나면 실패합니다. 핀을 고치려면 `python3 scripts/sim_journeys.py --update-golden`이 필요합니다. `scripts/acceptance.py`의 `integrated-journeys` 단계가 이를 돌립니다.
+`python3 scripts/sim_journeys.py`는 이름 붙은 합성 여정 `T03-sim`(예외 없는 전체 수명주기: 제안·승인·정산 결합·인출·`advance_day` 이자 발생·원금 전액 상환·종결), `T04-sim`(감사인 증적 사슬: 데모 장부 시드·auditor 결합·manifest 내보내기·`python3 -m capital.verify`·오프라인 작업공간 감사·대사 전부 MATCHED), `T05-sim`(부분 배정·상환·상환 중 환불·마진 콜·가속·늦은 현금·종결 또는 부도), `T06-sim`(`--workspace` 서버 SIGKILL 재시작·UNKNOWN 펜스·agent 제안을 사람이 실행)을 루프백 API로 돌립니다. 앞서 소개한 N1-sim부터 N5-sim과 C1-sim을 포함한 열 여정 모두 `SIMULATED`이고 `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아닙니다. 핀은 `tests/golden/journey_t03_sim.json`, `journey_t04_sim.json`, `journey_t05_sim.json`, `journey_t06_sim.json`이고 어긋나면 실패합니다. 핀을 고치려면 `python3 scripts/sim_journeys.py --update-golden`이 필요합니다. `scripts/acceptance.py`의 `integrated-journeys` 단계가 이를 돌립니다.
 
 브라우저 검사는 포트폴리오, 케이스, 투영, 명세서, 대사, 준비도, 운영 데스크(`#desk`), organizer/auditor/observer 화면을 데스크톱과 375px로 `test-results/`에 저장합니다. 운영 데스크는 `test-results/operator-desk/{desktop,mobile}/`에 `organizer.png`, `auditor.png`, `observer.png`로 남습니다. 빈 화면이나 콘솔 오류면 실패합니다. 스크린샷은 CI 아티팩트이며 커밋하지 않습니다.
 
@@ -567,6 +619,16 @@ See [INTEGRATION.md](docs/INTEGRATION.md) for fields and refusal codes and
 [VALIDATION.md](docs/VALIDATION.md) for replay limits and verification evidence.
 
 포트폴리오 현금 데스크 (`portfolio-cashflow-desk`, CAP-01/CAP-20): `#desk`에서 기존 `GET /api/portfolio/snapshot?instance_id=…`의 한 SIMULATED 절단면으로 현금 사다리·미정 일정·코버넌트 사유·위험 타일·advance 상세를 읽는다. 정산 현금/원금/계약 이자는 별도 흐름이며 가용 현금 잔액을 만들지 않는다. 기존 시계·새로고침·UNKNOWN 복구만 사용하고 상환 게시를 구현하지 않는다. `INCOMPLETE`/`NOT_BOUND`와 지연 응답 경계, 접근성·역할·375px 검증은 `tests/test_portfolio_cashflow_desk.py`, `tests/browser/portfolio-cashflow-desk.spec.cjs`에 있다. 상세 운영법은 [한국어 핸드북](docs/OPERATOR_HANDBOOK_KO.md)의 `portfolio-cashflow-desk` 절을 따른다.
+
+[SIMULATED servicing headroom](docs/decisions/CAPITAL_SERVICING_HEADROOM.md)
+limits fresh admission to 400 stored F04 receipts and 1,800 overlay entries.
+Existing-case servicing and explicit clock commands share the remaining
+space up to 500 receipts and 2,000 entries. Every generated record counts.
+Byte, per-advance, per-slice and clock limits still apply. Check
+`GET /api/state` → `capacity` for the two cutoffs and remaining slots.
+See [workspace capacity](docs/INTEGRATION.md#simulated-workspace-capacity)
+for replay, restore and refusal rules.
+
 Recorded provider-capture assertions are implemented under
 [CAPITAL_OBSERVATION_RECORD.md](docs/decisions/CAPITAL_OBSERVATION_RECORD.md).
 `POST /api/overlay/commands` accepts `op: "record_external_fact"` from the
@@ -899,6 +961,50 @@ for dependency, regeneration, content-digest and validation requirements.
 The separate `upstream-repin-inventory-contract-invariants` follow-up and its
 `PENDING_NOTE_REGISTRATION` remain unchanged.
 
+### Offline servicing agenda (SIMULATED)
+
+Read one audited `DIR/workspace.json` and print a logical-day agenda. To save
+the standalone Korean HTML page, redirect stdout to a **new file outside the
+workspace**.
+
+```sh
+python3 -m capital.servicing_calendar --workspace DIR
+python3 -m capital.servicing_calendar --workspace DIR --horizon-days 0
+python3 -m capital.servicing_calendar --workspace DIR --horizon-days 90 --html > /tmp/servicing-agenda.html
+```
+
+The JSON default covers the recorded day through 30 days ahead, inclusive.
+Choose 0–366 days. Earlier open items retain their dates as `OPEN_AT_START`.
+Undated rows explain the missing evidence. Check `truncated` and
+`omitted_count` for the combined 128-row limit. Each date cites its sources
+and conditions. Eligibility grants no execution authority. The reader takes
+no lock, sends no notifications and never advances the clock.
+
+See the [agenda contract](docs/INTEGRATION.md#servicing-deadline-agenda)
+and [operator guide](docs/OPERATOR_HANDBOOK_KO.md#servicing-deadline-agenda).
+Run `python3 -m unittest discover -s tests -p test_servicing_calendar.py -v`
+and `python3 scripts/docs_surface.py --check`.
+
+### Servicing by recorded draw cohort (SIMULATED)
+
+Run `python3 -m capital.vintage --workspace DIR` to audit one capture of
+`DIR/workspace.json` and print deterministic JSON. The default covers twelve
+30-day cohorts starting on simulation day 0. For days 30 through 89 use
+`python3 -m capital.vintage --workspace DIR --cohort-start-sim-day 30 --cohort-count 2`.
+The reader takes no workspace lock and writes nothing to the source.
+
+Closed, defaulted and written-off draws retain their original denominators.
+Check `unassigned` for draws without reliable dates, `outside_range` for
+omitted dated draws and each metric's coverage before using its exact ratio.
+The report describes recorded servicing only. Historical policy authentication
+and actual investment performance remain `NOT_BOUND`.
+
+See the [report contract](docs/INTEGRATION.md#vintage-servicing-report) and
+[operator guide](docs/OPERATOR_HANDBOOK_KO.md#vintage-servicing-report).
+`python3 scripts/vintage_vectors.py --check` compares the mixed and legacy
+books with `tests/vectors/vintage.json` in memory. Run the focused tests with
+`python3 -m unittest discover -s tests -p test_vintage.py -v`.
+
 ### Residual obligations after terminal status
 
 `python3 -m capital.residuals --workspace DIR` emits canonical JSON from one
@@ -1020,6 +1126,34 @@ Amounts are derived from existing policy boundaries. Verify them with
 `python3 -m unittest discover -s tests -p test_origination.py -v` and run
 `python3 scripts/docs_surface.py --check`. The report contract is documented in
 [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
+### Offline origination review page (SIMULATED)
+
+Save the Korean page explicitly **outside the source workspace**. Choose a
+new destination because shell redirection opens the file before validation.
+
+```sh
+python3 -m capital.origination_html --workspace DIR > /tmp/origination-review.html
+```
+
+Open the saved UTF-8 HTML locally. Each summary count links to the first
+matching case. The index links to every case. Compare the F04 draw preview,
+advisory U1–U6 checks and missing evidence separately. A preview can pass
+while underwriting recommends declining. The page includes the workspace
+path, case identifiers, amounts, reasons and source and policy digests.
+It has embedded CSS, local fragment links and no scripts, forms or external
+resources. It cannot approve or draw.
+
+To render saved V1 JSON without reading its workspace, use
+`python3 -m capital.origination_html --report FILE` or `--report -` for stdin.
+The renderer checks structure, references and consistency. It cannot
+authenticate the supplied evidence. Exit 0 means `COMPLETE`. Valid
+`INCOMPLETE` and `AUDIT_FAILED` reports emit a diagnostic page and exit 1.
+Malformed reports exit 1 with no HTML. Argument errors exit 2.
+
+See the [operator handbook](docs/OPERATOR_HANDBOOK_KO.md#origination-review-page).
+Run `python3 -m unittest discover -s tests -p test_origination_html.py -v`
+and `python3 scripts/docs_surface.py --check`.
 
 ### Disposable UC3 hold replay (SIMULATED)
 

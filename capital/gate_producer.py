@@ -15,13 +15,18 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass
 import json
+import re
+import socket
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from capital import read_cut
 from capital.ports import ProducerPort
 from capital.producer import CreditError, FixtureViews
 from capital.resources import ROOT
@@ -169,6 +174,90 @@ class RemoteBook:
         return self._producer._state()['canonical_state']
 
 
+def _cut_headers(raw, limit):
+    """The local endpoint supports fixed length and close-delimited JSON only."""
+    invalid = read_cut.ReadCutError('INVALID_SNAPSHOT')
+    status, *lines = raw.split(b'\r\n')
+    match = re.fullmatch(rb'HTTP/1\.[01] ([0-9]{3}) [ -~]*', status)
+    if not match:
+        raise invalid
+    code = int(match[1])
+    if code == 409:
+        raise read_cut.ReadCutError('INCARNATION_MISMATCH')
+    if code >= 500:
+        raise read_cut.ReadCutError('READ_UNAVAILABLE')
+    if code != 200:
+        raise invalid
+    headers = {}
+    for line in lines:
+        name, sep, value = line.partition(b':')
+        name = name.lower()
+        if (not sep or not re.fullmatch(rb'[a-z0-9-]+', name) or name in headers
+                or not re.fullmatch(rb'[\t -~]*', value)):
+            raise invalid
+        headers[name] = value.strip().lower()
+    if (headers.get(b'content-type') != b'application/json'
+            or b'transfer-encoding' in headers or b'content-encoding' in headers):
+        raise invalid
+    length = headers.get(b'content-length')
+    if length is None:
+        return None
+    if not length.isdigit() or len(length) > len(str(limit)) or not 0 < int(length) <= limit:
+        raise invalid
+    return int(length)
+
+
+def _receive_cut(sock, policy, deadline):
+    # Recheck the absolute deadline on every recv, including trickled headers.
+    invalid = read_cut.ReadCutError('INVALID_SNAPSHOT')
+    header = bytearray()
+    while b'\r\n\r\n' not in header:
+        left = policy['max_header_bytes'] - len(header)
+        if left <= 0:
+            raise invalid
+        sock.settimeout(read_cut.remaining(deadline))
+        chunk = sock.recv(min(4096, left))
+        if not chunk:
+            raise read_cut.ReadCutError('READ_UNAVAILABLE')
+        header.extend(chunk)
+    head, _, body = header.partition(b'\r\n\r\n')
+    limit = policy['max_body_bytes']
+    length = _cut_headers(bytes(head), limit)
+    end = min(deadline, time.monotonic() + policy['body_read_ms'] / 1000)
+    while length is None or len(body) < length:
+        if len(body) > limit:
+            raise invalid
+        sock.settimeout(read_cut.remaining(end))
+        chunk = sock.recv(min(65536, limit + 1 - len(body)))
+        if not chunk:
+            break
+        body.extend(chunk)
+    read_cut.remaining(end)
+    if len(body) > limit or (length is not None and len(body) != length):
+        raise invalid
+    return bytes(body)
+
+
+def _fetch_cut(endpoint, policy, deadline):
+    host, port = endpoint
+    if host not in ('127.0.0.1', '::1') or type(port) is not int or not 0 < port <= 65535:
+        raise read_cut.ReadCutError('SNAPSHOT_UNSUPPORTED')
+    family = socket.AF_INET6 if host == '::1' else socket.AF_INET
+    authority = f'[{host}]:{port}' if family == socket.AF_INET6 else f'{host}:{port}'
+    request = (f'GET /v1/read-cut HTTP/1.1\r\nHost: {authority}\r\nAccept: application/json\r\n'
+               'Accept-Encoding: identity\r\nConnection: close\r\n\r\n').encode('ascii')
+    try:
+        # Direct numeric socket: no resolver, proxy, redirect or retry path.
+        with socket.socket(family, socket.SOCK_STREAM) as sock:
+            sock.settimeout(min(read_cut.remaining(deadline), policy['connect_ms'] / 1000))
+            sock.connect(endpoint)
+            sock.settimeout(read_cut.remaining(deadline))
+            sock.sendall(request)
+            return _receive_cut(sock, policy, deadline)
+    except OSError as exc:
+        raise read_cut.ReadCutError('READ_UNAVAILABLE') from exc
+
+
 class GateHttpProducer:
     """Opt-in ``ProducerPort`` over ``LOCAL_FAKE_GATE``. Not SEMANTIC_CONFORMANCE."""
 
@@ -212,6 +301,17 @@ class GateHttpProducer:
         # Settlement fixtures are immutable and constructed the same way on both
         # sides. The credit book itself is only on the gate.
         self.fixtures = FixtureViews()
+        self._cut_lock = threading.Lock()
+        self._cut_anchor = None
+        self._cut_fenced = None
+        self._cut_revision = 0
+        self._cut_history = read_cut.digest([])
+        # An endpoint string alone carries no launcher identity. A handle supplied
+        # by the owner, like an internally launched fake, has a startup anchor.
+        if self.gate is not None and getattr(self.gate, 'host', None) in ('127.0.0.1', '::1'):
+            self._cut_endpoint = (self.gate.host, self.gate.port)
+            self._cut_anchor = getattr(self.gate, 'cut_anchor', None)
+        self._cut_policy = read_cut.load_policy() if self.gate is not None else None
         if not isinstance(self, ProducerPort):
             self.close()
             raise GateProtocolError('NOT_A_PRODUCER')
@@ -255,6 +355,35 @@ class GateHttpProducer:
 
     def view(self, advance_id):
         return self._view(advance_id)
+
+    def read_cut(self, *, deadline=None):
+        """One owned loopback GET, independent of command delivery and receipt lookup."""
+        if self.gate is None or self._closed:
+            raise read_cut.ReadCutError('SNAPSHOT_UNSUPPORTED')
+        end = read_cut.budget(self._cut_policy, deadline)
+        if not isinstance(self._cut_anchor, read_cut.Anchor):
+            raise read_cut.ReadCutError('SNAPSHOT_UNSUPPORTED')
+        if not self._cut_lock.acquire(timeout=read_cut.remaining(end)):
+            raise read_cut.ReadCutError('READ_UNAVAILABLE')
+        try:
+            if self._cut_fenced:
+                raise read_cut.ReadCutError(self._cut_fenced)
+            raw = _fetch_cut(self._cut_endpoint, self._cut_policy, end)
+            cut = read_cut.validate(raw, self._cut_policy, self._cut_anchor, end)
+            journal = cut['journal']
+            if (len(journal) < self._cut_revision
+                    or read_cut.digest(journal[:self._cut_revision]) != self._cut_history):
+                raise read_cut.ReadCutError('UNEXPLAINED_PRODUCER_CHANGE')
+            history = read_cut.digest(journal)
+            read_cut.remaining(end)
+            self._cut_revision, self._cut_history = len(journal), history
+            return cut
+        except read_cut.ReadCutError as exc:
+            if exc.code in ('INCARNATION_MISMATCH', 'UNEXPLAINED_PRODUCER_CHANGE'):
+                self._cut_fenced = exc.code
+            raise
+        finally:
+            self._cut_lock.release()
 
     def export_journal(self):
         return self._journal()

@@ -41,20 +41,21 @@ function renderRoleBar(){
 function fileWorkspaceActive(){return !!(state&&state.workspace&&state.workspace.kind==='LOCAL_FILE_WORKSPACE'&&state.workspace.status==='ACTIVE');}
 function writesBlocked(){return storageBlocked||!!(state&&state.workspace&&state.workspace.status!=='ACTIVE');}
 function receiptLookup(op){
- const overlay=['advance_day','post_recovery','post_writeoff','post_repayment'].includes(op);
+ const overlay=['advance_day','post_recovery','post_writeoff','post_repayment','extend_maturity'].includes(op);
  return {overlay,permission:overlay?'projection:read':'receipt:read'};
 }
 function recoveryFence(){
  const changed=!!(pending&&state&&pending.instance_id!==state.instance_id);
- const repayment=pending?.op==='post_repayment';
+ const needsLookup=['post_repayment','extend_maturity'].includes(pending?.op);
  $('recovery').hidden=!pending&&!storageBlocked;
  $('recover').disabled=busy||!pending||storageBlocked||!can(receiptLookup(pending.op).permission);
- $('new-session').hidden=!changed||repayment;
- $('new-session').disabled=busy||repayment;
+ $('new-session').hidden=!changed||needsLookup;
+ $('new-session').disabled=busy||needsLookup;
  $('new-session').textContent=fileWorkspaceActive()?'서버 재시작 확인 · 복원된 작업공간 열기':'서버 재시작 확인 · 새 시뮬레이션 열기';
  let copy='응답 확인 전에는 새 명령을 보내지 않습니다. 원 요청의 결과를 조회하세요.';
  if(storageBlocked)copy='브라우저 저장소를 사용할 수 없거나 대기 기록이 손상됐습니다. 새 명령을 차단했습니다. 저장소 문제를 해결한 후 새로고침하세요.';
- else if(changed&&repayment)copy='서버가 재시작되었습니다. 원 상환 기록을 명시적으로 조회하세요. 일치하는 기록을 확인할 때까지 UNKNOWN과 쓰기 차단을 유지합니다.';
+ else if(changed&&pending?.op==='extend_maturity')copy='서버가 재시작되었습니다. 원 만기 연장 기록을 조회하세요. 확인 전에는 UNKNOWN과 쓰기 차단을 유지합니다.';
+ else if(changed&&needsLookup)copy='서버가 재시작되었습니다. 원 상환 기록을 명시적으로 조회하세요. 일치하는 기록을 확인할 때까지 UNKNOWN과 쓰기 차단을 유지합니다.';
  else if(changed)copy=fileWorkspaceActive()?'서버가 재시작되어 이전 프로세스의 결과를 확인할 수 없습니다. 이전 결과는 UNKNOWN으로 남습니다. 복원된 작업공간을 열어도 이전 요청은 재전송하지 않습니다.':'서버가 재시작되어 이전 프로세스의 결과를 확인할 수 없습니다. 이전 결과는 UNKNOWN으로 남습니다. 새 시뮬레이션을 열어도 이전 요청은 재전송하지 않습니다.';
  $('recovery-copy').textContent=copy;
 }
@@ -1042,13 +1043,34 @@ function paintCashflow(){
  if(row.status==='BOUND')detail.append(textElement('p',`tier=${row.tier} · draw_day=${row.draw_day} · maturity_day=${row.maturity_day} · principal_krw=${row.principal_krw}`),cashTable(row.legs.map(leg=>({advance:row,leg})),'선택 사례 · 서버 일정'));
  if(covenant){detail.append(textElement('p',`covenant=${covenant.status} · maturity_day=${covenant.maturity_day} · applied=${covenant.applied} · enforced=${covenant.enforced}`));const reasons=document.createElement('ul');reasons.append(...cashReasons(covenant.reasons));detail.append(reasons);}
 }
+function validateExtension(receipt,body){
+ const p=receipt?.entry;
+ if(receipt?.operation_id!==body.operation_id||receipt.op!=='extend_maturity'||receipt.outcome!=='APPLIED'||
+    receipt.advance_ref!==body.advance_ref||receipt.at_sim_day!==body.at_sim_day||receipt.extension_days!==body.extension_days||
+    receipt.maturity_extended!==true||p?.advance_id!==body.advance_ref||p.label!=='SIMULATED'||p.fee_krw!==0||
+    p.new_maturity_sim_day!==receipt.maturity_day||p.extension_days!==body.extension_days||
+    p.original_maturity_sim_day+p.extension_days!==receipt.maturity_day||p.authority?.role!=='HUMAN_OPERATOR'||
+    !sameRecoveryValue(p.authority.approvals,body.approvals)||p.authority.proposal_id!==body.proposal_id)throw Error('UNKNOWN');
+}
 function validateOverlayReceipt(receipt,body){
+ if(body.op==='extend_maturity'){
+  validateExtension(receipt,body);
+  if(receipt.instance_id!==body.instance_id||receipt.role!=='organizer'||receipt.label!==MEMO_LABEL||
+     receipt.f04_journal_written!==false||receipt.funds_executed!==false||receipt.economic_finality_claimed!==false||
+     receipt.role_provenance!=='SYNTHETIC_LOCAL_ROLE'||typeof receipt.transport_duplicate!=='boolean')throw Error('INVALID_RECEIPT');
+  return;
+ }
  if(['post_recovery','post_writeoff'].includes(body.op)){validateRecoveryReceipt(receipt,body,true);return;}
  const labeled=syntheticRoles.includes(receipt?.role)&&receipt?.role_provenance==='SYNTHETIC_LOCAL_ROLE';
  if(!receipt||receipt.operation_id!==body.operation_id||receipt.instance_id!==body.instance_id||receipt.op!=='advance_day'||receipt.outcome!=='APPLIED'||receipt.from_sim_day!==body.from_sim_day||receipt.to_sim_day!==body.to_sim_day||receipt.sim_day!==body.to_sim_day||receipt.reason!==body.reason||receipt.label!==MEMO_LABEL||receipt.clock_source!=='SIM_LOGICAL_CLOCK'||receipt.funds_executed!==false||receipt.f04_journal_written!==false||receipt.economic_finality_claimed!==false||typeof receipt.transport_duplicate!=='boolean'||!labeled)throw Error('INVALID_RECEIPT');
 }
 function validateOverlayLookup(view,original){
  const op=view?.operation;
+ if(original.op==='extend_maturity'){
+  if(!view||view.instance_id!==state.instance_id||view.mode!=='SIMULATED_OVERLAY'||view.label!==MEMO_LABEL||
+     view.f04_journal_written!==false||view.funds_executed!==false)throw Error('UNKNOWN');
+  validateExtension(op,original);return;
+ }
  if(['post_recovery','post_writeoff'].includes(original.op)){
   if(!view||view.mode!=='SIMULATED_OVERLAY'||view.label!==MEMO_LABEL||view.instance_id!==original.instance_id||view.clock_source!=='SIM_LOGICAL_CLOCK'||view.funds_executed!==false||view.f04_journal_written!==false)throw Error('UNKNOWN');
   validateRecoveryReceipt(op,original,false);return;
@@ -1103,12 +1125,22 @@ function deskActions(c){
   else if(!proposal)add('default',`default_eligible 제안 없음 · margin.state=${adv.margin?.state} · margin.limit=${deskData.overlay.margin.limit} · default_eligible_day=${adv.margin?.default_eligible_day}`);
   else add('default',null,`default_eligible_day=${proposal.default_eligible_day}`);
  }
+ const quote=deskData?.overlay?.extension_options?.find(row=>row.advance_id===c.advance_id);
+ if(c.phase==='DRAWN'||quote){
+  const blocked=!can('overlay:command')?permissionReason('overlay:command'):
+   deskData?.overlay?.workspace_status!=='ACTIVE'?deskData?.overlay?.workspace_status||overlayReason:
+   quote?.eligible===true?null:quote?.reason||overlayReason||'NOT_BOUND';
+  items.push({op:'extend_maturity',label:'만기 연장',enabled:!blocked,reason:blocked||
+   `기존 만기 ${quote.maturity_day}일 · 연장 가능 ${quote.min_admissible_extension_days}–${quote.max_admissible_extension_days}일 · 사람 승인 ${quote.approvals_required}명 · SIMULATED`});
+ }
  return items;
 }
 function deskCommandsAllowed(){return can('overlay:command')||Object.entries(state?.auth?.permissions||{}).some(([name,item])=>name.startsWith('command:')&&item.allowed);}
 function renderDeskActions(){
  const c=state?.cases?.find(item=>item.advance_id===selected);
  const list=$('desk-actions');
+ $('desk-extension').hidden=true;
+ $('desk-extension-days').value='';$('desk-extension-labels').value='';
  if(!c||!deskData?.cashflow||deskData.forbidden||!deskCommandsAllowed()){list.replaceChildren();$('desk-next-help').textContent=deskData?.snapshotError||'';return;}
  const items=deskActions(c);
  const covenant=deskData?.covenants?.advances?.find(row=>row.advance_id===c.advance_id);
@@ -1131,7 +1163,29 @@ function deskAct(op){
  const item=deskActions(c).find(entry=>entry.op===op);
  if(!item)return;
  if(!item.enabled){notice(`${item.label}: ${item.reason}`,true);return;}
+ if(op==='extend_maturity'){
+  const quote=deskData.overlay.extension_options.find(a=>a.advance_id===selected);
+  const days=$('desk-extension-days');
+  days.min=quote.min_admissible_extension_days;days.max=quote.max_admissible_extension_days;
+  $('desk-extension').hidden=false;days.focus();return;
+ }
  command(op,c.advance_id,{});
+}
+async function deskExtend(event){
+ event.preventDefault();
+ const c=state?.cases?.find(item=>item.advance_id===selected);
+ if(!c||busy||pending||writesBlocked()||!deskActions(c).find(item=>item.op==='extend_maturity')?.enabled)return;
+ if(!navigator.locks){storageBlocked=true;fence();notice('안전한 탭 간 명령 잠금이 필요합니다.',true);return;}
+ const days=$('desk-extension-days').value;
+ const labels=[...new Set($('desk-extension-labels').value.split(',').map(value=>value.trim()))].sort();
+ const quote=deskData.overlay.extension_options.find(a=>a.advance_id===selected);
+ if(!DESK_DAYS.test(days)||labels.length<quote.approvals_required||labels.some(label=>!RECOVERY_LABEL.test(label))){
+  notice('연장 일수와 서로 다른 사람 승인 라벨을 확인하세요.',true);return;
+ }
+ const body={instance_id:state.instance_id,operation_id:'desk-extend-'+crypto.randomUUID(),op:'extend_maturity',
+  advance_ref:selected,at_sim_day:deskData.overlay.sim_day,extension_days:Number(days),approvals:labels.map(approver_label=>({approver_label}))};
+ await writeFenced('/api/overlay/commands',()=>body,validateOverlayReceipt,
+  receipt=>notice(`만기 ${receipt.maturity_day}일로 연장 · SIMULATED · 수수료 및 자금 이동 없음`));
 }
 function deskFence(){
  $('desk-dossier').disabled=busy||!can('projection:read')||!state?.cases?.some(item=>item.advance_id===selected);
@@ -1140,7 +1194,7 @@ function deskFence(){
  const blocked=busy||!!pending||writesBlocked();
  $('desk-refresh').disabled=busy;$('desk-case').disabled=busy;
  $('desk-days').disabled=blocked;$('desk-advance').disabled=blocked;
- document.querySelectorAll('#desk-actions button').forEach(button=>{button.disabled=blocked;});
+ document.querySelectorAll('#desk-actions button,#desk-extension input,#desk-extension button').forEach(button=>{button.disabled=blocked;});
  paymentFence();
  const recovery=recoveryView();
  document.querySelectorAll('#desk-recovery-controls input,#desk-recovery-controls select,#desk-recovery-controls button').forEach(control=>{control.disabled=blocked||!can('overlay:command')||!recovery.enabled;});
@@ -1612,6 +1666,7 @@ async function loadDeskCase(){
  }
  if(current())renderDeskActions();
 }
+$('desk-extension').onsubmit=event=>{void deskExtend(event);};
 $('desk-advance').onclick=()=>{void deskAdvance();};
 $('desk-refresh').onclick=async()=>{if(busy)return;busy=true;fence();try{if(!await refresh())return;notice('운영 데스크를 다시 조회했습니다. 조회만으로 UNKNOWN을 해소하지 않습니다.');}catch{notice('운영 데스크 조회에 실패했습니다.',true);}finally{fence();}};
 $('desk-diag-refresh').onclick=async()=>{if(busy)return;busy=true;fence();try{if(!await refresh())return;notice('진단 값을 다시 조회했습니다. 프로세스 카운터만 표시되며 UNKNOWN을 해소하지 않습니다.');}catch{notice('진단 조회에 실패했습니다.',true);}finally{fence();}};
@@ -2278,7 +2333,7 @@ $('recover').onclick=()=>pendingAction(async original=>{
  }
 });
 $('new-session').onclick=()=>pendingAction(async original=>{
- if(original.op==='post_repayment')return;
+ if(['post_repayment','extend_maturity'].includes(original.op))return;
  try{if(await refresh()&&original.instance_id!==state.instance_id){clearMatching(original);notice(fileWorkspaceActive()?'이전 세션 결과는 UNKNOWN입니다. 복원된 작업공간을 사용합니다. 이전 요청을 재전송하지 않았습니다.':'이전 세션 결과는 UNKNOWN입니다. 새 프로세스의 빈 시뮬레이션을 사용합니다. 이전 요청을 재전송하지 않았습니다.',true);}}
  catch{notice('현재 세션을 확인하지 못해 이전 대기 기록을 유지합니다.',true);}
 });

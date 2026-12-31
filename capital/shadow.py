@@ -6,8 +6,8 @@ the pinned-path `UNSUPPORTED_BY_PINNED_FSM` row (kept by `capital/policy.py`,
 which computes nothing) and a shadow-path `SHADOW_*` verdict under mode
 `SHADOW_NOT_APPLIED` owned by this module.
 
-This module imports only the standard library plus the same decision-note
-loader shape as `capital/policy.py`. It never imports `capital.vendor` or
+The multi-payee adapter delegates to `capital.multipayee_shadow` with the
+frozen settlement and shadow notes. It never imports `capital.vendor` or
 `capital.protocol`, never touches a `SettlementMachine`/`MockSettlement`
 instance, never writes the workspace and never issues an FSM command. Inputs
 are frozen input-vector dicts built by the facade from a pinned `view()`
@@ -36,6 +36,7 @@ import hashlib
 import json
 from typing import Protocol, runtime_checkable
 
+from capital.multipayee_shadow import Allocation
 from capital.resources import as_resource, note_path, read_note
 
 SHADOW_LABEL = 'shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement'
@@ -401,13 +402,23 @@ class DecisionNoteShadow:
     policy value is copied into this module.
     """
 
-    def __init__(self, path=None, *, terms_path=None, shadow_path=None, participation_path=None):
+    def __init__(self, path=None, *, terms_path=None, shadow_path=None, participation_path=None,
+                 multipayee_path=None, allocation_note=None):
         self.participation_path = participation_path
         self._settlement_override = path
         self.path = default_note_path() if path is None else as_resource(path)
         self.note = read_note(self.path, override=path is not None)
         self.terms_path = default_terms_path() if terms_path is None else as_resource(terms_path)
         self.shadow_path = default_shadow_note_path() if shadow_path is None else as_resource(shadow_path)
+        self._shadow_note = read_note(self.shadow_path, override=shadow_path is not None)
+        # A facade settlement override already has a frozen read_note result.
+        # Share it only with the catalog to preserve the five legacy shadows.
+        self._allocation = Allocation(
+            self.note if allocation_note is None else allocation_note,
+            self._shadow_note, multipayee_path, canonical=canonical,
+            capped_pro_rata=capped_pro_rata, money_max=MONEY_MAX,
+            envelope=dict(label=SHADOW_LABEL, mode=SHADOW_MODE, provenance=SHADOW_PROVENANCE,
+                          provisional=True, shadow_rules_version=RULES_VERSION, **_false_flags()))
         self.terms_note_digest = None
         self.shadow_note_digest = None
         self._participation_rates = None
@@ -490,7 +501,7 @@ class DecisionNoteShadow:
             if rates:
                 self._tier_rates = rates
                 self.terms_note_digest = _sha256(terms)
-        shadow = _read_block(self.shadow_path)
+        shadow = self._shadow_note['block']
         shadow_entries = shadow.get('entries') if shadow is not None and shadow.get('schema') == 'capital-decision-v1' else None
         deferral = _adopted_value(shadow_entries, 'revshare_claim_purchase_deferral') if type(shadow_entries) is dict else None
         if deferral is not None:
@@ -498,6 +509,9 @@ class DecisionNoteShadow:
             self.shadow_note_digest = _sha256(shadow)
 
     # -- module surface ----------------------------------------------------
+
+    def multipayee_allocation(self, payload: bytes) -> dict:
+        return self._allocation.evaluate(payload)
 
     def status(self) -> dict:
         return {
@@ -1085,6 +1099,9 @@ class ShadowPolicyPort(Protocol):
 
     def status(self) -> dict:
         """Module bind state. Does not compute a shadow result."""
+
+    def multipayee_allocation(self, payload: bytes) -> dict:
+        """Allocate one frozen synthetic UTF-8 JSON snapshot in class order."""
 
     def refund(self, vector) -> dict:
         """Refund-bearer shadow for one claim vector (RC1-RC4; RC5 routes)."""

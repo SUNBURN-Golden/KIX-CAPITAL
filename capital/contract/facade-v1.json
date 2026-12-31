@@ -515,6 +515,42 @@
     {
       "code": "FACT_VERIFICATION_NOT_BOUND",
       "status": 409
+    },
+    {
+      "code": "EXTENSION_AGENT_FORBIDDEN",
+      "status": 403
+    },
+    {
+      "code": "EXTENSION_AFTER_ACCELERATION",
+      "status": 409
+    },
+    {
+      "code": "EXTENSION_DEFAULT_ELIGIBLE",
+      "status": 409
+    },
+    {
+      "code": "EXTENSION_NOT_LIVE",
+      "status": 409
+    },
+    {
+      "code": "EXTENSION_MARGIN_CALL_OPEN",
+      "status": 409
+    },
+    {
+      "code": "EXTENSION_LIMIT",
+      "status": 409
+    },
+    {
+      "code": "EXTENSION_OUTSIDE_WINDOW",
+      "status": 409
+    },
+    {
+      "code": "EXTENSION_CAP_EXCEEDED",
+      "status": 409
+    },
+    {
+      "code": "HUMAN_APPROVAL_REQUIRED",
+      "status": 409
     }
   ],
   "commands": {
@@ -2013,7 +2049,16 @@
         "FACT_IDEMPOTENCY_CONFLICT",
         "FACT_SUPERSEDE_DEPTH",
         "FACT_SUPERSEDE_INVALID",
-        "FACT_VERIFICATION_NOT_BOUND"
+        "FACT_VERIFICATION_NOT_BOUND",
+        "EXTENSION_AGENT_FORBIDDEN",
+        "EXTENSION_AFTER_ACCELERATION",
+        "EXTENSION_DEFAULT_ELIGIBLE",
+        "EXTENSION_NOT_LIVE",
+        "EXTENSION_MARGIN_CALL_OPEN",
+        "EXTENSION_LIMIT",
+        "EXTENSION_OUTSIDE_WINDOW",
+        "EXTENSION_CAP_EXCEEDED",
+        "HUMAN_APPROVAL_REQUIRED"
       ],
       "permission": "overlay:command",
       "request": {
@@ -2563,8 +2608,20 @@
         "source": {
           "enum": [
             "standard",
-            "settlement_linked"
+            "settlement_linked",
+            "extension"
           ]
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -2593,7 +2650,10 @@
           "type": "integer"
         },
         "assumption": {
-          "const": "principal is constant; the pinned journal has no repayment days"
+          "enum": [
+            "principal is constant; the pinned journal has no repayment days",
+            "RECORDED_INTEREST_LESS_PAYMENTS"
+          ]
         },
         "all_in_bps_annual": {
           "type": "integer"
@@ -3130,6 +3190,21 @@
             "null"
           ],
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "maturity_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -3291,7 +3366,21 @@
           "type": "integer"
         },
         "assumption": {
-          "const": "principal is constant; the pinned journal has no repayment days"
+          "enum": [
+            "principal is constant; the pinned journal has no repayment days",
+            "RECORDED_INTEREST_LESS_PAYMENTS"
+          ]
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -3511,6 +3600,21 @@
             "null"
           ],
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "maturity_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -4244,6 +4348,760 @@
         }
       }
     },
+    "multipayee_payee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payee_label",
+        "class_id",
+        "shadow_remaining_obligation_krw"
+      ],
+      "properties": {
+        "payee_label": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "class_id": {
+          "type": "string",
+          "pattern": "^[\\x00-\\x7f]+$"
+        },
+        "shadow_remaining_obligation_krw": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "multipayee_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "fixture_id",
+        "snapshot_id",
+        "shadow_cash_krw",
+        "payees"
+      ],
+      "properties": {
+        "schema": {
+          "const": "CAPITAL-MULTIPAYEE-SHADOW-INPUT-V1"
+        },
+        "fixture_id": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "shadow_cash_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "payees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/multipayee_payee"
+          }
+        }
+      }
+    },
+    "multipayee_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payee_label",
+        "class_id",
+        "shadow_allocation_krw",
+        "shadow_remaining_after_krw"
+      ],
+      "properties": {
+        "payee_label": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "class_id": {
+          "type": "string",
+          "pattern": "^[\\x00-\\x7f]+$"
+        },
+        "shadow_allocation_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shadow_remaining_after_krw": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "multipayee_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "notes_source",
+        "note_sha256"
+      ],
+      "properties": {
+        "decision_id": {
+          "enum": [
+            "settlement-policy-decision",
+            "shadow-policy-decision",
+            "multipayee-shadow-input-decision"
+          ]
+        },
+        "notes_source": {
+          "enum": [
+            "CHECKOUT",
+            "BUNDLED_IN_ARTIFACT",
+            "OVERRIDE_FILE"
+          ]
+        },
+        "note_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settlement",
+        "shadow",
+        "multipayee"
+      ],
+      "properties": {
+        "settlement": {
+          "$ref": "#/definitions/multipayee_policy"
+        },
+        "shadow": {
+          "$ref": "#/definitions/multipayee_policy"
+        },
+        "multipayee": {
+          "$ref": "#/definitions/multipayee_policy"
+        }
+      }
+    },
+    "multipayee_policy_unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "notes_source",
+        "note_sha256"
+      ],
+      "properties": {
+        "decision_id": {
+          "enum": [
+            "settlement-policy-decision",
+            "shadow-policy-decision",
+            "multipayee-shadow-input-decision"
+          ]
+        },
+        "notes_source": {
+          "enum": [
+            "CHECKOUT",
+            "BUNDLED_IN_ARTIFACT",
+            "OVERRIDE_FILE",
+            "NONE"
+          ]
+        },
+        "note_sha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "multipayee_refs_unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settlement",
+        "shadow",
+        "multipayee"
+      ],
+      "properties": {
+        "settlement": {
+          "$ref": "#/definitions/multipayee_policy_unavailable"
+        },
+        "shadow": {
+          "$ref": "#/definitions/multipayee_policy_unavailable"
+        },
+        "multipayee": {
+          "$ref": "#/definitions/multipayee_policy_unavailable"
+        }
+      }
+    },
+    "multipayee_computed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_outcome",
+        "shadow_status",
+        "reason",
+        "snapshot",
+        "rows",
+        "shadow_total_allocated_krw",
+        "shadow_unallocated_cash_krw",
+        "algorithm_id",
+        "currency",
+        "unit",
+        "policy_version",
+        "policy_refs",
+        "rule_digest",
+        "label",
+        "mode",
+        "provenance",
+        "labels",
+        "provisional",
+        "shadow_rules_version",
+        "production",
+        "upstream_binding",
+        "reconciliation",
+        "applied_to_fsm",
+        "funds_executed",
+        "policy_adopted",
+        "bank_debit_observed",
+        "right_cancelled",
+        "external_return_closed",
+        "legal_debtor_bound",
+        "admission_granted",
+        "workspace_mutated",
+        "effects_applied",
+        "fsm_expressible",
+        "input_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "adapter_outcome": {
+          "const": "COMPUTED"
+        },
+        "shadow_status": {
+          "const": "SHADOW_COMPUTED"
+        },
+        "reason": {
+          "type": "null"
+        },
+        "snapshot": {
+          "$ref": "#/definitions/multipayee_snapshot"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/multipayee_row"
+          }
+        },
+        "shadow_total_allocated_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shadow_unallocated_cash_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "algorithm_id": {
+          "const": "CAPITAL-ALLOC-V1"
+        },
+        "currency": {
+          "const": "KRW"
+        },
+        "unit": {
+          "const": "1 KRW"
+        },
+        "policy_version": {
+          "const": "CAPITAL-SETTLEMENT-POLICY-V1"
+        },
+        "policy_refs": {
+          "$ref": "#/definitions/multipayee_refs"
+        },
+        "rule_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "label": {
+          "const": "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"
+        },
+        "mode": {
+          "const": "SHADOW_NOT_APPLIED"
+        },
+        "provenance": {
+          "const": "SHADOW_ARITHMETIC_ONLY"
+        },
+        "labels": {
+          "const": [
+            "SIMULATED",
+            "SYNTHETIC_FIXTURE_PROFILE",
+            "PROVISIONAL_PRODUCT_DECISION"
+          ]
+        },
+        "provisional": {
+          "type": "boolean",
+          "const": true
+        },
+        "shadow_rules_version": {
+          "const": "CAPITAL-SHADOW-V1"
+        },
+        "production": {
+          "const": "NOT_AUTHORIZED"
+        },
+        "upstream_binding": {
+          "const": "NOT_BOUND"
+        },
+        "reconciliation": {
+          "const": "NOT_COMPARABLE"
+        },
+        "applied_to_fsm": {
+          "type": "boolean",
+          "const": false
+        },
+        "funds_executed": {
+          "type": "boolean",
+          "const": false
+        },
+        "policy_adopted": {
+          "type": "boolean",
+          "const": false
+        },
+        "bank_debit_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "right_cancelled": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_return_closed": {
+          "type": "boolean",
+          "const": false
+        },
+        "legal_debtor_bound": {
+          "type": "boolean",
+          "const": false
+        },
+        "admission_granted": {
+          "type": "boolean",
+          "const": false
+        },
+        "workspace_mutated": {
+          "type": "boolean",
+          "const": false
+        },
+        "effects_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fsm_expressible": {
+          "type": "boolean",
+          "const": false
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_unbound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_outcome",
+        "shadow_status",
+        "reason",
+        "snapshot",
+        "rows",
+        "shadow_total_allocated_krw",
+        "shadow_unallocated_cash_krw",
+        "algorithm_id",
+        "currency",
+        "unit",
+        "policy_version",
+        "policy_refs",
+        "rule_digest",
+        "label",
+        "mode",
+        "provenance",
+        "labels",
+        "provisional",
+        "shadow_rules_version",
+        "production",
+        "upstream_binding",
+        "reconciliation",
+        "applied_to_fsm",
+        "funds_executed",
+        "policy_adopted",
+        "bank_debit_observed",
+        "right_cancelled",
+        "external_return_closed",
+        "legal_debtor_bound",
+        "admission_granted",
+        "workspace_mutated",
+        "effects_applied",
+        "fsm_expressible",
+        "input_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "adapter_outcome": {
+          "const": "NOT_BOUND"
+        },
+        "shadow_status": {
+          "const": "SHADOW_NOT_BOUND"
+        },
+        "reason": {
+          "const": "POLICY_LOAD_FAILURE"
+        },
+        "snapshot": {
+          "type": "null"
+        },
+        "rows": {
+          "const": []
+        },
+        "shadow_total_allocated_krw": {
+          "type": "null"
+        },
+        "shadow_unallocated_cash_krw": {
+          "type": "null"
+        },
+        "algorithm_id": {
+          "type": "null"
+        },
+        "currency": {
+          "type": "null"
+        },
+        "unit": {
+          "type": "null"
+        },
+        "policy_version": {
+          "type": "null"
+        },
+        "policy_refs": {
+          "$ref": "#/definitions/multipayee_refs_unavailable"
+        },
+        "rule_digest": {
+          "type": "null"
+        },
+        "label": {
+          "const": "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"
+        },
+        "mode": {
+          "const": "SHADOW_NOT_APPLIED"
+        },
+        "provenance": {
+          "const": "SHADOW_ARITHMETIC_ONLY"
+        },
+        "labels": {
+          "const": [
+            "SIMULATED",
+            "SYNTHETIC_FIXTURE_PROFILE",
+            "PROVISIONAL_PRODUCT_DECISION"
+          ]
+        },
+        "provisional": {
+          "type": "boolean",
+          "const": true
+        },
+        "shadow_rules_version": {
+          "const": "CAPITAL-SHADOW-V1"
+        },
+        "production": {
+          "const": "NOT_AUTHORIZED"
+        },
+        "upstream_binding": {
+          "const": "NOT_BOUND"
+        },
+        "reconciliation": {
+          "const": "NOT_COMPARABLE"
+        },
+        "applied_to_fsm": {
+          "type": "boolean",
+          "const": false
+        },
+        "funds_executed": {
+          "type": "boolean",
+          "const": false
+        },
+        "policy_adopted": {
+          "type": "boolean",
+          "const": false
+        },
+        "bank_debit_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "right_cancelled": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_return_closed": {
+          "type": "boolean",
+          "const": false
+        },
+        "legal_debtor_bound": {
+          "type": "boolean",
+          "const": false
+        },
+        "admission_granted": {
+          "type": "boolean",
+          "const": false
+        },
+        "workspace_mutated": {
+          "type": "boolean",
+          "const": false
+        },
+        "effects_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fsm_expressible": {
+          "type": "boolean",
+          "const": false
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_rejected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_outcome",
+        "shadow_status",
+        "reason",
+        "snapshot",
+        "rows",
+        "shadow_total_allocated_krw",
+        "shadow_unallocated_cash_krw",
+        "algorithm_id",
+        "currency",
+        "unit",
+        "policy_version",
+        "policy_refs",
+        "rule_digest",
+        "label",
+        "mode",
+        "provenance",
+        "labels",
+        "provisional",
+        "shadow_rules_version",
+        "production",
+        "upstream_binding",
+        "reconciliation",
+        "applied_to_fsm",
+        "funds_executed",
+        "policy_adopted",
+        "bank_debit_observed",
+        "right_cancelled",
+        "external_return_closed",
+        "legal_debtor_bound",
+        "admission_granted",
+        "workspace_mutated",
+        "effects_applied",
+        "fsm_expressible",
+        "input_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "adapter_outcome": {
+          "enum": [
+            "INVALID_INPUT",
+            "SIMULATION_CAPACITY"
+          ]
+        },
+        "shadow_status": {
+          "enum": [
+            "SHADOW_INPUT_UNKNOWN",
+            "SHADOW_INCONSISTENT",
+            "SHADOW_DEFERRED"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "UNKNOWN_CLASS",
+            "INVALID_CLASS",
+            "MISSING_FIELD",
+            "INVALID_JSON",
+            "DUPLICATE_LABEL",
+            "DUPLICATE_KEY",
+            "UNKNOWN_FIELD",
+            "INVALID_IDENTIFIER",
+            "INVALID_AMOUNT",
+            "SCHEMA_MISMATCH",
+            "shadow_cash_limit_krw",
+            "shadow_row_obligation_limit_krw",
+            "max_payload_bytes",
+            "max_payee_rows",
+            "max_identifier_bytes",
+            "max_class_identifier_bytes",
+            "shadow_total_obligation_limit_krw"
+          ]
+        },
+        "snapshot": {
+          "type": "null"
+        },
+        "rows": {
+          "const": []
+        },
+        "shadow_total_allocated_krw": {
+          "type": "null"
+        },
+        "shadow_unallocated_cash_krw": {
+          "type": "null"
+        },
+        "algorithm_id": {
+          "const": "CAPITAL-ALLOC-V1"
+        },
+        "currency": {
+          "const": "KRW"
+        },
+        "unit": {
+          "const": "1 KRW"
+        },
+        "policy_version": {
+          "const": "CAPITAL-SETTLEMENT-POLICY-V1"
+        },
+        "policy_refs": {
+          "$ref": "#/definitions/multipayee_refs"
+        },
+        "rule_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "label": {
+          "const": "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"
+        },
+        "mode": {
+          "const": "SHADOW_NOT_APPLIED"
+        },
+        "provenance": {
+          "const": "SHADOW_ARITHMETIC_ONLY"
+        },
+        "labels": {
+          "const": [
+            "SIMULATED",
+            "SYNTHETIC_FIXTURE_PROFILE",
+            "PROVISIONAL_PRODUCT_DECISION"
+          ]
+        },
+        "provisional": {
+          "type": "boolean",
+          "const": true
+        },
+        "shadow_rules_version": {
+          "const": "CAPITAL-SHADOW-V1"
+        },
+        "production": {
+          "const": "NOT_AUTHORIZED"
+        },
+        "upstream_binding": {
+          "const": "NOT_BOUND"
+        },
+        "reconciliation": {
+          "const": "NOT_COMPARABLE"
+        },
+        "applied_to_fsm": {
+          "type": "boolean",
+          "const": false
+        },
+        "funds_executed": {
+          "type": "boolean",
+          "const": false
+        },
+        "policy_adopted": {
+          "type": "boolean",
+          "const": false
+        },
+        "bank_debit_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "right_cancelled": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_return_closed": {
+          "type": "boolean",
+          "const": false
+        },
+        "legal_debtor_bound": {
+          "type": "boolean",
+          "const": false
+        },
+        "admission_granted": {
+          "type": "boolean",
+          "const": false
+        },
+        "workspace_mutated": {
+          "type": "boolean",
+          "const": false
+        },
+        "effects_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fsm_expressible": {
+          "type": "boolean",
+          "const": false
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_result": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/multipayee_computed"
+        },
+        {
+          "$ref": "#/definitions/multipayee_unbound"
+        },
+        {
+          "$ref": "#/definitions/multipayee_rejected"
+        }
+      ]
+    },
+    "multipayee_catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fx-shortfall",
+        "fx-tie",
+        "fx-surplus"
+      ],
+      "properties": {
+        "fx-shortfall": {
+          "$ref": "#/definitions/multipayee_result"
+        },
+        "fx-tie": {
+          "$ref": "#/definitions/multipayee_result"
+        },
+        "fx-surplus": {
+          "$ref": "#/definitions/multipayee_result"
+        }
+      }
+    },
     "policy_shadow": {
       "type": "object",
       "additionalProperties": false,
@@ -4269,7 +5127,8 @@
         "workspace_mutated",
         "write_authorized",
         "instance_id",
-        "observed_state_digest"
+        "observed_state_digest",
+        "multipayee_allocation"
       ],
       "properties": {
         "label": {
@@ -4352,6 +5211,9 @@
         },
         "observed_state_digest": {
           "type": "string"
+        },
+        "multipayee_allocation": {
+          "$ref": "#/definitions/multipayee_catalog"
         }
       }
     },
@@ -6248,6 +7110,9 @@
         },
         "local_token": {
           "type": "string"
+        },
+        "capacity": {
+          "$ref": "#/definitions/workspace_capacity"
         }
       }
     },
@@ -9692,7 +10557,8 @@
         "draw_day_source": {
           "enum": [
             "QUERY_PARAMETER",
-            "DEFAULT"
+            "DEFAULT",
+            "RECORDED_DRAW_DAY"
           ]
         },
         "term_days": {
@@ -9701,7 +10567,8 @@
         "term_source": {
           "enum": [
             "standard",
-            "settlement_linked"
+            "settlement_linked",
+            "extension"
           ]
         },
         "maturity_day": {
@@ -9742,6 +10609,17 @@
             "PASS",
             "FAIL"
           ]
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -10119,7 +10997,8 @@
             "enum": [
               "SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY",
               "NO_DEFAULT_CONTRACTUAL_SCHEDULE",
-              "NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES"
+              "NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES",
+              "RECORDED_INTEREST_LESS_PAYMENTS"
             ]
           }
         },
@@ -10275,7 +11154,8 @@
         "term_source": {
           "enum": [
             "standard",
-            "settlement_linked"
+            "settlement_linked",
+            "extension"
           ]
         },
         "maturity_day": {
@@ -10286,6 +11166,17 @@
           "items": {
             "$ref": "#/definitions/terms_forecast_leg"
           }
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -10363,7 +11254,8 @@
           "enum": [
             "SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY",
             "NO_DEFAULT_CONTRACTUAL_SCHEDULE",
-            "NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES"
+            "NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES",
+            "RECORDED_INTEREST_LESS_PAYMENTS"
           ]
         }
       }
@@ -11108,7 +12000,16 @@
             "FACTS_ROW_INVALID",
             "STORAGE_STATE_MISMATCH",
             "COHERENT_SNAPSHOT_UNSUPPORTED",
-            "SCENARIO_UNKNOWN"
+            "SCENARIO_UNKNOWN",
+            "EXTENSION_AGENT_FORBIDDEN",
+            "EXTENSION_AFTER_ACCELERATION",
+            "EXTENSION_DEFAULT_ELIGIBLE",
+            "EXTENSION_NOT_LIVE",
+            "EXTENSION_MARGIN_CALL_OPEN",
+            "EXTENSION_LIMIT",
+            "EXTENSION_OUTSIDE_WINDOW",
+            "EXTENSION_CAP_EXCEEDED",
+            "HUMAN_APPROVAL_REQUIRED"
           ]
         },
         "role": {
@@ -11128,6 +12029,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "min_admissible_extension_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_admissible_extension_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sim_day": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -12555,6 +13468,7 @@
       "resolve_slice",
       "void_slice",
       "record_external_fact",
+      "extend_maturity",
       "other"
     ],
     "properties": {
@@ -12595,6 +13509,9 @@
         "$ref": "#/definitions/overlay_outcome_counts"
       },
       "other": {
+        "$ref": "#/definitions/overlay_outcome_counts"
+      },
+      "extend_maturity": {
         "$ref": "#/definitions/overlay_outcome_counts"
       }
     }
@@ -12861,6 +13778,9 @@
         },
         {
           "$ref": "#/definitions/overlay_record_fact_request"
+        },
+        {
+          "$ref": "#/definitions/overlay_extension_request"
         }
       ]
     },
@@ -12944,6 +13864,70 @@
         }
       ]
     },
+    "capacity_dimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "current",
+        "admission_max",
+        "hard_max",
+        "admission_remaining",
+        "hard_remaining",
+        "status"
+      ],
+      "properties": {
+        "current": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "admission_max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hard_max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "admission_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hard_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "AVAILABLE",
+            "ADMISSION_CUTOFF",
+            "HARD_EXHAUSTED"
+          ]
+        }
+      }
+    },
+    "workspace_capacity": {
+      "anyOf": [
+        {
+          "const": "NOT_BOUND"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "receipts",
+            "overlay_entries"
+          ],
+          "properties": {
+            "receipts": {
+              "$ref": "#/definitions/capacity_dimension"
+            },
+            "overlay_entries": {
+              "$ref": "#/definitions/capacity_dimension"
+            }
+          }
+        }
+      ]
+    },
     "overlay_capacity_bucket": {
       "type": "object",
       "additionalProperties": false,
@@ -13002,6 +13986,9 @@
             },
             "envelope_max_bytes": {
               "type": "integer"
+            },
+            "headroom": {
+              "$ref": "#/definitions/workspace_capacity"
             }
           }
         }
@@ -13146,6 +14133,17 @@
         "interest_rebase": {
           "type": "object",
           "additionalProperties": true
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -13358,6 +14356,9 @@
         },
         {
           "$ref": "#/definitions/overlay_recorded_slice"
+        },
+        {
+          "$ref": "#/definitions/overlay_recorded_extension"
         }
       ]
     },
@@ -13531,6 +14532,50 @@
           "additionalProperties": {
             "$ref": "#/definitions/observation_folded_fact"
           }
+        },
+        "extension_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "advance_id",
+              "eligible",
+              "reason"
+            ],
+            "properties": {
+              "eligible": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "maturity_day": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "min_admissible_extension_days": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_admissible_extension_days": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "approvals_required": {
+                "enum": [
+                  1,
+                  2
+                ]
+              },
+              "advance_id": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
@@ -13550,6 +14595,9 @@
         },
         {
           "$ref": "#/definitions/overlay_record_fact_receipt"
+        },
+        {
+          "$ref": "#/definitions/overlay_extension_receipt"
         }
       ]
     },
@@ -17677,6 +18725,21 @@
               "$ref": "#/definitions/terms_unbound_section"
             }
           ]
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "maturity_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -22824,6 +23887,334 @@
         },
         "result_digest": {
           "type": "string"
+        }
+      }
+    },
+    "extension_approvals": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approver_label"
+        ],
+        "properties": {
+          "approver_label": {
+            "type": "string",
+            "pattern": "[^\\W_][\\w.:-]{0,63}"
+          }
+        }
+      }
+    },
+    "overlay_extension_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instance_id",
+        "operation_id",
+        "op",
+        "advance_ref",
+        "at_sim_day",
+        "extension_days",
+        "approvals"
+      ],
+      "properties": {
+        "instance_id": {
+          "type": "string"
+        },
+        "operation_id": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9-]{1,80}"
+        },
+        "op": {
+          "const": "extend_maturity"
+        },
+        "advance_ref": {
+          "type": "string",
+          "pattern": "sim-[a-zA-Z0-9-]{1,60}"
+        },
+        "at_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer"
+        },
+        "approvals": {
+          "$ref": "#/definitions/extension_approvals"
+        },
+        "proposal_id": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"
+        }
+      }
+    },
+    "extension_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "advance_id",
+        "claim_id",
+        "beneficiary_role",
+        "draw_sim_day",
+        "original_maturity_sim_day",
+        "extension_days",
+        "new_maturity_sim_day",
+        "tier",
+        "outstanding_principal_krw_at_command",
+        "accrued_default_interest_kept_krw",
+        "fee_krw",
+        "terms_refs",
+        "authority",
+        "label"
+      ],
+      "properties": {
+        "advance_id": {
+          "type": "string",
+          "pattern": "sim-[a-zA-Z0-9-]{1,60}"
+        },
+        "claim_id": {
+          "type": "string"
+        },
+        "beneficiary_role": {
+          "type": "string"
+        },
+        "draw_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "new_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tier": {
+          "type": "string"
+        },
+        "outstanding_principal_krw_at_command": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "accrued_default_interest_kept_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fee_krw": {
+          "const": 0
+        },
+        "terms_refs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "terms_version",
+            "clause_paths",
+            "note_sha256"
+          ],
+          "properties": {
+            "terms_version": {
+              "const": "CAPITAL-TERMS-V1"
+            },
+            "clause_paths": {
+              "const": [
+                "entries.fees.value.extension_fee_bps",
+                "entries.interest_rate.value",
+                "entries.term.value.extension.approval",
+                "entries.term.value.extension.count_max",
+                "entries.term.value.extension.days_max",
+                "entries.term.value.extension.hard_cap_total_days",
+                "entries.term.value.grace_days_after_maturity",
+                "entries.term.value.max_term_days",
+                "entries.term.value.min_term_days",
+                "entries.term.value.settlement_linked_rule",
+                "entries.term.value.settlement_slack_days",
+                "entries.term.value.standard_term_days",
+                "entries.underwriting_depth.value.two_person_threshold_krw"
+              ]
+            },
+            "note_sha256": {
+              "type": "string",
+              "pattern": "[0-9a-f]{64}"
+            }
+          }
+        },
+        "authority": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "approvals"
+          ],
+          "properties": {
+            "role": {
+              "const": "HUMAN_OPERATOR"
+            },
+            "approvals": {
+              "$ref": "#/definitions/extension_approvals"
+            },
+            "proposal_id": {
+              "type": "string",
+              "pattern": "[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"
+            }
+          }
+        },
+        "label": {
+          "const": "SIMULATED"
+        }
+      }
+    },
+    "overlay_recorded_extension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "op",
+        "advance_ref",
+        "at_sim_day",
+        "outcome",
+        "entry",
+        "extension_days",
+        "maturity_day",
+        "maturity_extended",
+        "sim_day"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9-]{1,80}"
+        },
+        "op": {
+          "const": "extend_maturity"
+        },
+        "advance_ref": {
+          "type": "string",
+          "pattern": "sim-[a-zA-Z0-9-]{1,60}"
+        },
+        "at_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outcome": {
+          "const": "APPLIED"
+        },
+        "entry": {
+          "$ref": "#/definitions/extension_payload"
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maturity_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "sim_day": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "overlay_extension_receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "op",
+        "advance_ref",
+        "at_sim_day",
+        "outcome",
+        "entry",
+        "extension_days",
+        "maturity_day",
+        "maturity_extended",
+        "sim_day",
+        "f04_journal_written",
+        "label",
+        "instance_id",
+        "clock_source",
+        "actor",
+        "role",
+        "role_provenance",
+        "funds_executed",
+        "economic_finality_claimed",
+        "transport_duplicate"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9-]{1,80}"
+        },
+        "op": {
+          "const": "extend_maturity"
+        },
+        "advance_ref": {
+          "type": "string",
+          "pattern": "sim-[a-zA-Z0-9-]{1,60}"
+        },
+        "at_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outcome": {
+          "const": "APPLIED"
+        },
+        "entry": {
+          "$ref": "#/definitions/extension_payload"
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maturity_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "f04_journal_written": {
+          "const": false
+        },
+        "label": {
+          "type": "string"
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "clock_source": {
+          "const": "SIM_LOGICAL_CLOCK"
+        },
+        "actor": {
+          "const": "LOCAL_OPERATOR_SESSION_NOT_AUTHENTICATED"
+        },
+        "role": {
+          "const": "organizer"
+        },
+        "role_provenance": {
+          "const": "SYNTHETIC_LOCAL_ROLE"
+        },
+        "funds_executed": {
+          "const": false
+        },
+        "economic_finality_claimed": {
+          "const": false
+        },
+        "transport_duplicate": {
+          "type": "boolean"
         }
       }
     }

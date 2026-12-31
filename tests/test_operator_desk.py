@@ -122,7 +122,7 @@ class OperatorDeskStaticTests(unittest.TestCase):
 
     def test_receipt_lookups_use_endpoint_permissions_and_preserve_pending_identity(self):
         routing = APP_JS[APP_JS.index('function receiptLookup('):APP_JS.index('function fence(')]
-        self.assertIn("const overlay=['advance_day','post_recovery','post_writeoff','post_repayment'].includes(op);", routing)
+        self.assertIn("const overlay=['advance_day','post_recovery','post_writeoff','post_repayment','extend_maturity'].includes(op);", routing)
         self.assertIn("return {overlay,permission:overlay?'projection:read':'receipt:read'};", routing)
         self.assertIn("storageBlocked||!can(receiptLookup(pending.op).permission)", APP_JS)
         lookup = APP_JS[APP_JS.index("$('recover').onclick="):APP_JS.index("$('new-session').onclick=")]

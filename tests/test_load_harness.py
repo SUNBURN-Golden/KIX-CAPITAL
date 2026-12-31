@@ -148,7 +148,7 @@ class SmokeProfileTests(unittest.TestCase):
                 ('hot-seat', {'new_success', 'reject'}),
                 ('same-command-retry', {'new_success', 'reject', 'replay'}),
                 ('history-growth', {'new_success', 'conflict'}),
-                ('saturation', {'reject', 'capacity', 'replay', 'conflict'}),
+                ('saturation', {'new_success', 'reject', 'capacity', 'replay', 'conflict'}),
             ):
                 self.assertEqual(set(workloads[workload_id]['classes']), expected, workload_id)
 
@@ -156,7 +156,14 @@ class SmokeProfileTests(unittest.TestCase):
         for report in (self.memory, self.workspace):
             saturation = self._workloads(report)['saturation']
             self.assertEqual(saturation['operation_count'], load_harness.MAX_OPERATIONS)
-            self.assertEqual(saturation['journal_length'], 0)
+            self.assertEqual(saturation['journal_length'], 1)
+            phases = {phase['name']: phase for phase in saturation['phase_checks']}
+            self.assertEqual(phases['open']['classes'], {'new_success': 1})
+            self.assertEqual(phases['fill']['classes'], {'reject': 399, 'capacity': 1})
+            self.assertEqual(phases['servicing']['classes'], {'reject': 100, 'capacity': 4})
+            self.assertEqual(phases['probe']['classes'], {'replay': 1, 'conflict': 1, 'capacity': 1})
+            for phase in ('fill', 'servicing', 'probe'):
+                self.assertEqual(phases[phase]['journal_delta'], 0)
             capacity = [s for s in saturation['samples'] if s['class'] == 'capacity']
             self.assertEqual(len(capacity), 6)
             self.assertIsInstance(saturation['first_capacity_index'], int)

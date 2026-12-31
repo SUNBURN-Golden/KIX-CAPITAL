@@ -123,11 +123,14 @@ ROUTE_NEEDLES = {
 # needles must stay in README.md, including the artifact path and its
 # verification command where one is defined.
 VECTOR_NEEDLES = {
+    'vintage.json': ('tests/vectors/vintage.json', 'python3 scripts/vintage_vectors.py --check'),
     'origination.json': (
         'tests/vectors/origination.json',
         'python3 -m unittest discover -s tests -p test_origination.py -v'),
     'projection_vectors.json': (
         'tests/vectors/projection_vectors.json', 'scripts/projection_vectors.py --check'),
+    'multipayee_shadow.json': (
+        'tests/vectors/multipayee_shadow.json', 'python3 scripts/multipayee_shadow_vectors.py --check'),
     'shadow_conformance.json': (
         'tests/vectors/shadow_conformance.json',
         "python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v"),
@@ -145,10 +148,13 @@ VECTOR_NEEDLES = {
                           'python3 -m unittest discover -s tests -p test_recovery_compare.py -v'),
     'http/': ('tests/vectors/http/', 'scripts/http_hostile.py --check'),
     'pack/': ('tests/vectors/pack/', 'scripts/pack_vectors.py --check'),
+    'policy_capsule.json': ('tests/vectors/policy_capsule.json', 'python3 scripts/policy_capsule.py --check'),
     'finance_vectors.json': (
         'tests/vectors/finance_vectors.json', 'scripts/finance_vectors.py --check'),
     'closeout_digest.json': (
         'tests/vectors/closeout_digest.json', 'scripts/closeout_digest.py --check'),
+    'gate_read_cut.json': (
+        'tests/vectors/gate_read_cut.json', 'python3 -m unittest discover -s tests -p test_read_cut.py -v'),
     'gate_faults.json': (
         'tests/vectors/gate_faults.json', 'scripts/gate_faults.py --check'),
     'compat/': (
@@ -182,6 +188,7 @@ JOURNEY_NEEDLES = {
     'journey_n3_sim.json': ('N3-sim', 'tests/golden/journey_n3_sim.json'),
     'journey_n4_sim.json': ('N4-sim', 'tests/golden/journey_n4_sim.json'),
     'journey_n5_sim.json': ('N5-sim', 'tests/golden/journey_n5_sim.json'),
+    'journey_c1_sim.json': ('C1-sim', 'tests/golden/journey_c1_sim.json'),
 }
 JOURNEY_COMMAND = 'python3 scripts/sim_journeys.py --check'
 

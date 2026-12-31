@@ -16,7 +16,7 @@ Reserve **100 of 500 receipt slots** and **200 of 2,000 overlay slots**. New adm
 
 | Item | Decision | CAP rows | Consumer |
 |---|---|---|---|
-| `command_budget_classes` | ADOPTED. Classify all 10 facade and 12 overlay commands and the auxiliary routes | CAP-01, CAP-04 | `capital/service.py`; facade contract |
+| `command_budget_classes` | ADOPTED. Classify all 10 facade and 13 overlay commands and the auxiliary routes | CAP-01, CAP-04 | `capital/service.py`; facade contract |
 | `receipt_headroom` | ADOPTED: hard 500; reserve 100; admission 400 | CAP-01, CAP-04 | Facade; facade-load-harness |
 | `overlay_entry_headroom` | ADOPTED: hard 2,000; reserve 200; admission 1,800 | CAP-01, CAP-11 | Overlay; facade-load-harness |
 | `compound_command_accounting` | ADOPTED: actual complete footprint; atomic preflight | CAP-01, CAP-11 | overlay-repayment-posting; overlay-recovery-writeoff |
@@ -39,7 +39,7 @@ Apply the following budget classes to fresh commands.
 | Surface | ADMISSION | SERVICING | MAINTENANCE |
 |---|---|---|---|
 | `/api/commands` | `offer`, `approve`, `bind_settlement`, `draw` | `reject`, `cancel`, `repay`, `close`, `default`, `reconcile` | None |
-| `/api/overlay/commands` | `register_slice`, `open_slice`, `record_external_fact` | `post_repayment`, `post_recovery`, `post_writeoff`, `record_acceleration`, `impair_slice`, `post_slice_recourse`, `resolve_slice`, `void_slice` | `advance_day` |
+| `/api/overlay/commands` | `register_slice`, `open_slice`, `record_external_fact`, `extend_maturity` | `post_repayment`, `post_recovery`, `post_writeoff`, `record_acceleration`, `impair_slice`, `post_slice_recourse`, `resolve_slice`, `void_slice` | `advance_day` |
 
 ADMISSION covers creating a case, proposing a slice and preparing or activating new exposure, including `approve`, `bind_settlement`, `draw` and `open_slice` for existing identifiers. Apply the admission cutoffs to `record_external_fact` because organizers can append a simulated observation against a claim fixture before any advance or slice exists. Recording an unverified assertion creates no exposure and grants no settlement authority.
 
@@ -53,7 +53,9 @@ Auxiliary surfaces are classified exhaustively by current route:
 - `/api/session`: **AUXILIARY** session handling; it neither resets workspace counts nor grants capacity.
 - `/api/agent/execute`: **DISABLED**; preserve existing refusal and zero writes.
 
-An authorized exact retry is **REPLAY**, regardless of its original class. Unknown commands refuse before mutation. `recognize_claim` is not a current facade command and gains no authorization here. ADMISSION wins any mixed operation. Generated effects inherit the complete operation's class. A clock command with its existing explicit write-off directive remains reserve-eligible, but this classification grants no automatic write-off authority. Adding identifiers, aliases or persistent effects requires updating the map before activation.
+An authorized exact retry is **REPLAY**, regardless of its original class. Unknown commands refuse before mutation. `recognize_claim` is not a current facade command and gains no authorization here. ADMISSION wins any mixed operation. Generated effects inherit the complete operation's class. A clock command with its existing explicit write-off directive remains reserve-eligible, but this classification grants no automatic write-off authority.
+
+Update this table and the adopted `command_budget_classes` map before activating any new identifier, alias or persistent effect. Refuse fresh unmapped commands before mutation. When `extend_maturity` was activated, its classification was recorded as overlay **ADMISSION** because an optional extension must preserve the reserve for servicing existing cases.
 
 ### 3.2 `receipt_headroom`
 
@@ -160,7 +162,7 @@ The finite guarantee is exclusion of new admission from the final 100 receipt sl
       "value": {
         "facade_admission": ["offer", "approve", "bind_settlement", "draw"],
         "facade_servicing": ["reject", "cancel", "repay", "close", "default", "reconcile"],
-        "overlay_admission": ["register_slice", "open_slice", "record_external_fact"],
+        "overlay_admission": ["register_slice", "open_slice", "record_external_fact", "extend_maturity"],
         "overlay_servicing": ["post_repayment", "post_recovery", "post_writeoff", "record_acceleration", "impair_slice", "post_slice_recourse", "resolve_slice", "void_slice"],
         "overlay_maintenance": ["advance_day"],
         "read": ["ALL_CURRENT_GET_ROUTES", "/api/agent/query_grant", "/api/agent/query_subject"],
@@ -335,12 +337,12 @@ The finite guarantee is exclusion of new admission from the final 100 receipt sl
 
 | Requirement | Disposition |
 |---|---|
-| Exhaustive command classification | §3.1 enumerates 22 commands and all auxiliary route categories |
+| Exhaustive command classification | §3.1 enumerates 23 commands and all auxiliary route categories |
 | Rejections, generated F04 and clock entries | §§3.2–3.4 specify actual persisted footprints |
 | Four boundary examples | Admission §3.2; principal repayment §3.4; restoration §3.5; full replay §3.6 |
 | Explicit absolute ceilings | §3.7 gives numeric overlay bounds, exact repayment-bound references and the per-slice recourse binding |
 | Earlier-policy compatibility | §3.7 identifies affected entries and preserved obligations |
-| Consumer registration | All seven entries registered as `PENDING_CONSUMER` in `tests/decision_bindings.json`; none is implemented by this note |
+| Consumer registration | `tests/decision_bindings.json` records all seven entries as `CONSUMED` |
 
 Verify the note and binding registry with `python3 scripts/decision_ledger.py`, `python3 scripts/decision_bindings.py --check` and `python3 scripts/docs_surface.py --check`. The evidence-pack corpus is regenerated with `python3 scripts/pack_vectors.py --write` and verified with `--check`.
 
