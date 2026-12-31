@@ -7006,6 +7006,9 @@
         },
         "local_token": {
           "type": "string"
+        },
+        "capacity": {
+          "$ref": "#/definitions/workspace_capacity"
         }
       }
     },
@@ -13702,6 +13705,70 @@
         }
       ]
     },
+    "capacity_dimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "current",
+        "admission_max",
+        "hard_max",
+        "admission_remaining",
+        "hard_remaining",
+        "status"
+      ],
+      "properties": {
+        "current": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "admission_max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hard_max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "admission_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hard_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "AVAILABLE",
+            "ADMISSION_CUTOFF",
+            "HARD_EXHAUSTED"
+          ]
+        }
+      }
+    },
+    "workspace_capacity": {
+      "anyOf": [
+        {
+          "const": "NOT_BOUND"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "receipts",
+            "overlay_entries"
+          ],
+          "properties": {
+            "receipts": {
+              "$ref": "#/definitions/capacity_dimension"
+            },
+            "overlay_entries": {
+              "$ref": "#/definitions/capacity_dimension"
+            }
+          }
+        }
+      ]
+    },
     "overlay_capacity_bucket": {
       "type": "object",
       "additionalProperties": false,
@@ -13760,6 +13827,9 @@
             },
             "envelope_max_bytes": {
               "type": "integer"
+            },
+            "headroom": {
+              "$ref": "#/definitions/workspace_capacity"
             }
           }
         }

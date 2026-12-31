@@ -511,6 +511,10 @@ def validate_links(entries, journal, fixtures=None, *, reason_bounds=_LOAD_BOUND
         rows = source
         source = FixtureViews()
         source.rows = copy.deepcopy(rows)
+    # A service supplies the current registry limits. Standalone readers
+    # resolve them independently of the historical proposal witness.
+    if reason_bounds is _LOAD_BOUNDS:
+        reason_bounds = overlay._adopted(read_decision_block(note_path(NOTE)), 'capacity_bounds')
     previous = {}
     seen = set()
     for position, e in enumerate(entries):
@@ -522,11 +526,13 @@ def validate_links(entries, journal, fixtures=None, *, reason_bounds=_LOAD_BOUND
             # consistent fold alone cannot authorize a larger operator note.
             if 'operator_reason' in p:
                 overlay._validate_operator_reason(p)
-                if reason_bounds is _LOAD_BOUNDS:
-                    # Standalone readers have no service policy. Read the decision once.
-                    reason_bounds = overlay._adopted(read_decision_block(note_path(NOTE)), 'capacity_bounds')
                 check_reason_capacity(p['operator_reason'], reason_bounds)
-            if plan_payload(overlay.fold(entries[:position]), e) != p:
+            before = overlay.fold(entries[:position])
+            # The historical witness must still replay, but cannot grant extra
+            # registry or per-slice recourse capacity beyond the loaded policy.
+            if reason_bounds is not None:
+                check_capacity(before, e['kind'], p, {'bounds': reason_bounds})
+            if plan_payload(before, e) != p:
                 raise ValueError('claim slice witness')
             prefix = journal[:e['after_journal_index']]
             producer = PinnedFsmProducer(source).restored(prefix)

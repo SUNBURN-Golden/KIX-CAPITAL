@@ -146,7 +146,17 @@ class DomainTests(unittest.TestCase):
     def test_read_copies_and_bounded_capacity(self):
         snapshot=self.service.snapshot();snapshot['fixtures'].clear()
         self.assertEqual(len(self.service.fixtures.rows),13)
-        for i in range(MAX_OPERATIONS):self.command('approve',key=str(i))
+        self.command('offer', 'sim-existing', fixture_id='sim-committed', amount=100)
+        cutoff = snapshot['capacity']['receipts']['admission_max']
+        for i in range(cutoff - 1):
+            self.assertEqual(self.command('approve', key=str(i))['outcome'], 'REJECTED')
+        with self.assertRaisesRegex(ApiError, 'SIMULATION_CAPACITY'):
+            self.command('approve', key='cutoff')
+        for i in range(cutoff, MAX_OPERATIONS):
+            self.assertEqual(self.command('close', 'sim-existing', key=str(i))['outcome'], 'REJECTED')
+        self.assertEqual(len(self.service.receipts), MAX_OPERATIONS)
+        with self.assertRaisesRegex(ApiError, 'SIMULATION_CAPACITY'):
+            self.command('close', 'sim-existing', key='overflow')
         with self.assertRaisesRegex(ApiError,'SIMULATION_CAPACITY'):self.command('approve',key='overflow')
         self.assertTrue(self.command('approve',key='0')['transport_duplicate'])
 
@@ -363,6 +373,11 @@ class OperatorReasonTests(unittest.TestCase):
                         apply.assert_not_called()
                     self.assertEqual((service.storage.load(), service._frozen()), before)
                     if source == 'new':
+                        # Plain fresh commands now also need both workspace budgets.
+                        with self.assertRaisesRegex(ApiError, 'NOT_BOUND'):
+                            service.execute(self.command(service))
+                        self.assertEqual((service.storage.load(), service._frozen()), before)
+                        service = CapitalService(seed.storage)
                         self.assertEqual(service.execute(self.command(service))['outcome'], 'ACCEPTED')
 
     def test_reason_free_writes_respect_full_envelope_with_retained_reason(self):

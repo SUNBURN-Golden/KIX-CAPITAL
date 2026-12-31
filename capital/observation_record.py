@@ -161,8 +161,8 @@ def _strings(value):
             yield from _strings(item)
 
 
-def validate_links(entries, journal, fixtures, policy=None):
-    """Replay references and loaded limits, independently of checksums and cached fold."""
+def validate_facts(entries, journal, fixtures, policy=None):
+    """Validate the fact domain before the service checks whole-workspace limits."""
     facts = [e for e in entries if e['kind'] == KIND]
     if not facts:
         return
@@ -196,6 +196,14 @@ def validate_links(entries, journal, fixtures, policy=None):
         if len(unique) > bounds['max_fact_entries'] or counts[p['claim_id']] > bounds['max_facts_per_claim']:
             raise FactError('SIMULATION_CAPACITY', 409, {'scope': 'external_facts'})
     overlay.fold(entries, len(journal))
+    return facts
+
+
+def validate_links(entries, journal, fixtures, policy=None):
+    """Standalone readers also enforce the global overlay bounds."""
+    facts = validate_facts(entries, journal, fixtures, policy)
+    if not facts:
+        return
     global_bounds = overlay.load_bounds()
     if global_bounds is None:
         raise FactError('NOT_BOUND', 409)

@@ -569,6 +569,16 @@ See [INTEGRATION.md](docs/INTEGRATION.md) for fields and refusal codes and
 [VALIDATION.md](docs/VALIDATION.md) for replay limits and verification evidence.
 
 포트폴리오 현금 데스크 (`portfolio-cashflow-desk`, CAP-01/CAP-20): `#desk`에서 기존 `GET /api/portfolio/snapshot?instance_id=…`의 한 SIMULATED 절단면으로 현금 사다리·미정 일정·코버넌트 사유·위험 타일·advance 상세를 읽는다. 정산 현금/원금/계약 이자는 별도 흐름이며 가용 현금 잔액을 만들지 않는다. 기존 시계·새로고침·UNKNOWN 복구만 사용하고 상환 게시를 구현하지 않는다. `INCOMPLETE`/`NOT_BOUND`와 지연 응답 경계, 접근성·역할·375px 검증은 `tests/test_portfolio_cashflow_desk.py`, `tests/browser/portfolio-cashflow-desk.spec.cjs`에 있다. 상세 운영법은 [한국어 핸드북](docs/OPERATOR_HANDBOOK_KO.md)의 `portfolio-cashflow-desk` 절을 따른다.
+
+[SIMULATED servicing headroom](docs/decisions/CAPITAL_SERVICING_HEADROOM.md)
+limits fresh admission to 400 stored F04 receipts and 1,800 overlay entries.
+Existing-case servicing and explicit clock commands share the remaining
+space up to 500 receipts and 2,000 entries. Every generated record counts.
+Byte, per-advance, per-slice and clock limits still apply. Check
+`GET /api/state` → `capacity` for the two cutoffs and remaining slots.
+See [workspace capacity](docs/INTEGRATION.md#simulated-workspace-capacity)
+for replay, restore and refusal rules.
+
 Recorded provider-capture assertions are implemented under
 [CAPITAL_OBSERVATION_RECORD.md](docs/decisions/CAPITAL_OBSERVATION_RECORD.md).
 `POST /api/overlay/commands` accepts `op: "record_external_fact"` from the

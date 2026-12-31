@@ -547,6 +547,50 @@ rotation, repair, network access or input mutation.
 
 ## Local facade v1
 
+### SIMULATED workspace capacity
+
+The [provisional servicing policy](decisions/CAPITAL_SERVICING_HEADROOM.md)
+applies to fresh commands. `GET /api/state` reports `capacity` and
+`GET /api/overlay` reports the same counts under `capacity.headroom`.
+The original `operation_count`, `operation_capacity` and overlay buckets keep
+their meanings. Each dimension reports `current`, `admission_max`, `hard_max`,
+`admission_remaining`, `hard_remaining` and `status`. Status is `AVAILABLE`,
+`ADMISSION_CUTOFF` or `HARD_EXHAUSTED`. Remaining counts describe room for
+growth in that dimension. Other constraints can still prevent a write.
+
+| Projected occupancy | Admission maximum | Hard maximum | Admission refusal bound | Hard refusal bound |
+|---|---:|---:|---|---|
+| `receipts` | 400 | 500 | `RECEIPT_ADMISSION_MAX` | `MAX_OPERATIONS` |
+| `overlay_entries` | 1,800 | 2,000 | `OVERLAY_ADMISSION_MAX` | `OVERLAY_MAX_ENTRIES` |
+
+- Admission includes `offer`, `approve`, `bind_settlement`, `draw`, `register_slice`,
+  `open_slice` and `record_external_fact`. Both projected counts must fit,
+  including a dimension with zero growth. At exactly 400 receipts an admission
+  that adds only an overlay entry can still fit. At 401 it cannot.
+- Existing-case servicing and explicit `advance_day` share the remaining space.
+  Stored business rejections count. Servicing attempts against unknown cases
+  use the admission budget if they store a rejection. A new fact also needs
+  room for receipts plus all recorded facts, including superseded ones, within
+  500. That combined check applies only to new facts.
+- The locked preflight counts actual generated records. A principal payment
+  adds a receipt and one overlay entry. Interest only adds one overlay entry.
+  A default can add an anchor. A tick counts its binding, clock, postings,
+  margin events and any explicitly requested write-off. An operation that
+  exceeds a bound leaves no partial record. No write-off or repayment runs
+  automatically.
+- After access and identity checks, exact replay and conflicts precede planning.
+  Domain errors retain their codes. Per-case, slice, byte, clock, decision-record
+  and fact limits remain in force. Count refusals return `409 SIMULATION_CAPACITY`
+  with the limiting `bound` from the table, checking hard limits first and
+  receipts before entries. No refusal evicts history. At a hard maximum only
+  zero growth in that dimension can fit.
+- Valid files above either admission cutoff reopen unchanged. For example,
+  450 receipts and 1,850 entries leave at most 50 and 150 slots respectively.
+  No counters are persisted. Reads, session changes and in-memory agent
+  proposals consume no workspace slots.
+
+### Routes
+
 - `GET /api/permissions`: read-only `KIX_CAPITAL_PERMISSION_CATALOG_V1` catalog with ordered `routes` (`method`, `route`, `children`, `permission`) and `role_permissions` sets. Includes all GET, POST and static registrations; static permissions are null because assets precede authentication. Requires `reference:read`: organizer, auditor and observer allowed; agent receives `403 ROLE_FORBIDDEN`. No token defaults to organizer. Labels are `SIMULATED`, `SYNTHETIC_LOCAL_ROLE`, identity and authentication `NOT_BOUND`; no tokens or operational state are exposed or changed. `python3 scripts/auth_matrix.py --check` fetches this served catalog on an ephemeral memory-only loopback server and reconciles it with the pinned matrix and both generated documentation blocks; `--write` remains offline.
 
 - `GET /api/state`: process identity, `version`, synthetic fixtures, current F04 views, `terms` (a `{status, reason, terms_version, notes_source, note_sha256}` snapshot of the decision-note overlay, where `status` is `BOUND`, `PARTIAL` or `NOT_BOUND`, `reason` is null unless `NOT_BOUND`, and `terms_version` is the note's version or null), pinned source, `assets`, local CSRF token, capacity, workspace status and undecided capabilities. `assets` is an array of exactly one entry, the declared KRW AssetSpec `{namespace: "fiat", reference: "KRW", decimals: 0, max_atoms: 1000000000000}` (declared once in `capital/assets.py`; PROVISIONAL per `docs/decisions/CAPITAL_UPSTREAM_BINDING.md` section 3.6). `max_atoms` is the pinned FSM `MONEY_MAX` fixture bound, not a registry limit. There is no asset registry (DEFERRED), no FX (NOT_ADOPTED) and no second asset; amounts stay integers in that one asset. `version` is `__version__` from `capital/__init__.py`, the same value `--version` prints as `kix-capital <version>`. `durable` is `false` for the default memory process and `LOCAL_FILE_WORKSPACE` when `--workspace` is selected. That string is a development file label, not stage5 durable transaction recovery. The claim table `tests/read_model_claims.json` maps this route's case views to the pinned upstream draft `docs/contracts/READ_MODEL_QUERIES.md` `get_credit_advance` (checked by `scripts/read_model_claims_check.py`, label CLAIM_CONFORMANCE); the route itself is unchanged.
@@ -574,15 +618,12 @@ rotation, repair, network access or input mutation.
   The receipt stores it outside the journal fingerprint. Changing, adding or
   omitting it on replay returns `409 IDEMPOTENCY_CONFLICT`. Both desks show
   reasons for rejected commands and successful `reconcile` as workspace context
-  without assigning a journal position or case. Whenever a write retains any
-  reason, capacity includes the full serialized workspace with receipts,
-  journal, case mappings, folded overlay cache and envelope metadata. This
-  also applies to subsequent commands that omit the field. If either the
-  overlay capacity or clock authority note is unavailable, the service returns
-  `400 NOT_BOUND` before applying an F04 command that adds or retains a reason
-  or would create a default anchor. A matching retry can still read the stored
-  receipt. Restore checks the original canonical envelope for any workspace
-  containing `operator_reason`, including when the notes are unavailable.
+  without assigning a journal position or case. Capacity includes the full
+  serialized workspace with receipts, journal, case mappings, folded overlay
+  cache and envelope metadata on every write. Missing headroom, overlay
+  capacity or clock bounds return `400 NOT_BOUND` before a fresh F04 command
+  can apply. A matching retry can still read the stored receipt. Restore
+  checks the original canonical envelope, including when notes are unavailable.
   The 4 MiB limit includes JSON escapes and excludes formatting whitespace.
   Even with fresh checksums, an oversized envelope returns
   `WORKSPACE_UNREADABLE`, fails offline audit at `service_restore` and yields
@@ -646,8 +687,8 @@ rotation, repair, network access or input mutation.
   stops the write before the live producer or workspace changes. Recovery
   commands also return `400 NOT_BOUND` if the overlay bounds are unavailable.
 
-  Restore enforces the 4,096-byte limit on each overlay entry carrying
-  `operator_reason` and the 1,024-byte limit on every repayment, including
+  Restore enforces the 4,096-byte limit on every overlay entry
+  and the 1,024-byte limit on every repayment, including
   interest-only entries. Both limits use canonical JSON. For all six slice
   commands, admission and restore also check the unescaped reason against the
   independently loaded registry limit. Raising `max_string_bytes` in a stored
