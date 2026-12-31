@@ -10,6 +10,8 @@ import importlib.resources
 import json
 import sys
 import types
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -81,6 +83,17 @@ def load_ledger(path=None):
 
 
 _DEFAULT_LEDGER = object()
+_audit_inputs = ContextVar('offline_audit_notes', default=None)
+
+
+@contextmanager
+def offline_audit_notes(notes, ledger):
+    """Keep nested restore readers on one installed input cut in this context only."""
+    token = _audit_inputs.set((dict(notes), ledger))
+    try:
+        yield
+    finally:
+        _audit_inputs.reset(token)
 
 
 def read_note(resource, *, override=False, ledger=_DEFAULT_LEDGER):
@@ -91,10 +104,19 @@ def read_note(resource, *, override=False, ledger=_DEFAULT_LEDGER):
     """
     resource = as_resource(resource)
     result = {'raw_bytes': None, 'notes_source': 'NONE', 'note_sha256': None, 'block': None}
-    try:
-        raw = resource.read_bytes()
-    except (OSError, ValueError):
-        return result
+    snapshot = _audit_inputs.get()
+    if snapshot is None:
+        try:
+            raw = resource.read_bytes()
+        except (OSError, ValueError):
+            return result
+    else:
+        inputs, installed = snapshot
+        raw = inputs[str(resource)]  # An unlisted dependency must not silently read live bytes.
+        if raw is None:
+            return result
+        if ledger is _DEFAULT_LEDGER:
+            ledger = installed
     result.update(raw_bytes=raw, notes_source=resource_source(resource, override=override),
                   note_sha256=hashlib.sha256(raw).hexdigest())
     parser = load_ledger() if ledger is _DEFAULT_LEDGER else ledger

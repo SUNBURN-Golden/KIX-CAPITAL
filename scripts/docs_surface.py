@@ -147,6 +147,7 @@ VECTOR_NEEDLES = {
                           'python3 -m unittest discover -s tests -p test_recovery_compare.py -v'),
     'http/': ('tests/vectors/http/', 'scripts/http_hostile.py --check'),
     'pack/': ('tests/vectors/pack/', 'scripts/pack_vectors.py --check'),
+    'policy_capsule.json': ('tests/vectors/policy_capsule.json', 'python3 scripts/policy_capsule.py --check'),
     'finance_vectors.json': (
         'tests/vectors/finance_vectors.json', 'scripts/finance_vectors.py --check'),
     'closeout_digest.json': (

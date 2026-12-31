@@ -1,5 +1,59 @@
 # Capital local API and future integration
 
+## Offline policy capsules (SIMULATED)
+
+The [provisional V1 decision](decisions/CAPITAL_POLICY_CAPSULE.md) defines a
+local, unsigned, unpublished `CAPTURE_TIME_POLICY_EVIDENCE` sidecar. Use a
+saved workspace and an existing export from the same cut. Put the sidecar
+beside that export in an existing directory outside the workspace.
+
+```sh
+python3 scripts/policy_capsule.py capture --workspace book --manifest evidence/manifest.json --out evidence/book.policy-capsule.json
+python3 scripts/policy_capsule.py verify --workspace book --manifest evidence/manifest.json --capsule evidence/book.policy-capsule.json
+python3 scripts/policy_capsule.py --check
+```
+
+Capture creates a fresh private file and refuses to overwrite evidence.
+Both commands accept a workspace directory or the envelope file itself.
+The CLI hashes the exact envelope and manifest bytes. The sole V1 export
+reference is the supplied manifest's basename relative to its directory.
+The tool checks section hashes, content digest, the journal, receipts under
+the manifest's volatile-key rule, reconciliation state digest and any overlay
+cut. V2 requires an empty overlay and V3 requires a populated one.
+Current envelopes have no workspace ID. The writer instance is never used
+as a substitute. Omitting the manifest produces an `INCOMPLETE` diagnostic
+capsule. Verification without the originals returns `WORKSPACE_UNBOUND`.
+
+The fixed inventory in `capital/policy_capsule.py` covers workspace audit
+dependencies, the format and bundling decisions and `docs/CAP_COVERAGE.md`.
+It preserves raw UTF-8 bytes as base64 and validates decision IDs with the
+installed ledger parser. Capture passes the same bytes to the offline audit
+and rechecks the inventory, note bytes, evaluator, workspace and export once.
+This detects observed changes (`CAPTURE_INCONSISTENT`) without claiming an
+atomic filesystem snapshot. No retry occurs. The tool reads no workspace
+keys, sessions, logs or sibling scripts. Keep the raw notes private.
+
+The evaluator pin hashes the bundled release manifest or the identical
+release builder's in-memory manifest for the actual checkout, including
+local edits. No build file is written. Verification reads the supplied
+originals and treats all archived text as data. It independently checks
+the note lengths, hashes, canonical base64, capsule digest and recorded
+terms locations. Version-only bindings remain byte-level `NOT_BOUND`.
+Recorded versions must match and both statuses, where present, must be
+`BOUND` or `PARTIAL`. A recorded financial-note hash must agree as well.
+Disagreement yields `BINDING_DISAGREEMENT` and `REFUSE`.
+
+Check the exit code and `verdict`. A matching `integrity` result can
+coexist with `EVALUATOR_MISMATCH` and compatibility `NOT_EVALUATED`.
+Only complete capture, `VERIFIED_CAPTURE_ONLY` verification and a clean
+vector check exit zero. The synthetic vectors pin compact witnesses for
+the existing V2 fixtures and refusal cases. Verification establishes no
+authenticated history, original draw-time provenance or evaluator approval.
+CAP-11 and CAP-16 stay `NOT_BOUND`. There is no import, service policy
+change, signature verification, portfolio comparison change or historical
+financial evaluation. Legal and tax assumptions remain provisional pending
+professional review.
+
 ## One-time maturity extension (SIMULATED)
 
 The [provisional decision](decisions/CAPITAL_MATURITY_EXTENSION.md) applies to

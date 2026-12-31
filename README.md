@@ -388,6 +388,23 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 
 [청사진 요구사항·선행 매핑](docs/CAPITAL_REQUIREMENTS_KO.md), [API·연동 경계](docs/INTEGRATION.md), [검증 범위](docs/VALIDATION.md)를 참고하세요. 운영 절차는 [운영 핸드북](docs/OPERATOR_HANDBOOK_KO.md), [CAP 커버리지](docs/CAP_COVERAGE.md), [수용 점검표](docs/ACCEPTANCE_KO.md)에 있습니다. 채택된 금융 원장·수익참여·채권양수·담보/준비금·다중 자산·실제 Commerce/Protocol 연동은 정의와 선행조건을 유지하며 미구현 상태를 표시합니다. 로컬 복식 투영은 비채택 후보입니다.
 
+## 오프라인 정책 캡슐 (SIMULATED)
+
+기존 `workspace.json`을 담은 디렉터리와 같은 시점의 V2/V3 export manifest를
+지정합니다. 원본은 읽기만 하며 캡슐은 작업공간 밖의 새 파일에 저장합니다.
+
+```sh
+python3 scripts/policy_capsule.py capture --workspace book --manifest evidence/manifest.json --out evidence/book.policy-capsule.json
+python3 scripts/policy_capsule.py verify --workspace book --manifest evidence/manifest.json --capsule evidence/book.policy-capsule.json
+python3 scripts/policy_capsule.py --check
+```
+
+`--check`는 합성 벡터 `tests/vectors/policy_capsule.json`을 읽기 전용으로
+검증합니다. `integrity`와 evaluator `compatibility`는 별도 결과입니다.
+`VERIFIED_CAPTURE_ONLY`는 포착 당시의 입력만 확인합니다. 인출 시점의 정책을
+인증하거나 과거 포트폴리오를 재계산하지 않습니다.
+[입력, 거부 판정과 보관 범위](docs/INTEGRATION.md#offline-policy-capsules-simulated)를 참고하세요.
+
 ## 검증
 
 [`ProjectionPort` 교체 검증](docs/SEAMS.md#projectionport-replacement-gate)은 `python3 scripts/projection_vectors.py --check`로 실행합니다. `tests/vectors/projection_vectors.json`의 `SIMULATED` / `READ_ONLY_FIXTURE` 사례로 두 계정표의 원금 보존, 분개 균형, 입력·결과 분리와 오류 처리를 확인합니다. `LOCAL_PORT_CONFORMANCE`는 로컬 직접 호출에만 해당하며 CAP-13은 `NOT_BOUND`입니다.
