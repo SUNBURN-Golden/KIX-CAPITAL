@@ -36,6 +36,7 @@ ACCOUNTING = 'SYNTHETIC_UNADOPTED'
 
 SETTLEMENT_ASSUMPTION = 'SETTLEMENT_ARRIVES_IN_FULL_ON_EXPECTED_DAY'
 INTEREST_ASSUMPTION = 'NO_DEFAULT_CONTRACTUAL_SCHEDULE'
+EXTENDED_INTEREST = 'RECORDED_INTEREST_LESS_PAYMENTS'
 PRINCIPAL_ASSUMPTION = 'NO_PREPAYMENT_BEYOND_RECORDED_ENTRIES'
 ASSUMPTIONS = (SETTLEMENT_ASSUMPTION, INTEREST_ASSUMPTION, PRINCIPAL_ASSUMPTION)
 
@@ -107,20 +108,26 @@ def _subject_row(subject, terms, sim_day, expected):
     base = {'advance_id': subject['advance_id'], 'phase': phase}
     if type(outstanding) is not int or outstanding <= 0:
         return {**base, 'status': 'NOT_APPLICABLE', 'reason': NO_PRINCIPAL}
-    ledger = terms.ledger_terms(case, claim, gate=subject['gate'], draw_day=subject['draw_day'],
-                                expected_settlement_cash_day=expected)
+    extended = subject.get('extended')
+    if extended:
+        base.update(extended['fields'])
+        ledger = {'tier': extended['tier']['id'].split('_')[0], 'term_source': 'extension',
+                  'term_days': extended['term_days'], 'maturity_day': base['maturity_day']}
+    else:
+        ledger = terms.ledger_terms(case, claim, gate=subject['gate'], draw_day=subject['draw_day'],
+                                    expected_settlement_cash_day=expected)
     if ledger is None:
         return {**base, 'status': 'NOT_APPLICABLE', 'reason': TIER_NOT_APPLICABLE}
     maturity = ledger['maturity_day']
-    interest_exact = Fraction(outstanding * ledger['term_days'] * ledger['contract_bps'],
-                              ledger['denominator'])
+    interest_exact = (extended['contract'] + extended['default'] if extended else
+                      Fraction(outstanding * ledger['term_days'] * ledger['contract_bps'], ledger['denominator']))
     principal_exact = Fraction(outstanding, 1)
     legs = [
         {'kind': LEG_SETTLEMENT, 'day': expected, 'bucket': None if expected is None else bucket_id(expected, sim_day),
          'status': NO_SETTLEMENT_DAY if expected is None else 'SCHEDULED',
          'exact': _exact(principal_exact), 'assumption': SETTLEMENT_ASSUMPTION},
         {'kind': LEG_INTEREST, 'day': maturity, 'bucket': bucket_id(maturity, sim_day),
-         'status': 'SCHEDULED', 'exact': _exact(interest_exact), 'assumption': INTEREST_ASSUMPTION},
+         'status': 'SCHEDULED', 'exact': _exact(interest_exact), 'assumption': EXTENDED_INTEREST if extended else INTEREST_ASSUMPTION},
         {'kind': LEG_PRINCIPAL, 'day': maturity, 'bucket': bucket_id(maturity, sim_day),
          'status': 'SCHEDULED', 'exact': _exact(principal_exact), 'assumption': PRINCIPAL_ASSUMPTION},
     ]
@@ -184,6 +191,10 @@ def build(drawn, *, terms, sim_day, expected_settlement_cash_day=None, posted_in
                                           else Fraction(0)),
         },
     }
+    if any(row.get('maturity_extended') for row in rows):
+        if not any(row.get('status') == 'BOUND' and not row.get('maturity_extended') for row in rows):
+            body['assumptions'].remove(INTEREST_ASSUMPTION)
+        body['assumptions'].append(EXTENDED_INTEREST)
     body['forecast_digest'] = _digest(body)
     return body
 

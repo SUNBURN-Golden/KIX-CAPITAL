@@ -1,5 +1,64 @@
 # Capital local API and future integration
 
+## One-time maturity extension (SIMULATED)
+
+The [provisional decision](decisions/CAPITAL_MATURITY_EXTENSION.md) applies to
+a drawn advance with positive outstanding principal. Read
+`GET /api/overlay` for the current `sim_day` and per-advance
+`extension_options` with eligibility, reason, inclusive day range and required
+approval count. Only the organizer with `overlay:command` can submit
+`POST /api/overlay/commands`. An agent receives `403 EXTENSION_AGENT_FORBIDDEN`.
+
+```json
+{
+  "instance_id": "<current instance>",
+  "operation_id": "sim-extend-1",
+  "op": "extend_maturity",
+  "advance_ref": "sim-a",
+  "at_sim_day": 65,
+  "extension_days": 20,
+  "approvals": [{"approver_label": "operator-a"}]
+}
+```
+
+Use synthetic human labels only. The server deduplicates and sorts labels in
+UTF-8 order. One is required, or two distinct labels when current principal
+exceeds the financial note's threshold. An optional `proposal_id` records
+adoption of a proposal and contributes no approval. The exact extension
+payload excludes `operator_reason`, fee inputs and new settlement estimates.
+The server records the approved tier, raw financial note SHA-256, version and
+ordered clause references. An unavailable decision yields `NOT_BOUND`.
+
+The service compares `at_sim_day` under the mutation lock. A stale day returns
+`409 SIM_CLOCK_STALE`. Acceleration, default eligibility, a non-live balance,
+an unresolved call or a previous extension block a fresh request in that order.
+The API reports repeat use as `409 EXTENSION_LIMIT` with the decision reason
+`EXTENSION_ALREADY_USED`. Requests outside the range return
+`409 EXTENSION_CAP_EXCEEDED` with `min_admissible_extension_days` and
+`max_admissible_extension_days`. No clipping occurs. The current terms allow
+up to 30 additional days, at most 180 days from the recorded draw, and a full
+10-day grace after the new maturity. Approval through the last original grace
+day requires the new maturity to reach at least the command day.
+
+Success appends one `MATURITY_EXTENSION` decision record. It leaves the
+clock, F04 journal, receipts, principal and original underwriting unchanged.
+As a conservative capacity rule, this optional increase in duration uses the
+admission budget and preserves servicing headroom. A matching ID and
+normalized body recover the original result. Conflicting reuse returns
+`409 IDEMPOTENCY_CONFLICT`. On response loss retain `UNKNOWN`, block writes
+and look up `GET /api/overlay?operation_id=sim-extend-1`. Never resend.
+
+For extended rows, terms, allocation, portfolio and forecast report
+`maturity_extended=true`, `original_maturity_sim_day`, `extension_days` and
+`maturity_day`. The recorded schedule overrides hypothetical draw and settlement
+inputs. Posted interest through the command day stays accrued at the original
+rates, including overdue days. The remaining days use the draw tier's ACT/365
+contract rate, with no fee. `RECORDED_INTEREST_LESS_PAYMENTS` credits actual
+payments once. The single projected principal and interest legs move together.
+The annualized cap test retains its original basis. Allowance replay remeasures
+at the extension's journal position, preserving earlier measurements. Legal
+and tax treatment remains provisional pending professional review.
+
 ## Recovery order rehearsal
 
 Run `python3 -m capital.recovery_compare --workspace DIR --spec orders.json`
@@ -671,7 +730,7 @@ growth in that dimension. Other constraints can still prevent a write.
   Any positive residual excludes the claim, including zero-eligible collateral.
   No margin/recovery/clock event or impairment recommendation is created.
 - `POST /api/overlay/commands`: include optional top-level `operator_reason` in
-  addition to the strict fields for each organizer command (clock, repayment,
+  addition to the strict fields for these organizer commands (clock, repayment,
   recovery, claim slices and external facts). The same printable ASCII and
   context rules apply as for F04. Keep it separate from the required clock
   `reason` and any enumerated slice `reason`. The entry payload and reconstructed
@@ -777,7 +836,7 @@ growth in that dimension. Other constraints can still prevent a write.
 - `GET /api/reconciliation`: read-only local exception report. The report body is the same for every role that may read it; the role only decides access, which is gated by permission `reconciliation:read`. Six checks (`receipts_vs_journal_keys`, `rejected_receipts_absent_from_journal`, `replay_digest_equals_state_digest`, `case_fixture_map_vs_journal_offers`, `projection_totals_vs_case_views`, `fixtures_digest`) are `MATCHED` or `RECON_MISMATCH`. Journal keys and ACCEPTED receipts match, except the pinned F04 `reconcile` command, which stores an ACCEPTED receipt and does not append a journal row. A clean book is all `MATCHED`. `not_bound` lists bank/PG/provider observations, source cut, and completeness. An absent receipt, including `?operation_id=` when that id was never stored, is `UNKNOWN_UNRESOLVED` with `retry_authorized=false` and is not resolved or retried. Writes no receipt. `?mode=coa-candidate` (or `simulation`) is the only query beside `operation_id`: `coa-candidate` appends six checks, `coa_candidate_totals_vs_v1` (the renamed 1100/9100/9110 totals equal V1 after independently verified recovery/write-off principal adjustments) and `interest_ledger_vs_projection` (the folded overlay interest equals gross debits to `1110` plus `9700`, with suspended cash income excluded from the income tie), `payment_ledger_vs_projection`, `recovery_ledger_vs_projection`, `writeoff_ledger_vs_projection`, and `allowance_vs_risk_reserve`, plus a `coa_candidate` label block. The three new checks compare the union of overlay and posting advance IDs, rejecting both missing and unexpected postings; they tie interest paid by kind, held cash, principal recovery, late recovery and write-off/release totals to the overlay fold. The default report and the manifest keep the six base checks. Reconciliation compares the saved overlay journal and its full typed cache with the local fold even for an empty journal. A valid empty overlay adds no fields. A non-empty overlay or a mismatch adds `overlay_fold_digest_equals_persisted` and `scope.overlay_state_digest`. A cache mismatch returns `RECON_MISMATCH`. `bank_reconciliation` stays `NOT_BOUND`. `durable` on this response stays `false` because the report is not the workspace file. Scope carries the examined `state_digest` cut, fixtures digest, and operation capacity bound. This is not the POST `reconcile` command, which stores a receipt and is refused to auditor and observer. Permission `reconciliation:read`.
 - `GET /api/statement`: read-only five-category statement. `approved`, drawn/repaid/outstanding, and reserved come from F04 case views (`SIMULATED`). Settlement confirmed/distributed and refund come from the immutable fixture views (`READ_ONLY_FIXTURE`) and are not added to the case figures. `primary_sales`, `resale_sales`, and `actual_paid` are `NOT_BOUND`. `sales_combined` is false and `primary_and_resale` is `NOT_SUMMED`. Scope carries the installed `state_digest` cut, fixtures digest, and operation capacity bound. No import. Permission `statement:read` (organizer and auditor). Observer receives `403 ROLE_FORBIDDEN`.
 - `GET /api/metrics`: process-local counters, fixed millisecond latency buckets, uptime, and workspace status. The workspace path is omitted. `mode` is `LOCAL_OBSERVABILITY` and `label` is `SIMULATED`. `external_exporters`, `tracing`, `alerting`, and `network_sinks` are `NOT_BOUND`. `funds_executed` is false. Permission `metrics:read` (organizer and auditor). Observer receives `403 ROLE_FORBIDDEN`. The read does not change `state_digest` or `operation_count`, is not an export section, and does not count itself. Counters reset when the process exits. They are not audit evidence, financial evidence, or an SLO. Unknown operation and route labels collapse to `other`.
-  - `counters.overlay_commands[operation][outcome]` counts one outcome per call to the overlay service. The rows are `advance_day`, `post_repayment`, `post_recovery`, `post_writeoff`, `record_acceleration`, `register_slice`, `open_slice`, `impair_slice`, `post_slice_recourse`, `resolve_slice`, `void_slice`, `record_external_fact`, and `other`. Missing, non-string, and unknown operations use `other`. Requests that fail HTTP parsing or authorization before dispatch count only in HTTP observability.
+  - `counters.overlay_commands[operation][outcome]` counts one outcome per call to the overlay service. The rows are `advance_day`, `post_repayment`, `post_recovery`, `post_writeoff`, `record_acceleration`, `register_slice`, `open_slice`, `impair_slice`, `post_slice_recourse`, `resolve_slice`, `void_slice`, `record_external_fact`, `extend_maturity`, and `other`. Missing, non-string, and unknown operations use `other`. Requests that fail HTTP parsing or authorization before dispatch count only in HTTP observability.
   - A new receipt after a successful save counts as `NEW_SUCCESS`. Returning a stored receipt counts as `REPLAY`. `IDEMPOTENCY_CONFLICT` and `FACT_IDEMPOTENCY_CONFLICT` count as `CONFLICT`. A generated overlay entry ID that is already in use returns `409 IDEMPOTENCY_CONFLICT`. `SIMULATION_CAPACITY` counts as `CAPACITY`. A save that raises `WorkspaceError` counts as `PERSISTENCE_FAILURE`, even if temporary-file cleanup also fails. Other exceptions count as `REFUSAL`, including a request to an already degraded workspace or a business limit such as `REPAYMENT_UNAPPLIED_CAP`.
   - A tick carrying a write-off counts under `advance_day`. A principal-bearing repayment counts under `post_repayment`. Its derived F04 receipt contributes zero to `counters.commands`, which counts receipts returned by direct F04 commands, including repeats. The `other.REJECTED` counter also includes `400 UNSUPPORTED_OPERATION` responses without a receipt. The overlay counters use fixed labels and include no amounts, case IDs, tokens, approval labels, or request bodies. They stay outside workspace data, fingerprints, and digests.
   - For example, post a valid new tick and retry it identically. That row shows one `NEW_SUCCESS` and one `REPLAY`. Restart with the same file workspace and all rows begin at zero. Reissue the tick with the new instance ID and current local token to increment only `REPLAY`.
@@ -1047,6 +1106,7 @@ Outside the route-by-role cells the table also pins these cases. Each lists what
 | unknown role header | `GET /api/state` (X-Capital-Role: UNLABELED) | no-token: 403 ROLE_UNKNOWN |
 | unknown role header | `POST /api/session` (X-Capital-Role: clerk) | organizer: 403 ROLE_UNKNOWN |
 | unknown token | `GET /api/state`, `GET /api/no-such-route`, `POST /api/session`, `POST /api/commands` | bogus-token: 403 LOCAL_TOKEN_REQUIRED |
+| agent cannot approve a maturity extension | `POST /api/overlay/commands` | agent: 403 EXTENSION_AGENT_FORBIDDEN |
 | agent cannot post a claim slice | `POST /api/overlay/commands` | agent: 403 SLICE_AGENT_FORBIDDEN |
 | static asset ignores token and role headers | `GET /`, `GET /app.js`, `GET /style.css` | bogus-token: 200 |
 | static asset ignores token and role headers | `GET /`, `GET /app.js`, `GET /style.css` (X-Capital-Role: clerk) | no-token: 200 |

@@ -565,6 +565,33 @@ class FoldTests(unittest.TestCase):
         with self.assertRaises(overlay.OverlayError):
             overlay.fold('not a list')
 
+    def test_extension_is_one_typed_decision_and_no_empty_key_on_legacy_folds(self):
+        service = CapitalService()
+        draw_book(service)
+        tick(service, 'base', 0, 65)
+        self.assertNotIn('maturity_extension', overlay.fold(service.overlay_entries))
+        service.overlay_command({'instance_id': service.instance_id, 'operation_id': 'extend',
+                                 'op': 'extend_maturity', 'advance_ref': 'sim-a', 'at_sim_day': 65,
+                                 'extension_days': 20, 'approvals': [{'approver_label': 'human'}]})
+        entries = service.overlay_entries
+        fact = entries[-1]
+        folded = overlay.fold(entries, 4)
+        self.assertEqual(folded['maturity_extension']['sim-a'], fact)
+        self.assertEqual(folded['sections']['decision_records'][-1]['record'], 'MATURITY_EXTENSION')
+        self.assertEqual(overlay.fold(entries + [fact]), folded)
+        with self.assertRaises(overlay.OverlayError):
+            overlay.fold(entries + [{**fact, 'overlay_id': 'again'}])
+        p = fact['payload']
+        for key, value in [('extension_days', True), ('extension_days', 31), ('fee_krw', False),
+                           ('new_maturity_sim_day', 79), ('accrued_default_interest_kept_krw', 0),
+                           ('tier', 'T2'), ('operator_reason', 'extra'), ('label', 'REAL'),
+                           ('terms_refs', {**p['terms_refs'], 'clause_paths': p['terms_refs']['clause_paths'][::-1]}),
+                           ('terms_refs', {**p['terms_refs'], 'note_sha256': 'not a digest'}),
+                           ('authority', {**p['authority'], 'role': 'agent'}),
+                           ('authority', {**p['authority'], 'approvals': p['authority']['approvals'] * 2})]:
+            with self.subTest(key=key), self.assertRaises(overlay.OverlayError):
+                overlay.fold(entries[:-1] + [{**fact, 'payload': {**p, key: value}}])
+
     def test_overlay_module_integers_are_only_zero_one_and_two(self):
         found = []
 

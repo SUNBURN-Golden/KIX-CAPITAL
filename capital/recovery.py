@@ -296,6 +296,9 @@ def plan_payload(state, entry):
 
 
 def effective_maturity(state, ref, standard):
+    extension = state.get('maturity_extension', {}).get(ref)
+    if extension:
+        standard = extension['payload']['new_maturity_sim_day']
     marker = state.get('margin', {}).get('advances', {}).get(ref, {})
     external = state.get('accelerations', {}).get(ref, {})
     return min(standard, marker.get('maturity_day', standard) if marker.get('status') == 'ACCELERATED' else standard,

@@ -22,7 +22,12 @@
 <div id="desk-commands"><h3>sim_day 제어</h3><p id="desk-clock" class="muted"></p>
 <div class="desk-bar"><label for="desk-days">진행 일수</label><input id="desk-days" type="number" inputmode="numeric" min="1" step="1" value="1" aria-describedby="desk-advance-reason"><button id="desk-advance" type="button" aria-describedby="desk-advance-reason">sim_day 진행</button></div>
 <p id="desk-advance-reason" class="muted desk-reason" role="status"></p>
-<h3>다음 작업</h3><p id="desk-next-help" class="muted"></p><ul id="desk-actions" class="desk-actions"></ul></div>
+<h3>다음 작업</h3><p id="desk-next-help" class="muted"></p><ul id="desk-actions" class="desk-actions"></ul>
+<form id="desk-extension" hidden>
+<label>연장 일수 <input id="desk-extension-days" type="number" step="1" required></label>
+<label>사람 승인 라벨 (영문·숫자, 쉼표로 구분) <input id="desk-extension-labels" autocomplete="off" required></label>
+<button type="submit">일회성 만기 연장 기록 · SIMULATED</button>
+</form></div>
 <section id="desk-recovery" hidden aria-labelledby="desk-recovery-title">
 <h3 id="desk-recovery-title">회수 · 상각 데스크 · SIMULATED</h3>
 <p>서버가 계산한 모의 회수·상각 메모입니다. 실제 추심·자금 이동·준비금 기장이 아닙니다.</p>

@@ -102,7 +102,8 @@ def build(service, instance_id, advance_id):
                                if row['advance_id'] == advance_id)
                 line = service.terms.overlay(case, subject['claim'], draw_day=subject['draw_day'],
                                             as_of_day=sim_day, expected_settlement_cash_day=None,
-                                            gate=subject['gate'])
+                                            gate=subject['gate'],
+                                            **service._extension_inputs(advance_id, case, sim_day, state))
                 return {
                     'ledger_row': row,
                     'allocation_quote': {key: row[key] for key in ('allocation', 'fsm_repay', 'close_ready')},

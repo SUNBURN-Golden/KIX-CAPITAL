@@ -150,6 +150,7 @@ COMMAND_PROBE_ADVANCE = 'sim-mtx-probe'
 ASSET_NOTE = 'Static assets are served after the loopback boundary and before authentication. Role and token headers are not read.'
 
 CODE_MEANING = {
+    'EXTENSION_AGENT_FORBIDDEN': '만기 연장은 사람 운영자 전용이다.',
     'SLICE_AGENT_FORBIDDEN': '슬라이스 레지스트리 게시 작업은 사람 운영자 전용이다.',
     'RECOVERY_AGENT_FORBIDDEN': '부도·회수·상각은 사람 운영자 전용이다.',
     'ROLE_FORBIDDEN': '토큰의 역할에 그 권한이 없다.',
@@ -331,6 +332,8 @@ def _edges():
     add('unknown token', 'POST', '/api/session', 'bogus', no_token, body={'role': 'auditor'})
     add('unknown token', 'POST', '/api/commands', 'bogus', no_token, body=POST_BODIES['/api/commands'])
 
+    add('agent cannot approve a maturity extension', 'POST', '/api/overlay/commands', 'agent',
+        {'status': 403, 'error': 'EXTENSION_AGENT_FORBIDDEN'}, body={'op': 'extend_maturity'})
     from capital.slices import COMMANDS as slice_commands
     for op in slice_commands:
         add('agent cannot post a claim slice', 'POST', '/api/overlay/commands', 'agent',

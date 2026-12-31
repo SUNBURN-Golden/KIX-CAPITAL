@@ -53,10 +53,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual({op for surface, op in policy.classes if surface == 'facade'}, set(OPS))
         self.assertEqual({op for surface, op in policy.classes if surface == 'overlay'},
                          {*slices.COMMANDS, *recovery.COMMANDS, observation_record.OP,
-                          overlay.COMMAND_OP, overlay.COMMAND_REPAY})
+                          overlay.COMMAND_OP, overlay.COMMAND_REPAY, overlay.COMMAND_EXTEND})
         for (surface, op), kind in policy.classes.items():
             expected = ('ADMISSION' if op in ('offer', 'approve', 'bind_settlement', 'draw',
-                                              'register_slice', 'open_slice', 'record_external_fact')
+                                              'register_slice', 'open_slice', 'record_external_fact', 'extend_maturity')
                         else 'MAINTENANCE' if op == 'advance_day' else 'SERVICING')
             self.assertEqual(kind, expected, op)
             self.assertEqual(policy.classify(surface, op, existing_target=False),

@@ -719,9 +719,8 @@ def allowance_fold(journal, overlay_entries, entries, context, spec):
             _fail()
         bucket = _ZERO_BUCKET
         if live['drawn'] and not (live['closed'] or live['written_off']) and principal:
-            ledger = facts[ref]['ledger_terms']
             bucket = risk.reserve_bucket(weights, row['tier'], defaulted=live['defaulted'],
-                                         past_due=live['accelerated'] or at > ledger['maturity_day'])
+                                         past_due=live['accelerated'] or at > live['maturity_day'])
         if bucket is None:
             _fail()
         bps = 0 if bucket == _ZERO_BUCKET else weights[bucket]
@@ -747,9 +746,9 @@ def allowance_fold(journal, overlay_entries, entries, context, spec):
         nonlocal day
         if to_day < day:
             _fail()
-        transitions = sorted((facts[ref]['ledger_terms']['maturity_day'] + 1, ref)
+        transitions = sorted((live['maturity_day'] + 1, ref)
                              for ref, live in runtime.items() if live['drawn']
-                             and day < facts[ref]['ledger_terms']['maturity_day'] + 1 <= to_day)
+                             and day < live['maturity_day'] + 1 <= to_day)
         for at, ref in transitions:
             measure(ref, at, f'STAGE_TRANSITION:{ref}:{at}', anchor)
         day = to_day
@@ -770,7 +769,10 @@ def allowance_fold(journal, overlay_entries, entries, context, spec):
             original = originals.pop((original_source, record['overlay_id']), None)
             if original and kind != 'WRITEOFF':
                 ordered.append(original)
-            if kind in (overlay.KIND_MARGIN_ACCELERATION, 'acceleration_event'):
+            if kind == overlay.KIND_EXTENSION:
+                runtime[ref]['maturity_day'] = payload['new_maturity_sim_day']
+                measure(ref, day, record['overlay_id'], anchor)
+            elif kind in (overlay.KIND_MARGIN_ACCELERATION, 'acceleration_event'):
                 runtime[ref]['accelerated'] = True
             elif kind == 'RECOVERY' and payload['phase'] != 'POST_WRITEOFF':
                 runtime[ref]['deductions'] += payload['allocation']['principal_krw']
@@ -800,6 +802,7 @@ def allowance_fold(journal, overlay_entries, entries, context, spec):
             if live['drawn']:
                 _fail()
             live['drawn'] = True
+            live['maturity_day'] = facts[ref]['ledger_terms']['maturity_day']
             live['fsm_principal'] = facts[ref]['case']['amount']
             row['tier'] = facts[ref]['ledger_terms']['tier']
         elif op == 'repay':

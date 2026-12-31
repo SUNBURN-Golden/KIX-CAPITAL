@@ -432,23 +432,26 @@ class DecisionNoteTermsPolicy:
             return None
         return value
 
-    def _term_days(self, draw_day, expected_settlement_cash_day):
+    def _term_days(self, draw_day, expected_settlement_cash_day, extended=None):
+        if extended:
+            return extended['term_days'], 'extension'
         term = self._value('term')
         if expected_settlement_cash_day is None:
             return term['standard_term_days'], _STANDARD
         raw = expected_settlement_cash_day - draw_day + term['settlement_slack_days']
         return _clamp(raw, term['min_term_days'], term['max_term_days']), _LINKED
 
-    def _schedule(self, draw_day, expected_settlement_cash_day):
+    def _schedule(self, draw_day, expected_settlement_cash_day, extended=None):
         if not self._ready('term', 'default_loss_treatment'):
             return _unbound_section()
-        term_days, source = self._term_days(draw_day, expected_settlement_cash_day)
+        term_days, source = self._term_days(draw_day, expected_settlement_cash_day, extended)
         term = self._value('term')
         loss = self._value('default_loss_treatment')
         maturity = draw_day + term_days
         grace = term['grace_days_after_maturity']
         default_eligible = maturity + grace + 1
         return {
+            **(extended['fields'] if extended else {}),
             'status': 'BOUND',
             'term_days': term_days,
             'maturity_day': maturity,
@@ -478,6 +481,14 @@ class DecisionNoteTermsPolicy:
         default_exact = Fraction(principal * default_days * default_bps, denominator)
         return contract_bps, contract_exact, default_exact
 
+    def _quoted_interest(self, principal, draw_day, as_of_day, term_days, tier, extended):
+        if extended:
+            return (extended['contractual_days'], extended['default_days'],
+                    extended['contract'], extended['default'])
+        regular, late = self._day_split(draw_day, as_of_day, term_days)
+        _, contract, default = self._interest_exacts(principal, regular, late, tier)
+        return regular, late, contract, default
+
     def _cost_cap(self, tier, term_days):
         """Annualized all-in bps and the note cap check. Fees come from the note."""
         interest = self._value('interest_rate')
@@ -496,23 +507,22 @@ class DecisionNoteTermsPolicy:
         cap_ok = annual * term_days + one_time * day_count <= cap * term_days
         return annualized, cap_ok
 
-    def _accrual(self, principal, draw_day, as_of_day, tier, schedule):
+    def _accrual(self, principal, draw_day, as_of_day, tier, schedule, extended=None):
         if not self._ready('interest_rate', 'fees', 'term'):
             return _unbound_section()
         if tier is None or schedule.get('status') != 'BOUND' or principal is None:
             return _not_applicable_section()
         fees = self._value('fees')
-        contractual_days, default_days = self._day_split(draw_day, as_of_day, schedule['term_days'])
-        contract_bps, contract_exact, default_exact = self._interest_exacts(
-            principal, contractual_days, default_days, tier)
+        contractual_days, default_days, contract_exact, default_exact = self._quoted_interest(
+            principal, draw_day, as_of_day, schedule['term_days'], tier, extended)
         exact = contract_exact + default_exact
-        _annualized, cap_ok = self._cost_cap(tier, schedule['term_days'])
+        _annualized, cap_ok = self._cost_cap(tier, extended['cap_term_days'] if extended else schedule['term_days'])
         return {
             'status': 'BOUND',
             'exact': f'{exact.numerator}/{exact.denominator}',
             'interest_krw': exact.numerator // exact.denominator,
-            'assumption': _PRINCIPAL_CONSTANT,
-            'all_in_bps_annual': contract_bps,
+            'assumption': 'RECORDED_INTEREST_LESS_PAYMENTS' if extended else _PRINCIPAL_CONSTANT,
+            'all_in_bps_annual': tier['all_in_bps_annual'],
             'cap_ok': cap_ok,
             'contractual_days': contractual_days,
             'default_days': default_days,
@@ -671,16 +681,19 @@ class DecisionNoteTermsPolicy:
             'not_applied': _unbound_section(),
         }
 
-    def overlay(self, case, claim, *, draw_day, as_of_day, expected_settlement_cash_day, gate) -> dict:
+    def overlay(self, case, claim, *, draw_day, as_of_day, expected_settlement_cash_day, gate, extended=None) -> dict:
         if self.top == 'NOT_BOUND':
             return self._unbound_overlay()
         if type(case) is not dict or type(claim) is not dict:
             return self._unbound_overlay()
-        tier = self._tier(case, claim, gate)
+        if extended:
+            draw_day = extended['draw_day']
+        tier = extended['tier'] if extended else self._tier(case, claim, gate)
         short = None if tier is None else tier['id'].split('_', 1)[0]
         principal = self._principal(case)
-        schedule = self._schedule(draw_day, expected_settlement_cash_day)
+        schedule = self._schedule(draw_day, expected_settlement_cash_day, extended)
         return {
+            **(extended['fields'] if extended else {}),
             'label': OVERLAY_LABEL,
             'mode': 'SIMULATED_OVERLAY',
             'terms_version': self.version,
@@ -690,7 +703,7 @@ class DecisionNoteTermsPolicy:
             'tier': 'NOT_APPLICABLE' if short is None else short,
             'principal': principal,
             'schedule': schedule,
-            'accrual': self._accrual(principal, draw_day, as_of_day, tier, schedule),
+            'accrual': self._accrual(principal, draw_day, as_of_day, tier, schedule, extended),
             'collateral': self._collateral(case, tier),
             'borrowing_base': self._borrowing_base(case, claim, tier),
             'reserve_provision': self._reserve(case, as_of_day, tier, schedule),
@@ -703,17 +716,17 @@ class DecisionNoteTermsPolicy:
             return None
         return value
 
-    def _allocation_interest(self, outstanding, draw_day, as_of_day, expected_settlement_cash_day, tier):
+    def _allocation_interest(self, outstanding, draw_day, as_of_day, expected_settlement_cash_day, tier, extended=None):
         if not self._ready('interest_rate', 'term'):
             return _unbound_section()
         if tier is None or outstanding is None:
             return _not_applicable_section()
-        term_days, _source = self._term_days(draw_day, expected_settlement_cash_day)
-        contractual_days, default_days = self._day_split(draw_day, as_of_day, term_days)
-        _bps, contract_exact, default_exact = self._interest_exacts(
-            outstanding, contractual_days, default_days, tier)
+        term_days, _source = self._term_days(draw_day, expected_settlement_cash_day, extended)
+        contractual_days, default_days, contract_exact, default_exact = self._quoted_interest(
+            outstanding, draw_day, as_of_day, term_days, tier, extended)
         exact = contract_exact + default_exact
         return {
+            **(extended['fields'] if extended else {}),
             'status': 'BOUND',
             'term_days': term_days,
             'maturity_day': draw_day + term_days,
@@ -724,7 +737,7 @@ class DecisionNoteTermsPolicy:
             'exact': f'{exact.numerator}/{exact.denominator}',
             'interest_due_krw': contract_exact.numerator // contract_exact.denominator,
             'default_interest_due_krw': default_exact.numerator // default_exact.denominator,
-            'assumption': _PRINCIPAL_CONSTANT,
+            'assumption': 'RECORDED_INTEREST_LESS_PAYMENTS' if extended else _PRINCIPAL_CONSTANT,
         }
 
     def _repay_allocation(self, outstanding, interest_section, cash):
@@ -778,14 +791,16 @@ class DecisionNoteTermsPolicy:
             'close_ready': False,
         }
 
-    def allocation(self, case, claim, *, draw_day, as_of_day, expected_settlement_cash_day, gate, cash) -> dict:
+    def allocation(self, case, claim, *, draw_day, as_of_day, expected_settlement_cash_day, gate, cash, extended=None) -> dict:
         if self.top == 'NOT_BOUND' or type(case) is not dict or type(claim) is not dict:
             return self._unbound_allocation()
-        tier = self._tier(case, claim, gate)
+        if extended:
+            draw_day = extended['draw_day']
+        tier = extended['tier'] if extended else self._tier(case, claim, gate)
         short = None if tier is None else tier['id'].split('_', 1)[0]
         outstanding = self._outstanding(case)
         interest = self._allocation_interest(
-            outstanding, draw_day, as_of_day, expected_settlement_cash_day, tier)
+            outstanding, draw_day, as_of_day, expected_settlement_cash_day, tier, extended)
         split = self._repay_allocation(outstanding, interest, cash)
         phase = case.get('phase')
         to_principal = split.get('to_principal', 0)
@@ -803,6 +818,7 @@ class DecisionNoteTermsPolicy:
             and remaining['default_interest_due'] == 0
         )
         return {
+            **(extended['fields'] if extended else {}),
             'label': OVERLAY_LABEL,
             'mode': 'SIMULATED_OVERLAY',
             'terms_version': self.version,
@@ -934,18 +950,21 @@ class DecisionNoteTermsPolicy:
                     'advance_id': subject.get('advance_id'), 'phase': phase}
         claim = subject.get('claim')
         tier = self._tier(case, claim, subject.get('gate')) if type(case) is dict and type(claim) is dict else None
+        extended = subject.get('extended')
+        if extended:
+            tier, draw_day, draw_day_source = extended['tier'], extended['draw_day'], 'RECORDED_DRAW_DAY'
         principal = self._principal(case) if type(case) is dict else None
         if tier is None or principal is None:
             return {'status': 'NOT_APPLICABLE', 'reason': TIER_NOT_APPLICABLE,
                     'advance_id': subject.get('advance_id'), 'phase': phase}
-        term_days, source = self._term_days(draw_day, expected_settlement_cash_day)
+        term_days, source = self._term_days(draw_day, expected_settlement_cash_day, extended)
         maturity = draw_day + term_days
-        contractual_days, default_days = self._day_split(draw_day, as_of_day, term_days)
-        _bps, contract_exact, default_exact = self._interest_exacts(
-            principal, contractual_days, default_days, tier)
+        contractual_days, default_days, contract_exact, default_exact = self._quoted_interest(
+            principal, draw_day, as_of_day, term_days, tier, extended)
         exact = contract_exact + default_exact
-        annualized, cap_ok = self._cost_cap(tier, term_days)
+        annualized, cap_ok = self._cost_cap(tier, extended['cap_term_days'] if extended else term_days)
         return {
+            **(extended['fields'] if extended else {}),
             'status': 'BOUND',
             'advance_id': subject.get('advance_id'),
             'phase': phase,

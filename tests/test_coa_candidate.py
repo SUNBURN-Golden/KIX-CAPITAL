@@ -412,7 +412,20 @@ class V1UnchangedTests(unittest.TestCase):
         # Pin the reviewed command-reason-trail overlay, removing only main's
         # three exact provider-capture dispatch additions before legacy hashing.
         # Export, V1 projection and vendor remain pinned to main.
-        overlay_bytes = without_observation_dispatch((ROOT / 'capital/overlay.py').read_bytes())
+        # Pin the entire extended module too. Only these exact additions are
+        # removed to check every earlier byte against its existing digest.
+        overlay_bytes = (ROOT / 'capital/overlay.py').read_bytes()
+        self.assertEqual(hashlib.sha256(overlay_bytes).hexdigest(),
+                         'f0654d86367134764bfa40a99ee56020041d019add922ace149da2f341181983')
+        for addition in (
+            b"\nCOMMAND_EXTEND = 'extend_maturity'\nKIND_EXTENSION = 'MATURITY_EXTENSION'",
+            b"    if entry['kind'] == KIND_EXTENSION:\n        from capital import extension\n        extension.validate_entry(entry)\n        return\n",
+            b"        elif entry['kind'] == KIND_EXTENSION:\n            from capital import extension\n            extension.fold_entry(state, entry)\n",
+            b"        if entry['overlay_id'] == operation_id and entry['kind'] == KIND_EXTENSION:\n            from capital import extension\n            return extension.receipt(entry)\n",
+        ):
+            self.assertEqual(overlay_bytes.count(addition), 1)
+            overlay_bytes = overlay_bytes.replace(addition, b'')
+        overlay_bytes = without_observation_dispatch(overlay_bytes)
         self.assertEqual(hashlib.sha256(overlay_bytes).hexdigest(),
                          '8874a13abc7cefd689fa9079c877261c6695430b44acd195fbe3045378a36a03')
         # Claim slices add only these three exact dispatch extensions. Keep the

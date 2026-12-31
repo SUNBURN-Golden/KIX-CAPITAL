@@ -32,6 +32,8 @@ CLOCK_SOURCE = 'SIM_LOGICAL_CLOCK'
 ACTOR = 'LOCAL_OPERATOR_SESSION_NOT_AUTHENTICATED'
 COMMAND_OP = 'advance_day'
 COMMAND_REPAY = 'post_repayment'
+COMMAND_EXTEND = 'extend_maturity'
+KIND_EXTENSION = 'MATURITY_EXTENSION'
 BASIS = 'SIM_REPAY_MEMO'
 PAYMENT_BASIS = 'UNVERIFIED_ASSERTED'
 STATE_NOTE = 'CAPITAL_OVERLAY_STATE.md'
@@ -204,6 +206,10 @@ def validate_entry(entry):
         raise OverlayError('overlay_id')
     if not _int(entry['after_journal_index']) or not _int(entry['sim_day']):
         raise OverlayError('entry index')
+    if entry['kind'] == KIND_EXTENSION:
+        from capital import extension
+        extension.validate_entry(entry)
+        return
     from capital import observation_record
     if entry['kind'] == observation_record.KIND:
         observation_record.validate_entry(entry)
@@ -583,6 +589,9 @@ def fold(entries, journal_length=None):
         from capital import recovery, slices
         if entry['kind'] == observation_record.KIND:
             observation_record.fold_entry(state, entry)
+        elif entry['kind'] == KIND_EXTENSION:
+            from capital import extension
+            extension.fold_entry(state, entry)
         elif entry['kind'] in slices.KINDS:
             slices.fold_entry(state, entry)
         elif entry['kind'] in recovery.KINDS:
@@ -794,6 +803,9 @@ def operation_receipt(entries, operation_id):
         if entry['overlay_id'] == operation_id and entry['kind'] in recovery.KINDS:
             return recovery.receipt(entry)
     for position, entry in enumerate(entries):
+        if entry['overlay_id'] == operation_id and entry['kind'] == KIND_EXTENSION:
+            from capital import extension
+            return extension.receipt(entry)
         if entry['overlay_id'] == operation_id and entry['kind'] == KIND_REPAYMENT:
             return _repayment_receipt(position, entry)
     clock = next((entry for entry in entries if entry['kind'] == KIND_CLOCK and entry['overlay_id'] == operation_id), None)

@@ -11,7 +11,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-from capital import covenants, forecast, margin, overlay, risk
+from capital import covenants, extension, forecast, margin, overlay, risk
 from capital.overlay_replay import journal_day, restore_entries
 from capital.producer import CreditError, FixtureViews, PinnedFsmProducer
 from capital.projection import SimulationProjection
@@ -207,9 +207,17 @@ def compose(frozen, body):
     drawn.sort(key=lambda subject: subject['advance_id'])
     margins = []
     for subject in drawn:
+        ref = subject['advance_id']
+        if ref in folded.get('maturity_extension', {}):
+            args = (folded, entries, terms, ref, subject['principal'])
+            subject['extended'] = extension.projection(*args)
+            subject['extended_maturity'] = subject['extended']['fields']['maturity_day']
+            by_id[ref]['extended'] = extension.projection(*args, sim_day)
         value = terms.margin_terms(subject['case'], subject['claim'], gate=subject['gate'],
                                    draw_day=subject['draw_day'], refund_after_draw=False)
         if value is not None:
+            if 'extended_maturity' in subject:
+                value['maturity_day'] = subject['extended_maturity']
             margins.append({**subject, 'margin': value})
     projected = SimulationProjection().project(journal, [views.view(k) for k in sorted(views.projection_ids)])
     outstanding = sum(row['outstanding'] for row in projected['read_model']['advances'])

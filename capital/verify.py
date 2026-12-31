@@ -103,7 +103,7 @@ def verify_manifest(document, key=None, key_error=None, *, keyset=None, keyset_e
     journal = journal_body.get('entries') if type(journal_body) is dict else None
     if OVERLAY_SECTION in sections:
         try:
-            from capital import overlay, recovery, slices
+            from capital import extension, overlay, recovery, slices
             body = sections[OVERLAY_SECTION]['body']
             fixtures = sections['fixtures']['body']
             if type(journal) is not list or type(fixtures) is not dict:
@@ -115,6 +115,7 @@ def verify_manifest(document, key=None, key_error=None, *, keyset=None, keyset_e
                 raise ValueError('overlay fold differs')
             validate_repayment_links(body['journal'], journal, receipts=receipts)
             recovery.validate_links(body['journal'], journal)
+            extension.validate_links(body['journal'], journal, receipts)
             slices.validate_links(body['journal'], journal, rows)
             from capital.observation_record import validate_links as validate_observations
             validate_observations(body['journal'], journal, rows)
