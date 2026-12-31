@@ -1502,6 +1502,52 @@ F04의 실행 원금은 부도 시점에 고정된다. 부도 시 원금 90,000�
 
 <!-- /handbook-section -->
 
+<!-- handbook-section:origination-review-page -->
+
+### origination-review-page
+
+미인출·미종결 사례를 검토할 때 다음 명령으로 한국어 페이지를 저장한다.
+셸이 검사 전에 출력 파일을 여므로 **원본 작업공간 밖의 새 경로**를 선택한다.
+아래 예시에서 `DIR`은 검토할 작업공간이다.
+
+```sh
+python3 -m capital.origination_html --workspace DIR > /tmp/origination-review.html
+```
+
+명령은 `capital.origination.report_workspace`를 한 번 호출해 같은 시점에
+기록한 사례와 근거를 읽는다. 작업공간을 잠그거나 수정하지 않는다. 기존
+`KIX_CAPITAL_ORIGINATION_READINESS_V1` JSON이 있으면
+`python3 -m capital.origination_html --report FILE`을 사용한다. 표준 입력은
+`--report -`로 지정한다. 이때 원본 경로를 다시 열지 않는다. 두 방식 모두
+UTF-8 HTML을 표준 출력으로 보낸다. 파일에 작업공간 경로, 사례 ID와 금액이
+남으므로 보관 위치에 유의한다.
+
+저장한 파일을 브라우저에서 직접 연다. 서버, 외부 리소스, 스크립트, 입력
+양식이 없다. Tab으로 링크를 선택하고 Enter로 이동한다. 검토 요약의 건수는
+해당 결과의 첫 사례로, 목록의 사례 ID는 개별 검토로 연결된다. 두 요약은
+같은 사례를 서로 다른 기준으로 나눈다. 각 기준의 건수 합을 전체 건수와 대조한다.
+
+- **F04 인출 미리보기**에서 `WOULD_REJECT`와 `NOT_APPLICABLE`의 사유를
+  확인한다. `WOULD_ACCEPT`도 슬라이스 제약 등 모든 실행 조건을 검사하지
+  않으며 여러 사례의 동시 인출 가능성을 보장하지 않는다.
+- **심사 의견**은 자문이다. 인출 미리보기를 통과해도 `DECLINE`이 나올 수
+  있다. 첫 미충족 항목과 U1–U6 표의 원문 사유, 금액을 확인한다. `APPROVE`는
+  권고에 그친다. 이 페이지에서 승인·인출 명령을 보낼 수 없다.
+- **부족한 근거**에서 기준액 미확정과 정책 근거 누락을 구별한다.
+  `NOT_BOUND`이면 심사 의견과 한도 수치를 추정하지 않는다. 원본과 정책 근거의
+  해시를 보관 자료와 대조한다. 구조와 참조 검사만으로 보고서의 진위나
+  과거 적용 정책을 인증할 수 없다. 모의 평가 역할에도 실제 권한은 없다.
+
+모든 결과는 `SIMULATED`다. `COMPLETE`는 목록 검토 완료로 종료 코드 0이다.
+`INCOMPLETE`와 `AUDIT_FAILED`는 진단 페이지를 출력하고 1로 종료한다.
+감사·복원 실패로 사례 수를 확인할 수 없으면 0건으로 해석하지 않는다.
+잘못된 JSON이나 일관성이 깨진 보고서는 HTML 없이 종료 코드 1, 인자 오류는 2다.
+
+`python3 -m unittest discover -s tests -p test_origination_html.py -v`와
+`python3 scripts/docs_surface.py --check`로 확인한다.
+
+<!-- /handbook-section -->
+
 <!-- handbook-section:residual-obligation-review-page -->
 
 ### residual-obligation-review-page

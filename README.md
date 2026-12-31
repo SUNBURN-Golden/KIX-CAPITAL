@@ -1078,6 +1078,34 @@ Amounts are derived from existing policy boundaries. Verify them with
 `python3 scripts/docs_surface.py --check`. The report contract is documented in
 [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
+### Offline origination review page (SIMULATED)
+
+Save the Korean page explicitly **outside the source workspace**. Choose a
+new destination because shell redirection opens the file before validation.
+
+```sh
+python3 -m capital.origination_html --workspace DIR > /tmp/origination-review.html
+```
+
+Open the saved UTF-8 HTML locally. Each summary count links to the first
+matching case. The index links to every case. Compare the F04 draw preview,
+advisory U1–U6 checks and missing evidence separately. A preview can pass
+while underwriting recommends declining. The page includes the workspace
+path, case identifiers, amounts, reasons and source and policy digests.
+It has embedded CSS, local fragment links and no scripts, forms or external
+resources. It cannot approve or draw.
+
+To render saved V1 JSON without reading its workspace, use
+`python3 -m capital.origination_html --report FILE` or `--report -` for stdin.
+The renderer checks structure, references and consistency. It cannot
+authenticate the supplied evidence. Exit 0 means `COMPLETE`. Valid
+`INCOMPLETE` and `AUDIT_FAILED` reports emit a diagnostic page and exit 1.
+Malformed reports exit 1 with no HTML. Argument errors exit 2.
+
+See the [operator handbook](docs/OPERATOR_HANDBOOK_KO.md#origination-review-page).
+Run `python3 -m unittest discover -s tests -p test_origination_html.py -v`
+and `python3 scripts/docs_surface.py --check`.
+
 ### Disposable UC3 hold replay (SIMULATED)
 
 The replay fixture `tests/vectors/uc3_replay.json` pins synthetic
