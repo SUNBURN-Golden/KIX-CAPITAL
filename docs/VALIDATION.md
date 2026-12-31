@@ -11570,3 +11570,38 @@ Browser tests ran in an isolated loopback network namespace
 and cached Chromium 1208 because an unrelated host listener occupied port 8765.
 No server routes, contracts, exports, vendor files, `.aiops/`, `docs/decisions/`,
 or historical root `DECISION_REQUIRED.md` were modified.
+
+## projection-port-vectors
+
+`LOCAL_PORT_CONFORMANCE` covers the two direct projection profiles on
+`SIMULATED` / `READ_ONLY_FIXTURE` data. This is not SEMANTIC_CONFORMANCE and
+completes no upstream node. CAP-13 remains `NOT_BOUND` and both charts remain
+`SYNTHETIC_UNADOPTED`. V2 uses default KRW, day zero, an empty overlay and the
+existing unbound allowance and reserve responses. No service envelope, payment,
+write-off, allowance calculation or external ledger is qualified here.
+
+| Command | Local result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -p test_projection_conformance.py -v` | 16 passed, including structural adapters, injected faults and isolated CLI checks |
+| `python3 -m unittest discover -s tests -p test_coa_candidate.py -v` | 37 passed, including the V1 byte guards |
+| `python3 scripts/projection_vectors.py --check` | Both profiles passed 8 valid books and 32 expected rejections each |
+| `python3 scripts/docs_surface.py --check` | 39 routes, 314 artifacts, 9 stages |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Both exited 0 |
+| `npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=1` | Installed 3 packages, lockfile unchanged |
+| `npm run test:browser -- --config=/tmp/projection-check.uXythnhJ/projection.config.cjs tests/browser/projection.spec.cjs --workers=1` | 2 passed with cached Chromium 1248 after setting the temporary config's server working directory to the repository root |
+| `python3 -m unittest discover -s tests -v` | Python 3.12.15, 2,322 tests in 620.298 s, 2,321 passed and 1 skipped under namespace root |
+| `PYTHONPATH=tests python3.12 -m unittest -v test_signature_inventory.SignatureInventoryTests.test_both_clis_accept_search_only_ancestors` | The skipped permission test passed separately as the ordinary workspace user |
+| `git diff --check` and `git diff --exit-code origin/main -- capital tests/golden tests/vectors .aiops docs/decisions DECISION_REQUIRED.md .github` | Clean, with all previously tracked protected files unchanged |
+
+Tests ran serially. The browser spec and single full unit run used a private
+loopback network and a mount namespace with shared memory masked by an empty
+read-only directory. This selected the existing disk fallback for fold fuzzing.
+The temporary Playwright config inherited the repository config, selected just
+the projection server and used the installed Chromium shell with shared memory
+disabled. The first browser launch failed to import `capital` from the temporary
+directory. The corrected launch used the repository root. No CI config changed.
+
+The baseline at `3842a95` pins Protocol `8ba7f6c`. All vendor bytes, including
+the manifest, remain unchanged. The vectors include all eight current COA
+predicates and the two unbound response fields.

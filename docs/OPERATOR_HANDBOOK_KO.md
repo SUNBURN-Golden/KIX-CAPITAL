@@ -588,6 +588,18 @@ workspace의 정산 뷰는 바꿀 수 없다. 그곳에서는 `checked` true, `t
 
 <!-- /handbook-section -->
 
+<!-- handbook-section:projection-port-vectors -->
+
+### projection-port-vectors
+
+저장소 루트에서 `python3 scripts/projection_vectors.py --check`를 실행한다. Protocol 체크아웃이나 서버 없이 `tests/vectors/projection_vectors.json`의 `SIMULATED` / `READ_ONLY_FIXTURE` 사례를 두 계정표로 확인한다. `--file PATH`로 지정한 사본도 원본과 바이트가 같아야 한다. 종료 코드 1이면 오류에 표시된 사례와 항목 또는 파일 무결성을 확인한다. 2이면 명령 인자를 확인한다.
+
+교체 구현은 [ProjectionPort 계약](SEAMS.md#projectionport-replacement-gate)에 따라 `tests/projection_conformance.py`의 `run_projection_vectors(factory, *, profile, corpus_path=DEFAULT_CORPUS)`로 검사한다. 인자 없는 `factory()`는 매번 새 객체를 반환한다. `project(journal, evidence)`는 위치 인자 두 개를 받고, 입력을 보존하고 매번 독립된 결과를 반환해야 한다. 잘못된 입력 사례는 `ProjectionError`와 `PROJECTION_INVARIANT`로 거부하고 다음 정상 호출에 영향을 주지 않아야 한다.
+
+`SimulationProjection`에는 `SIMULATION_FIXED_V1`, `CoaCandidateProjection`에는 `SIMULATION_FIXED_V2`를 지정한다. 인출과 부분 상환 뒤의 원금, 종결·채무불이행 시 잔액, 환불 근거의 액면과 차변·대변을 확인한다. 후보는 기본 KRW와 빈 오버레이를 사용한다. `LOCAL_PORT_CONFORMANCE`는 직접 호출 범위의 결과다. CAP-13은 `NOT_BOUND`, 회계 정책은 `SYNTHETIC_UNADOPTED`이며 실제 지급이나 업스트림 채택을 뜻하지 않는다.
+
+<!-- /handbook-section -->
+
 <!-- handbook-section:audit60-fix2 -->
 
 ### audit60-fix2
