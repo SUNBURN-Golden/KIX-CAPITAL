@@ -115,6 +115,17 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(s.repayment_bounds, baseline.repayment_bounds)
         self.assertEqual(s.slice_policy, baseline.slice_policy)
 
+    def test_rehearsal_bounds_retain_detached_metadata_while_clamping_limits(self):
+        adopted = overlay.load_repayment_bounds()
+        requested = dict(adopted, amount_max_krw=adopted['amount_max_krw'] + 1,
+                         entries_per_advance_max=1, source={'label': 'SIMULATED'})
+        effective = CapitalService(repayment_bounds=requested).repayment_bounds
+        self.assertEqual(requested['amount_max_krw'], adopted['amount_max_krw'] + 1)
+        requested['source']['label'] = 'changed'
+        self.assertEqual(effective, dict(adopted, entries_per_advance_max=1, source={'label': 'SIMULATED'}))
+        requested['entries_per_advance_max'] = True
+        self.assertIsNone(CapitalService(repayment_bounds=requested).repayment_bounds)
+
 
 class WorkspaceBudgetTests(unittest.TestCase):
     def history(self, receipts, entries, draws=1):

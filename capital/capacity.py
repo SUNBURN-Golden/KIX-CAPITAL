@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from dataclasses import dataclass
 
 from capital import observation_record, overlay
@@ -87,14 +88,17 @@ def load_policy(note=None, *, overlay_bounds=None):
 
 
 def bounded_by(adopted, requested, keys):
-    """A tighter local test or preview bound may restrict, never expand, an adopted maximum."""
+    """Clamp named limits to adopted maxima and retain policy metadata for replay digests."""
     if not _positive(adopted, keys):
         return None
     if requested is None:
-        return dict(adopted)
+        return deepcopy(adopted)
     if not _positive(requested, keys):
         return None
-    return {k: min(adopted[k], requested[k]) for k in keys}
+    effective = deepcopy(requested)
+    for key in keys:
+        effective[key] = min(adopted[key], requested[key])
+    return effective
 
 
 def decision_records(entries):
