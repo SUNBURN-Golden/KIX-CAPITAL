@@ -710,7 +710,7 @@ organizer만 `POST /api/commands`로 `default`를 기록한다. `args`는 빈 �
 
 `T04-sim`(38단계)은 `python3 -m capital.server --workspace TMP` 하위 프로세스 위의 감사인 경로다. 데모 장부(`scripts/seed_demo.py`의 고정 operation id 스물한 건, `SETTLEMENT_NOT_COMMITTED`로 거절되는 draw 포함)를 HTTP로 다시 넣고 `state_digest`가 `tests/golden/demo.json` 핀과 같은지 본다. organizer가 `POST /api/session`으로 `auditor`를 결합하면, auditor 토큰으로 `/api/overlay`·`/api/risk`·`/api/terms/portfolio`·`/api/reconciliation`을 읽고 `/api/export/manifest`로 `KIX_CAPITAL_EXPORT_MANIFEST_V3`(status `COMPLETE`, signature `UNSIGNED`/`NOT_BOUND`)를 받아 파일로 쓴다. 그 파일을 `python3 -m capital.verify FILE`가 하위 프로세스로 다시 검사하고, `python3 -m capital.verify --workspace DIR`가 살아 있는 작업공간을 잠금 없이 읽기 전용으로 감사한다(`OFFLINE_WORKSPACE_AUDIT`, 열 개 검사 `MATCHED`, `writes` false, `stage5_durable_transactions` `NOT_BOUND`). auditor 토큰의 `advance_day`와 `POST /api/commands`는 `403 ROLE_FORBIDDEN`이고 observer 토큰은 manifest를 받지 못한다.
 
-둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 아홉 여정을 돌리고 evidence의 `stages[*].journeys.items`에 각 여정의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
+둘 다 `label`은 `SIMULATED`, `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아니다. 실제 증적 주장도 아니다. 핀은 `tests/golden/journey_t03_sim.json`과 `tests/golden/journey_t04_sim.json`이고 어긋나거나 없으면 1로 끝난다. 의도한 변경일 때만 `python3 scripts/sim_journeys.py --update-golden`으로 다시 쓴다. `scripts/acceptance.py`의 `integrated-journeys` 단계는 C1-sim을 포함한 열 여정을 돌리고 evidence의 `stages[*].journeys.items`에 각 여정의 단계 수·`SIMULATED` 라벨·digest를 싣는다.
 
 <!-- /handbook-section -->
 
@@ -1151,8 +1151,8 @@ Enter·Space로 다시 조회한다. 용량 칸은 `현재/최대`로 읽힌다.
 
 ### repayment-recovery-journeys (SIMULATED)
 
-`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
-existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+`python3 scripts/sim_journeys.py --check` runs ten Capital-local journeys in the
+existing `integrated-journeys` stage covering T03-sim–T06-sim, N1-sim–N5-sim and C1-sim.
 N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
 advisory CLEAR and a separate explicit close. N4-sim records human default at the
 adopted eligibility day, bounded recovery, write-off at default day plus the adopted
@@ -1173,6 +1173,33 @@ That cut describes the reopened fixture context; it does not attest persistence 
 disposable settlement book or authenticated recovery cash. `funds_executed`,
 `integrated` and `qualification_claimed` remain false. COA payment postings and
 allowance mechanics are outside these journeys. Human acceptance boxes remain pending.
+
+### C1-sim 마진 콜 기한 비교 (SIMULATED)
+
+`python3 scripts/sim_journeys.py --journey C1-sim --check`로
+`tests/golden/journey_c1_sim.json`과 대조한다. N1-sim과 같은 방식으로
+`ScenarioReplaySource`에서 배분 전 환불을 한 번 재생한다.
+이 단계는 `SIMULATED_OUT_OF_BAND_SETTLEMENT_EVENT`이며 일회용 장부에만 적용된다.
+기한 당일의 장부와 정산 뷰를 세 벌로 복사한다. 각 분기의 `same deadline cut`
+단계에서 `input_digest`, `quote_digest`와 두 장부의 다이제스트가 같은지 확인한다.
+
+최소 치유 견적은 읽기 전용이다. organizer가 `post_repayment`로 상환을
+기록하고 `advance_day`로 치유 여부를 평가한다. 아래 금액은 이 합성 사례에서만
+관찰되는 값이다.
+
+| 분기 | 납입과 배분 | 확인할 기록 |
+| --- | --- | --- |
+| 충분 | 6일에 1,305원 중 이자 55원, 원금 1,250원 | 납입 직후 `CALLED`다. 7일로 넘기는 명령이 시계를 옮기기 전에 6일자 `MARGIN_CURE`를 기록해 `CURED`가 된다. |
+| 1원 부족 | 6일에 1,304원 중 원금 1,249원 | 원금이 기준보다 1원 많다. 7일로 넘어가면 `ACCELERATED`가 된다. |
+| 기한 경과 | 7일 가속 후 연체이자 13원, 이자 55원, 원금 1,250원 | 이전 견적은 만료되고 새 치유 금액은 비어 있다. 현재 미납액으로 별도 납입해도 가속은 유지된다. |
+
+각 분기의 `linked payment`에서 F04 operation ID와 영수증 참조를
+`one F04 principal movement`와 맞춰 본다. 기한 경과 분기의
+`DEFAULT_ELIGIBLE`은 제안이며 이때도 `DRAWN`이다. 이후 organizer가 별도로
+`default`를 실행하면 새 상환은 `RECOVERY_LEDGER_ONLY`로 거절된다.
+성공이 확인된 요청만 중복·충돌 검사에 사용한다. 응답을 잃으면 `UNKNOWN`으로
+두고 기존 operation ID로 조회하며 재전송하지 않는다. 실자금 실행, 통합 및
+상위 자격 주장은 모두 false다.
 
 <!-- handbook-section:slice-registry-desk -->
 

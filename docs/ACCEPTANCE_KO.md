@@ -7,7 +7,7 @@
 ## Capital-local 추가 여정 (SIMULATED)
 
 `python3 scripts/sim_journeys.py --check`는 `integrated-journeys` 단계에서 기존
-T03-sim–T06-sim과 N1-sim–N5-sim 아홉 여정을 검사한다. N 이름은 Capital-local이며
+T03-sim–T06-sim, N1-sim–N5-sim과 C1-sim까지 열 여정을 검사한다. N과 C 이름은 Capital-local이며
 upstream T-rung 의미나 자격을 주장하지 않는다. `funds_executed: false`,
 `integrated: false`, `qualification_claimed: false`를 유지한다.
 
@@ -32,6 +32,13 @@ upstream T-rung 의미나 자격을 주장하지 않는다. `funds_executed: fal
   합성 환불 impairment, stale quote, 이중 등록·source 초과, agent의 여섯 slice
   명령과 post_recovery 거절을 HTTP 원 receipt·overlay entry·불변 snapshot으로 검사한다.
   고정 증거: `tests/golden/journey_n5_sim.json`.
+- C1-sim은 같은 합성 마진 콜을 세 장부로 복사한다. 기한 당일 최소 금액을
+  납입하면 다음 `advance_day`가 기한 당일의 `CURED`를 기록한다. 1원 부족하면
+  위반이 남아 다음 날 가속된다. 가속 후 납입해도 가속은 유지된다. 운영자가
+  명시적으로 부도를 기록한 뒤 새 상환은 거절되고 이전 상환의 중복 요청도
+  원금을 다시 줄이지 않는다. `python3 scripts/sim_journeys.py --journey C1-sim --check`로
+  `tests/golden/journey_c1_sim.json`의 견적, 이자·원금 배분, F04 영수증과
+  오버레이 순서를 대조한다.
 
 N3-sim and N4-sim restart file workspaces, preserve original posting receipt cores
 and both digests, and probe duplicates/conflicting identities without a second economic

@@ -254,7 +254,7 @@ F04/overlay digest에 연결한다. CAP-04: 가속·부도 anchor·상각 적격
 - `CAP-08`: 활성 slice 이중 등록과 두 lane source 초과 거절; 독립 관측 산술로 현금 초과 사용 없음.
 - `CAP-10`: GET 원 receipt와 entry 대조; 거절 ID는 UNKNOWN, 재게시 없음; 저널·receipt·예약·digest 불변.
 - `CAP-19`: agent의 여섯 slice 명령 및 post_recovery는 403, 상태 변화 없음.
-- `CAP-20`: 기존 integrated-journeys 단계에 결정론적 N5 pin 추가, Capital-local 아홉 여정.
+- `CAP-20`: 기존 `integrated-journeys` 단계에 결정론적 N5 pin 추가. 현재 C1-sim을 포함해 Capital-local 열 여정을 검사한다.
 
 변경 가능한 ScenarioReplaySource는 disposable 장부 전용이며 워크스페이스
 READ_ONLY_FIXTURE는 불변이다. SIMULATED / SHADOW_NOT_APPLIED,

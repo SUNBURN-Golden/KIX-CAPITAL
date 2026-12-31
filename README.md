@@ -202,9 +202,9 @@ not SEMANTIC_CONFORMANCE.
 
 ## Capital-local named journeys (SIMULATED)
 
-`python3 scripts/sim_journeys.py --check` runs nine named synthetic journeys in
-the `integrated-journeys` acceptance stage, covering T03-sim through T06-sim
-and N1-sim through N5-sim. The N identifiers are Capital-local. All retain `funds_executed: false`,
+`python3 scripts/sim_journeys.py --check` runs ten named synthetic journeys in
+the `integrated-journeys` acceptance stage, covering T03-sim through T06-sim,
+N1-sim through N5-sim and C1-sim. The N and C identifiers are Capital-local. All retain `funds_executed: false`,
 `integrated: false`, and `qualification_claimed: false`.
 
 - N1-sim: disposable ScenarioReplaySource margin call, inclusive uncured deadline,
@@ -227,6 +227,12 @@ and N1-sim through N5-sim. The N identifiers are Capital-local. All retain `fund
   all seven agent write refusals are checked against HTTP receipts and journals.
   Pin: `tests/golden/journey_n5_sim.json`. Run only this journey with
   `python3 scripts/sim_journeys.py --journey N5-sim --check`.
+- C1-sim compares three copies of the same disposable margin call. The quoted
+  minimum paid on the inclusive deadline records `CURED` on the next clock tick.
+  One KRW less leaves a breach. A late payment reduces principal while the
+  acceleration stands. Only an explicit organizer command records default.
+  Run `python3 scripts/sim_journeys.py --journey C1-sim --check` to compare
+  receipts and journal transitions with `tests/golden/journey_c1_sim.json`.
 
 N3-sim and N4-sim restart file workspaces, preserve original posting receipt cores
 and both digests, and probe duplicates/conflicting identities without a second economic
@@ -470,7 +476,7 @@ unittest 결과에서 건너뛴 테스트(`skipped`)와 예상된 실패(`expect
 
 `python3 scripts/seed_demo.py --workspace DIR`는 쓰기 잠금을 얻은 뒤에만 기존 데모 파일을 초기화합니다. 잠긴 작업공간은 그대로 둡니다. `python3 scripts/seed_demo.py`는 고정 operation id로 종결·미이행·거절·취소·UNBOUND·정산 대기 케이스를 만듭니다. `tests/golden/demo.json`은 여섯 케이스의 `phase`·`settlement_gate`(`cases`), `state_digest`, 투영 합계, manifest `content_digest`, 그리고 읽기 전용 위험 분석의 `risk` 블록(`sim_day` 0, 미상환·준비금 요구액·HHI·`risk_digest`)을 고정합니다. instance id와 시각은 넣지 않습니다. 값이 달라지면 실패하고, 핀을 고치려면 `python3 scripts/seed_demo.py --update-golden`이 필요합니다. 금액은 합성 fixture 단위입니다.
 
-`python3 scripts/sim_journeys.py`는 이름 붙은 합성 여정 `T03-sim`(예외 없는 전체 수명주기: 제안·승인·정산 결합·인출·`advance_day` 이자 발생·원금 전액 상환·종결), `T04-sim`(감사인 증적 사슬: 데모 장부 시드·auditor 결합·manifest 내보내기·`python3 -m capital.verify`·오프라인 작업공간 감사·대사 전부 MATCHED), `T05-sim`(부분 배정·상환·상환 중 환불·마진 콜·가속·늦은 현금·종결 또는 부도), `T06-sim`(`--workspace` 서버 SIGKILL 재시작·UNKNOWN 펜스·agent 제안을 사람이 실행)을 루프백 API로 돌립니다. 앞서 소개한 N1-sim부터 N5-sim까지 포함한 아홉 여정 모두 `SIMULATED`이고 `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아닙니다. 핀은 `tests/golden/journey_t03_sim.json`, `journey_t04_sim.json`, `journey_t05_sim.json`, `journey_t06_sim.json`이고 어긋나면 실패합니다. 핀을 고치려면 `python3 scripts/sim_journeys.py --update-golden`이 필요합니다. `scripts/acceptance.py`의 `integrated-journeys` 단계가 이를 돌립니다.
+`python3 scripts/sim_journeys.py`는 이름 붙은 합성 여정 `T03-sim`(예외 없는 전체 수명주기: 제안·승인·정산 결합·인출·`advance_day` 이자 발생·원금 전액 상환·종결), `T04-sim`(감사인 증적 사슬: 데모 장부 시드·auditor 결합·manifest 내보내기·`python3 -m capital.verify`·오프라인 작업공간 감사·대사 전부 MATCHED), `T05-sim`(부분 배정·상환·상환 중 환불·마진 콜·가속·늦은 현금·종결 또는 부도), `T06-sim`(`--workspace` 서버 SIGKILL 재시작·UNKNOWN 펜스·agent 제안을 사람이 실행)을 루프백 API로 돌립니다. 앞서 소개한 N1-sim부터 N5-sim과 C1-sim을 포함한 열 여정 모두 `SIMULATED`이고 `funds_executed`와 `integrated`는 false이며 T01–T06 자격 주장이 아닙니다. 핀은 `tests/golden/journey_t03_sim.json`, `journey_t04_sim.json`, `journey_t05_sim.json`, `journey_t06_sim.json`이고 어긋나면 실패합니다. 핀을 고치려면 `python3 scripts/sim_journeys.py --update-golden`이 필요합니다. `scripts/acceptance.py`의 `integrated-journeys` 단계가 이를 돌립니다.
 
 브라우저 검사는 포트폴리오, 케이스, 투영, 명세서, 대사, 준비도, 운영 데스크(`#desk`), organizer/auditor/observer 화면을 데스크톱과 375px로 `test-results/`에 저장합니다. 운영 데스크는 `test-results/operator-desk/{desktop,mobile}/`에 `organizer.png`, `auditor.png`, `observer.png`로 남습니다. 빈 화면이나 콘솔 오류면 실패합니다. 스크린샷은 CI 아티팩트이며 커밋하지 않습니다.
 

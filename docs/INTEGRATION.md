@@ -1576,8 +1576,17 @@ Reports carry input-byte SHA256, pack/manifest content digests, every verified s
 
 ## repayment-recovery-journeys (SIMULATED)
 
-`python3 scripts/sim_journeys.py --check` runs nine Capital-local journeys in the
-existing `integrated-journeys` stage: T03-sim–T06-sim and N1-sim–N5-sim.
+`python3 scripts/sim_journeys.py --check` runs ten Capital-local journeys in the
+existing `integrated-journeys` stage covering T03-sim–T06-sim, N1-sim–N5-sim and C1-sim.
+
+C1-sim reads the minimum cure quote locally and forks the same disposable
+`ScenarioReplaySource` and deadline workspace three ways. Each organizer
+`post_repayment` links to one F04 principal movement. The next `advance_day`
+records the cure at the inclusive deadline or accelerates a one-KRW breach
+on the following day. A payment after acceleration leaves it in force.
+Only a separate organizer `default` command makes the late case terminal.
+`tests/golden/journey_c1_sim.json` pins the receipts and event order.
+
 N3-sim adds day-15 interest-only payment, day-30 remaining interest plus principal,
 advisory CLEAR and a separate explicit close. N4-sim records human default at the
 adopted eligibility day, bounded recovery, write-off at default day plus the adopted
@@ -1719,7 +1728,7 @@ read-only inputs. No workspace import is provided.
 
 `python3 scripts/sim_journeys.py --journey N5-sim --check` checks the deterministic
 `tests/golden/journey_n5_sim.json` pin; the full `--check` includes it in the existing
-nine-stage ladder's `integrated-journeys` stage (nine Capital-local journeys).
+nine-stage ladder's `integrated-journeys` stage (ten Capital-local journeys).
 Two separate `ScenarioReplaySource` / `PinnedFsmProducer` / loopback server books
 exercise slice recourse before advance recovery and the reverse. Existing HTTP
 commands open slices, record refund-driven impairment, default the synthetic

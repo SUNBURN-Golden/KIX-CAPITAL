@@ -3,8 +3,8 @@
 
 Stages: unit, storage-conformance, pinned vendor, upstream claim checks,
 node --check, browser, packaged-artifact smoke, the seeded demo, and the
-integrated-journeys stage (nine SIMULATED journeys T03-sim through T06-sim and
-N1-sim through N5-sim over the loopback API).
+integrated-journeys stage (ten SIMULATED journeys T03-sim through T06-sim,
+N1-sim through N5-sim and C1-sim over the loopback API).
 Evidence is written to
 build/acceptance-evidence.json (untracked). A failed or missing stage exits
 non-zero. This is a SIMULATED ladder, not human product acceptance and not a
@@ -48,9 +48,11 @@ _UNIT_SUMMARY = re.compile(r'^(?:FAILED|OK) \((.+)\)$')
 _SMOKE = re.compile(r'^smoke ok: (.+)$')
 _SEED = re.compile(r'^seed demo (ok|updated) ')
 _JOURNEYS = re.compile(r'^sim journeys ok SIMULATED (.+)$')
-_JOURNEY_STEPS = re.compile(r'(T0[3-6]-sim|N[1-5]-sim) steps=(\d+)')
 _JOURNEY_SUMMARY = re.compile(r'^SIM_JOURNEYS (\{.+\})$')
-JOURNEY_IDS = ('T03-sim', 'T04-sim', 'T05-sim', 'T06-sim', 'N1-sim', 'N2-sim', 'N3-sim', 'N4-sim', 'N5-sim')
+JOURNEY_IDS = ('T03-sim', 'T04-sim', 'T05-sim', 'T06-sim', 'N1-sim', 'N2-sim', 'N3-sim', 'N4-sim',
+               'N5-sim', 'C1-sim')
+_JOURNEY_STEPS = re.compile(r'(?<!\S)(' + '|'.join(map(re.escape, JOURNEY_IDS)) + r') steps=(\d+)(?!\S)')
+_JOURNEY_FLAGS = ('integrated', 'funds_executed', 'qualification_claimed')
 _CLAIMS = re.compile(
     r'^CLAIM_CONFORMANCE passed=(\d+) total=(\d+) failed=(\d+)'
     r'(?: documented_divergences=(\d+))?$')
@@ -500,12 +502,12 @@ def _annotate_journeys(stage, body):
             if (type(item.get('id')) is not str or item.get('label') != 'SIMULATED'
                     or type(steps) is not int or isinstance(steps, bool)
                     or steps <= 0 or type(digest) is not str or not re.fullmatch(r'[0-9a-f]{64}', digest)
-                    or item.get('integrated') is not False or item.get('funds_executed') is not False):
+                    or any(item.get(flag) is not False for flag in _JOURNEY_FLAGS)):
                 ok = False
-            items.append({'id': item.get('id'), 'label': item.get('label'), 'steps': steps, 'digest': digest})
+            items.append({key: item.get(key) for key in ('id', 'label', 'steps', 'digest', *_JOURNEY_FLAGS)})
         ok = ok and sorted(item['id'] for item in items) == sorted(JOURNEY_IDS)
-        ok = ok and summary.get('label') == 'SIMULATED' and summary.get('integrated') is False \
-            and summary.get('funds_executed') is False
+        ok = ok and summary.get('label') == 'SIMULATED' and all(summary.get(flag) is False for flag in _JOURNEY_FLAGS)
+        ok = ok and body['test_count'] == {'ran': len(JOURNEY_IDS), 'passed': len(JOURNEY_IDS), 'failed': 0}
     body['journeys'] = {
         'label': 'SIMULATED',
         'integrated': False,
@@ -583,7 +585,7 @@ def execute_plan(plan, *, root, evidence_path, required=REQUIRED_STAGES):
             'claimed': False,
             'ladder': 'Q0 local acceptance ladder',
             'note': (
-                'T03-sim through T06-sim and N1-sim through N5-sim are Capital-local synthetic variants inside Q0. '
+                'T03-sim through T06-sim, N1-sim through N5-sim and C1-sim are Capital-local synthetic variants inside Q0. '
                 'They are not integrated acceptance and no T01-T06 qualification is claimed.'
             ),
         },

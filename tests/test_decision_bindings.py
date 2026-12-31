@@ -104,7 +104,7 @@ class BindingTests(unittest.TestCase):
                 {'kind': 'module', 'path': 'capital/agent_brief.py', 'status': 'CONSUMED'}])
 
     def test_servicing_journeys_declare_their_independent_terms_oracle(self):
-        for entry in ('interest_rate', 'term', 'default_loss_treatment'):
+        for entry in ('interest_rate', 'term', 'default_loss_treatment', 'additional_margin'):
             row = next(row for row in self.data['entries']
                        if row['decision_id'] == 'financial-terms-decision' and row['entry'] == entry)
             for kind, path in (('module', 'scripts/sim_journeys.py'),

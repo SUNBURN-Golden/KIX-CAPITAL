@@ -187,6 +187,7 @@ JOURNEY_NEEDLES = {
     'journey_n3_sim.json': ('N3-sim', 'tests/golden/journey_n3_sim.json'),
     'journey_n4_sim.json': ('N4-sim', 'tests/golden/journey_n4_sim.json'),
     'journey_n5_sim.json': ('N5-sim', 'tests/golden/journey_n5_sim.json'),
+    'journey_c1_sim.json': ('C1-sim', 'tests/golden/journey_c1_sim.json'),
 }
 JOURNEY_COMMAND = 'python3 scripts/sim_journeys.py --check'
 

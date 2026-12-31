@@ -204,6 +204,10 @@ class AcceptanceTests(unittest.TestCase):
             'N1-sim steps=16 N2-sim steps=18 N3-sim steps=34 N4-sim steps=43 N5-sim steps=105\n'
         )
         self.assertEqual(acceptance.parse_test_count(line), {'ran': 9, 'passed': 9, 'failed': 0})
+        with_cure = line.rstrip() + ' C1-sim steps=48\n'
+        self.assertEqual(acceptance.parse_test_count(with_cure), {'ran': 10, 'passed': 10, 'failed': 0})
+        self.assertEqual(acceptance.parse_test_count('sim journeys ok SIMULATED C1-sim steps=48'),
+                         {'ran': 1, 'passed': 1, 'failed': 0})
         summary = {'label': 'SIMULATED', 'journeys': [{'id': 'T05-sim', 'steps': 35}]}
         text = 'noise\nSIM_JOURNEYS ' + json.dumps(summary) + '\n' + line
         self.assertEqual(acceptance.parse_journeys(text), summary)
