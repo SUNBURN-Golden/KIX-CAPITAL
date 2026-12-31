@@ -1457,8 +1457,7 @@ class CapitalService:
                 # book so a changed fixture cannot reprice an earlier journal prefix.
                 pinned = type(self.producer) is PinnedFsmProducer
                 if pinned:
-                    machine = copy.deepcopy(self.machine, {id(self.fixtures): self.fixtures})
-                    scratch = PinnedFsmProducer(self.fixtures, machine)
+                    scratch = self.producer.stage()
                 else:
                     scratch = self.producer.restored(before_journal)
                 try:
@@ -1479,7 +1478,7 @@ class CapitalService:
                 # candidate we measured. Injected adapters and instance overrides
                 # still own their live dispatch (including transport failures).
                 if pinned and 'apply' not in vars(self.producer):
-                    self.producer.machine = machine
+                    self.producer.publish_staged(scratch)
                     receipt = projected
                 else:
                     receipt.update(self._f04_outcome(self.producer, op, case, apply_args, recovery_context))

@@ -151,6 +151,8 @@ VECTOR_NEEDLES = {
         'tests/vectors/finance_vectors.json', 'scripts/finance_vectors.py --check'),
     'closeout_digest.json': (
         'tests/vectors/closeout_digest.json', 'scripts/closeout_digest.py --check'),
+    'gate_read_cut.json': (
+        'tests/vectors/gate_read_cut.json', 'python3 -m unittest discover -s tests -p test_read_cut.py -v'),
     'gate_faults.json': (
         'tests/vectors/gate_faults.json', 'scripts/gate_faults.py --check'),
     'compat/': (

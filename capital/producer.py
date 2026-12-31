@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import threading
 
+from capital import read_cut
 from capital.protocol import CreditError, CreditMachine, SettlementMachine
 
 # Re-exported so command vectors and the service share one error type.
@@ -116,6 +118,33 @@ class PinnedFsmProducer:
     def __init__(self, fixtures=None, machine=None):
         self.fixtures = fixtures if fixtures is not None else FixtureViews()
         self.machine = machine if machine is not None else CreditMachine(self.fixtures)
+        self._cut_lock = threading.Lock()
+        self._terminal = {}
+        self._cut_invalid = False
+        self._cut_policy = self._cut_anchor = None
+        # An imported F04 journal cannot establish the missing terminal receipts.
+        self._clean_start = machine is None and self._immutable_fixtures()
+        if self._clean_start:
+            self._cut_policy = read_cut.load_policy()
+            if self._cut_policy:
+                self._initialize_cut()
+
+    def _initialize_cut(self):
+        self._cut_anchor = None
+        self._cut_invalid = False
+        try:
+            self._cut_anchor = read_cut.Anchor.fresh(self._cut_policy, self._fixture_inputs())
+        except (KeyError, ValueError, TypeError, RecursionError):
+            # Unsupported fixture data disables the optional read only.
+            self._cut_invalid = True
+
+    def _immutable_fixtures(self):
+        return type(self.fixtures) is FixtureViews and not getattr(self.fixtures, 'settlement_views_mutable', False)
+
+    def _fixture_inputs(self):
+        return {'rows': self.fixtures.rows, 'profiles': self.fixtures.profiles,
+                'beneficiaries': self.fixtures.beneficiaries,
+                'projection_ids': sorted(self.fixtures.projection_ids)}
 
     def snapshot_inputs(self):
         """Optional local-cut capability, outside mandatory ProducerPort.
@@ -125,17 +154,47 @@ class PinnedFsmProducer:
         """
         if type(self.machine) is not CreditMachine:
             raise ValueError('COHERENT_SNAPSHOT_UNSUPPORTED')
-        if type(self.fixtures) is not FixtureViews or getattr(self.fixtures, 'settlement_views_mutable', False):
+        if not self._immutable_fixtures():
             raise ValueError('IMMUTABLE_FIXTURES_REQUIRED')
         canonical = self.machine.canonical_state()
         return {'canonical_state': canonical,
                 'state_digest': hashlib.sha256(canonical.encode('utf-8')).hexdigest(),
-                'fixtures': copy.deepcopy({'rows': self.fixtures.rows, 'profiles': self.fixtures.profiles,
-                                          'beneficiaries': self.fixtures.beneficiaries,
-                                          'projection_ids': sorted(self.fixtures.projection_ids)})}
+                'fixtures': copy.deepcopy(self._fixture_inputs())}
+
+    def freeze_cut(self, deadline):
+        """Detach under the mutation lock. The fake also holds its command lock here."""
+        if not self._clean_start or not self._immutable_fixtures() or type(self.machine) is not CreditMachine:
+            raise read_cut.ReadCutError('SNAPSHOT_UNSUPPORTED')
+        deadline = read_cut.budget(self._cut_policy, deadline)
+        wait = min(read_cut.remaining(deadline), self._cut_policy['capture_lock_ms'] / 1000)
+        if not self._cut_lock.acquire(timeout=wait):
+            raise read_cut.ReadCutError('READ_UNAVAILABLE')
+        try:
+            if self._cut_anchor is None or self._cut_invalid:
+                raise read_cut.ReadCutError('INVALID_SNAPSHOT')
+            try:
+                captured = self.snapshot_inputs()
+                journal = copy.deepcopy(list(self._terminal.values()))
+            except (ValueError, TypeError, KeyError, RecursionError) as exc:
+                raise read_cut.ReadCutError('READ_UNAVAILABLE') from exc
+            return dict(self._cut_policy), self._cut_anchor, captured, journal
+        finally:
+            self._cut_lock.release()
+
+    def read_cut(self, *, deadline=None):
+        if not self._clean_start:
+            raise read_cut.ReadCutError('SNAPSHOT_UNSUPPORTED')
+        deadline = read_cut.budget(self._cut_policy, deadline)
+        policy, anchor, captured, journal = self.freeze_cut(deadline)
+        raw = read_cut.encode(policy, anchor, captured, journal)
+        return read_cut.validate(raw, policy, anchor, deadline)
 
     def reset(self):
-        self.machine = CreditMachine(self.fixtures)
+        with self._cut_lock:
+            self.machine = CreditMachine(self.fixtures)
+            self._terminal = {}
+            if self._cut_policy:
+                self._initialize_cut()
 
     def restored(self, journal):
         """New producer, same settlement fixtures, book restored from `journal`."""
@@ -158,7 +217,52 @@ class PinnedFsmProducer:
         scratch = CreditMachine.restore(self.machine.export_journal(), self.fixtures)
         return scratch.draw(advance_id, idempotency_key='diagnostic:draw', draw_id='diagnostic:draw')
 
-    def apply(self, op, advance_id, *, idempotency_key, args, bound_settlement_id):
+    def _record_terminal(self, row):
+        if self._cut_invalid or row['operation_id'] in self._terminal:
+            return
+        if len(self._terminal) >= self._cut_policy['max_journal_entries']:
+            self._cut_invalid = True
+            return
+        self._terminal[row['operation_id']] = {**row, 'revision': len(self._terminal) + 1}
+
+    def stage(self):
+        """A disposable machine with only the next terminal record, never a new baseline."""
+        with self._cut_lock:
+            machine = copy.deepcopy(self.machine, {id(self.fixtures): self.fixtures})
+            staged = PinnedFsmProducer(self.fixtures, machine)
+            staged._cut_policy = self._cut_policy
+            return staged
+
+    def publish_staged(self, staged):
+        """Publish a capacity-checked machine and its one terminal outcome together."""
+        with self._cut_lock:
+            self.machine = staged.machine
+            self._cut_invalid |= staged._cut_invalid
+            for row in staged._terminal.values():
+                self._record_terminal(row)
+
+    def apply(self, op, advance_id, *, idempotency_key, args, bound_settlement_id, actor='SIMULATED'):
+        with self._cut_lock:
+            result = error = None
+            try:
+                result = self._dispatch(op, advance_id, idempotency_key=idempotency_key,
+                                        args=args, bound_settlement_id=bound_settlement_id)
+                return result
+            except CreditError as exc:
+                error = exc.code
+                raise
+            finally:
+                if self._cut_policy and not self._cut_invalid and (
+                        result is not None or (error and error != 'IDEMPOTENCY_CONFLICT')):
+                    try:
+                        self._record_terminal(read_cut.terminal(
+                            actor, op, idempotency_key, advance_id, copy.deepcopy(args),
+                            bound_settlement_id, result, error))
+                    except (ValueError, TypeError, RecursionError, OverflowError):
+                        # A legacy command outside the V1 encoding still has its original outcome.
+                        self._cut_invalid = True
+
+    def _dispatch(self, op, advance_id, *, idempotency_key, args, bound_settlement_id):
         """Pass the inner settlement claim unchanged and delegate credit checks.
 
         CREDIT_ADVANCE_F04 §§2–3 and 7.2 leave cash and recovery as companion

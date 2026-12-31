@@ -889,6 +889,44 @@ CAP-16 remains `NOT_BOUND`.
 
 `make_preflighted_fake_producer` in `capital/gate_producer.py` rehearses the exact producer-tuple check before constructing that same fake. The offline stdlib checker `capital/compat_preflight.py` validates a synthetic `kix-compat-manifest/1` bundle (`tests/vectors/compat/bundle/`, `READ_ONLY_FIXTURE`) against a caller-pinned expected tuple (`tests/vectors/compat/expected.json`, format `capital-compat-expected/1`): producer identity, profile kind/revision/digest, both contract files (path, Git blob, sha256), generator and `node-24` toolchain metadata, SDK output, ordered vector hashes, and the manifest sidecar digest. Duplicate JSON keys, forbidden self-digest/finality fields, missing files, and paths escaping the fixture root are rejected. A `MISMATCH` raises `PreflightRejected` before any gate starts, so no command POST is ever attempted; a bundle whose bytes declare `SEMANTIC_CONFORMANCE` cannot open the rehearsal (`BOOTSTRAP_REHEARSAL_ONLY`) — the factory accepts `BOOTSTRAP` only. `python3 scripts/compat_preflight.py --check` verifies the pinned corpus and exits nonzero on drift. Even a `MATCHED` report keeps `semantic_consumption` `HOLD`, `semantic_conformance` `false`, and `adoption` `NOT_BOUND`: byte agreement is not semantic qualification, and CAP-16 stays `NOT_BOUND`. The manifest shape and its `kix-canonical-json/1` encoding cite the Protocol contract `docs/contracts/sdk/COMPATIBILITY_MANIFEST_V1.md` at research commit `9b462fd2cd6890cd0d8fbc2930f2cc54255e2915` (read-only; the executable vendor pin stays `8ba7f6c36373ac0ec49246f51f7471c164ac3a28`); `docs/COMPAT_PREFLIGHT.md` has the fixture contract.
 
+### SIMULATED producer read cuts
+
+`PinnedFsmProducer` and `GateHttpProducer` implement the optional
+`ReadCutProducer` refinement of `ProducerPort`. Call `read_cut(deadline=...)`
+with an optional absolute monotonic deadline. The owned launcher supplies the
+numeric loopback address, random incarnation and expected fixture digest at
+startup. A URL alone cannot enable snapshots. The gate uses a single internal
+`GET /v1/read-cut` with no redirect, proxy, DNS, compression or retry.
+The [provisional decision](decisions/CAPITAL_FAKE_GATE_READ_CUT.md) supplies
+the transport limits, including the two-second overall budget. The caller can
+shorten this budget to include earlier coordination time.
+
+The fake freezes the inputs under its command lock, then encodes the detached
+`CAPITAL_LOCAL_FAKE_READ_CUT_V1` envelope. `state` is the complete canonical
+F04 book with its accepted journal. The separate `journal` records each first
+terminal operation, including a deterministic rejection or reconciliation.
+Exact retries and pre-admission failures add no revision. Each record binds
+the actor label, action, operation ID and body in `request_digest`. The
+`result_digest` covers the result and error. `fixtures` maps each synthetic
+settlement name to an input (row, profile, beneficiary and projection membership)
+and its SHA256. The adapter verifies those hashes, the bundle, `cut_id` and
+`payload_digest`, then replays the commands using only the supplied fixtures.
+All hashes use sorted compact UTF-8 JSON with array order preserved.
+
+A `ReadCutError` discards the entire response. Malformed or oversized inputs
+give `INVALID_SNAPSHOT`, and exhausted budgets give `READ_UNAVAILABLE`.
+Restart or fixture replacement fences the old anchor with `INCARNATION_MISMATCH`.
+An unexplained revision or replay divergence gives `UNEXPLAINED_PRODUCER_CHANGE`.
+Use a fresh producer for a clean baseline. Legacy accepted-only restores lack
+the terminal history needed to initialize a cut. No read reconciles an
+`UNKNOWN` command or retransmits it.
+
+These are local simulation inputs. Capital generation, receipt and overlay
+alignment remain pending. The facade portfolio stays `INCOMPLETE` with
+`GATE_FAKE_UNSUPPORTED`. No authenticated upstream snapshot or production
+binding is claimed. Run `python3 -m unittest discover -s tests -p test_read_cut.py -v`
+for the shared factories, command races and `tests/vectors/gate_read_cut.json`.
+
 ## Upstream adapter replacement prerequisites (NOT_BOUND)
 
 Before consuming promoted commands or finance queries, require exact producer repository/commit/tree, domain/schema, OpenAPI source+generated hashes, generated SDK/toolchain/output hashes, immutable manifest and SEMANTIC_CONFORMANCE profile kind/revision/digest and positive/negative vectors. BOOTSTRAP or a prior profile pass is insufficient. Map command bytes/receipt meanings explicitly; never reuse similar catalogue names.

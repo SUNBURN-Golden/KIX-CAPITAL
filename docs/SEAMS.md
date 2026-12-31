@@ -50,6 +50,16 @@ sits outside the settlement and credit seam. [Open contract shapes](KIX_CHANGE_R
 
 `GateHttpProducer` is an opt-in stand-in (`--producer gate-fake`) for that future adapter. It speaks `{operationId, actor, action, body}` to `scripts/fake_gate.py` on `127.0.0.1`. The label is `LOCAL_FAKE_GATE`. `actor` is not authentication. A lost response is `UNKNOWN` and is not retried. `scripts/gate_faults.py --check` replays the pinned fault corpus `tests/vectors/gate_faults.json` (accept, gate 5xx, malformed JSON, dropped connection, delayed-then-lost, and a conflicting same-`operationId` replay answered `409 IDEMPOTENCY_CONFLICT`) through the real loopback facade. Passing the vectors through it is still not a SEMANTIC_CONFORMANCE profile. ProducerPort stays `NOT_BOUND`.
 
+The optional `ProducerPort` refinement `capital.read_cut.ReadCutProducer` adds
+`read_cut(*, deadline=None)` for an immutable pinned book or an owned fake.
+The mandatory interface and the existing pinned `snapshot_inputs()` stay compatible.
+`tests/test_read_cut.py` exports `run_read_cut_vectors(factory)` for fresh factories.
+It checks full terminal histories, including deterministic refusals, separately
+from the accepted F04 journal and compares fixture content across transports.
+The [provisional read-cut decision](decisions/CAPITAL_FAKE_GATE_READ_CUT.md)
+leaves the Capital alignment and generation checks to the portfolio consumer.
+Fake-gate portfolios still report `GATE_FAKE_UNSUPPORTED`. CAP-16 stays `NOT_BOUND`.
+
 `make_preflighted_fake_producer(root, manifest_path, expected_path)` is a second, stricter opt-in entry point: it runs the offline `capital/compat_preflight.py` check of a synthetic `kix-compat-manifest/1` bundle against a caller-pinned expected tuple before constructing the same owned `LOCAL_FAKE_GATE`. A `MISMATCH` or a bundle that declares `SEMANTIC_CONFORMANCE` raises `PreflightRejected` before any gate starts and before the first command POST. Byte `MATCHED` changes nothing semantically: `semantic_consumption` stays `HOLD` and CAP-16 stays `NOT_BOUND`. The rehearsal accepts `BOOTSTRAP` fixtures only; see `docs/COMPAT_PREFLIGHT.md` and `tests/vectors/compat/` (`READ_ONLY_FIXTURE`, `SIMULATED`).
 
 `FakeIdpAuthorizer` is an opt-in stand-in (`--authorizer fake-idp`) for a future identity provider. `POST /api/session` then requires `Authorization: Bearer <token>` from `scripts/fake_idp.py` (HS256, strict `iss`, `aud`, `sub` placeholder, `role`, `exp`, `nbf`, `kid`, committed test-vector key that is not a credential). The bound role is the verified `role` claim; a different body role is `403 ROLE_MISMATCH`; a bad token is `401 IDP_TOKEN_REQUIRED` or `IDP_TOKEN_INVALID` and writes nothing. Later requests keep the role-scoped loopback `X-Capital-Token`, and the bootstrap organizer token is still handed out by `GET /api/state`, so this is not a security upgrade. The label is `LOCAL_FAKE_IDP`. `LocalRoleAuthorizer` and `FakeIdpAuthorizer` both pass `run_authorizer_vectors(factory)` from `capital/ports.py`. No subject, name or email reaches the workspace, event log or metrics. AuthorizerPort stays `NOT_BOUND`; identity and authentication stay `NOT_BOUND`.
