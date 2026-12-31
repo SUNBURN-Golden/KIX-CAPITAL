@@ -4244,6 +4244,760 @@
         }
       }
     },
+    "multipayee_payee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payee_label",
+        "class_id",
+        "shadow_remaining_obligation_krw"
+      ],
+      "properties": {
+        "payee_label": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "class_id": {
+          "type": "string",
+          "pattern": "^[\\x00-\\x7f]+$"
+        },
+        "shadow_remaining_obligation_krw": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "multipayee_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "fixture_id",
+        "snapshot_id",
+        "shadow_cash_krw",
+        "payees"
+      ],
+      "properties": {
+        "schema": {
+          "const": "CAPITAL-MULTIPAYEE-SHADOW-INPUT-V1"
+        },
+        "fixture_id": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "shadow_cash_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "payees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/multipayee_payee"
+          }
+        }
+      }
+    },
+    "multipayee_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payee_label",
+        "class_id",
+        "shadow_allocation_krw",
+        "shadow_remaining_after_krw"
+      ],
+      "properties": {
+        "payee_label": {
+          "type": "string",
+          "pattern": "^fx-[a-z0-9][a-z0-9_-]{0,60}$"
+        },
+        "class_id": {
+          "type": "string",
+          "pattern": "^[\\x00-\\x7f]+$"
+        },
+        "shadow_allocation_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shadow_remaining_after_krw": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "multipayee_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "notes_source",
+        "note_sha256"
+      ],
+      "properties": {
+        "decision_id": {
+          "enum": [
+            "settlement-policy-decision",
+            "shadow-policy-decision",
+            "multipayee-shadow-input-decision"
+          ]
+        },
+        "notes_source": {
+          "enum": [
+            "CHECKOUT",
+            "BUNDLED_IN_ARTIFACT",
+            "OVERRIDE_FILE"
+          ]
+        },
+        "note_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settlement",
+        "shadow",
+        "multipayee"
+      ],
+      "properties": {
+        "settlement": {
+          "$ref": "#/definitions/multipayee_policy"
+        },
+        "shadow": {
+          "$ref": "#/definitions/multipayee_policy"
+        },
+        "multipayee": {
+          "$ref": "#/definitions/multipayee_policy"
+        }
+      }
+    },
+    "multipayee_policy_unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "notes_source",
+        "note_sha256"
+      ],
+      "properties": {
+        "decision_id": {
+          "enum": [
+            "settlement-policy-decision",
+            "shadow-policy-decision",
+            "multipayee-shadow-input-decision"
+          ]
+        },
+        "notes_source": {
+          "enum": [
+            "CHECKOUT",
+            "BUNDLED_IN_ARTIFACT",
+            "OVERRIDE_FILE",
+            "NONE"
+          ]
+        },
+        "note_sha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "multipayee_refs_unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settlement",
+        "shadow",
+        "multipayee"
+      ],
+      "properties": {
+        "settlement": {
+          "$ref": "#/definitions/multipayee_policy_unavailable"
+        },
+        "shadow": {
+          "$ref": "#/definitions/multipayee_policy_unavailable"
+        },
+        "multipayee": {
+          "$ref": "#/definitions/multipayee_policy_unavailable"
+        }
+      }
+    },
+    "multipayee_computed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_outcome",
+        "shadow_status",
+        "reason",
+        "snapshot",
+        "rows",
+        "shadow_total_allocated_krw",
+        "shadow_unallocated_cash_krw",
+        "algorithm_id",
+        "currency",
+        "unit",
+        "policy_version",
+        "policy_refs",
+        "rule_digest",
+        "label",
+        "mode",
+        "provenance",
+        "labels",
+        "provisional",
+        "shadow_rules_version",
+        "production",
+        "upstream_binding",
+        "reconciliation",
+        "applied_to_fsm",
+        "funds_executed",
+        "policy_adopted",
+        "bank_debit_observed",
+        "right_cancelled",
+        "external_return_closed",
+        "legal_debtor_bound",
+        "admission_granted",
+        "workspace_mutated",
+        "effects_applied",
+        "fsm_expressible",
+        "input_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "adapter_outcome": {
+          "const": "COMPUTED"
+        },
+        "shadow_status": {
+          "const": "SHADOW_COMPUTED"
+        },
+        "reason": {
+          "type": "null"
+        },
+        "snapshot": {
+          "$ref": "#/definitions/multipayee_snapshot"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/multipayee_row"
+          }
+        },
+        "shadow_total_allocated_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shadow_unallocated_cash_krw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "algorithm_id": {
+          "const": "CAPITAL-ALLOC-V1"
+        },
+        "currency": {
+          "const": "KRW"
+        },
+        "unit": {
+          "const": "1 KRW"
+        },
+        "policy_version": {
+          "const": "CAPITAL-SETTLEMENT-POLICY-V1"
+        },
+        "policy_refs": {
+          "$ref": "#/definitions/multipayee_refs"
+        },
+        "rule_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "label": {
+          "const": "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"
+        },
+        "mode": {
+          "const": "SHADOW_NOT_APPLIED"
+        },
+        "provenance": {
+          "const": "SHADOW_ARITHMETIC_ONLY"
+        },
+        "labels": {
+          "const": [
+            "SIMULATED",
+            "SYNTHETIC_FIXTURE_PROFILE",
+            "PROVISIONAL_PRODUCT_DECISION"
+          ]
+        },
+        "provisional": {
+          "type": "boolean",
+          "const": true
+        },
+        "shadow_rules_version": {
+          "const": "CAPITAL-SHADOW-V1"
+        },
+        "production": {
+          "const": "NOT_AUTHORIZED"
+        },
+        "upstream_binding": {
+          "const": "NOT_BOUND"
+        },
+        "reconciliation": {
+          "const": "NOT_COMPARABLE"
+        },
+        "applied_to_fsm": {
+          "type": "boolean",
+          "const": false
+        },
+        "funds_executed": {
+          "type": "boolean",
+          "const": false
+        },
+        "policy_adopted": {
+          "type": "boolean",
+          "const": false
+        },
+        "bank_debit_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "right_cancelled": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_return_closed": {
+          "type": "boolean",
+          "const": false
+        },
+        "legal_debtor_bound": {
+          "type": "boolean",
+          "const": false
+        },
+        "admission_granted": {
+          "type": "boolean",
+          "const": false
+        },
+        "workspace_mutated": {
+          "type": "boolean",
+          "const": false
+        },
+        "effects_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fsm_expressible": {
+          "type": "boolean",
+          "const": false
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_unbound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_outcome",
+        "shadow_status",
+        "reason",
+        "snapshot",
+        "rows",
+        "shadow_total_allocated_krw",
+        "shadow_unallocated_cash_krw",
+        "algorithm_id",
+        "currency",
+        "unit",
+        "policy_version",
+        "policy_refs",
+        "rule_digest",
+        "label",
+        "mode",
+        "provenance",
+        "labels",
+        "provisional",
+        "shadow_rules_version",
+        "production",
+        "upstream_binding",
+        "reconciliation",
+        "applied_to_fsm",
+        "funds_executed",
+        "policy_adopted",
+        "bank_debit_observed",
+        "right_cancelled",
+        "external_return_closed",
+        "legal_debtor_bound",
+        "admission_granted",
+        "workspace_mutated",
+        "effects_applied",
+        "fsm_expressible",
+        "input_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "adapter_outcome": {
+          "const": "NOT_BOUND"
+        },
+        "shadow_status": {
+          "const": "SHADOW_NOT_BOUND"
+        },
+        "reason": {
+          "const": "POLICY_LOAD_FAILURE"
+        },
+        "snapshot": {
+          "type": "null"
+        },
+        "rows": {
+          "const": []
+        },
+        "shadow_total_allocated_krw": {
+          "type": "null"
+        },
+        "shadow_unallocated_cash_krw": {
+          "type": "null"
+        },
+        "algorithm_id": {
+          "type": "null"
+        },
+        "currency": {
+          "type": "null"
+        },
+        "unit": {
+          "type": "null"
+        },
+        "policy_version": {
+          "type": "null"
+        },
+        "policy_refs": {
+          "$ref": "#/definitions/multipayee_refs_unavailable"
+        },
+        "rule_digest": {
+          "type": "null"
+        },
+        "label": {
+          "const": "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"
+        },
+        "mode": {
+          "const": "SHADOW_NOT_APPLIED"
+        },
+        "provenance": {
+          "const": "SHADOW_ARITHMETIC_ONLY"
+        },
+        "labels": {
+          "const": [
+            "SIMULATED",
+            "SYNTHETIC_FIXTURE_PROFILE",
+            "PROVISIONAL_PRODUCT_DECISION"
+          ]
+        },
+        "provisional": {
+          "type": "boolean",
+          "const": true
+        },
+        "shadow_rules_version": {
+          "const": "CAPITAL-SHADOW-V1"
+        },
+        "production": {
+          "const": "NOT_AUTHORIZED"
+        },
+        "upstream_binding": {
+          "const": "NOT_BOUND"
+        },
+        "reconciliation": {
+          "const": "NOT_COMPARABLE"
+        },
+        "applied_to_fsm": {
+          "type": "boolean",
+          "const": false
+        },
+        "funds_executed": {
+          "type": "boolean",
+          "const": false
+        },
+        "policy_adopted": {
+          "type": "boolean",
+          "const": false
+        },
+        "bank_debit_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "right_cancelled": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_return_closed": {
+          "type": "boolean",
+          "const": false
+        },
+        "legal_debtor_bound": {
+          "type": "boolean",
+          "const": false
+        },
+        "admission_granted": {
+          "type": "boolean",
+          "const": false
+        },
+        "workspace_mutated": {
+          "type": "boolean",
+          "const": false
+        },
+        "effects_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fsm_expressible": {
+          "type": "boolean",
+          "const": false
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_rejected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_outcome",
+        "shadow_status",
+        "reason",
+        "snapshot",
+        "rows",
+        "shadow_total_allocated_krw",
+        "shadow_unallocated_cash_krw",
+        "algorithm_id",
+        "currency",
+        "unit",
+        "policy_version",
+        "policy_refs",
+        "rule_digest",
+        "label",
+        "mode",
+        "provenance",
+        "labels",
+        "provisional",
+        "shadow_rules_version",
+        "production",
+        "upstream_binding",
+        "reconciliation",
+        "applied_to_fsm",
+        "funds_executed",
+        "policy_adopted",
+        "bank_debit_observed",
+        "right_cancelled",
+        "external_return_closed",
+        "legal_debtor_bound",
+        "admission_granted",
+        "workspace_mutated",
+        "effects_applied",
+        "fsm_expressible",
+        "input_digest",
+        "result_digest"
+      ],
+      "properties": {
+        "adapter_outcome": {
+          "enum": [
+            "INVALID_INPUT",
+            "SIMULATION_CAPACITY"
+          ]
+        },
+        "shadow_status": {
+          "enum": [
+            "SHADOW_INPUT_UNKNOWN",
+            "SHADOW_INCONSISTENT",
+            "SHADOW_DEFERRED"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "UNKNOWN_CLASS",
+            "INVALID_CLASS",
+            "MISSING_FIELD",
+            "INVALID_JSON",
+            "DUPLICATE_LABEL",
+            "DUPLICATE_KEY",
+            "UNKNOWN_FIELD",
+            "INVALID_IDENTIFIER",
+            "INVALID_AMOUNT",
+            "SCHEMA_MISMATCH",
+            "shadow_cash_limit_krw",
+            "shadow_row_obligation_limit_krw",
+            "max_payload_bytes",
+            "max_payee_rows",
+            "max_identifier_bytes",
+            "max_class_identifier_bytes",
+            "shadow_total_obligation_limit_krw"
+          ]
+        },
+        "snapshot": {
+          "type": "null"
+        },
+        "rows": {
+          "const": []
+        },
+        "shadow_total_allocated_krw": {
+          "type": "null"
+        },
+        "shadow_unallocated_cash_krw": {
+          "type": "null"
+        },
+        "algorithm_id": {
+          "const": "CAPITAL-ALLOC-V1"
+        },
+        "currency": {
+          "const": "KRW"
+        },
+        "unit": {
+          "const": "1 KRW"
+        },
+        "policy_version": {
+          "const": "CAPITAL-SETTLEMENT-POLICY-V1"
+        },
+        "policy_refs": {
+          "$ref": "#/definitions/multipayee_refs"
+        },
+        "rule_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "label": {
+          "const": "shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement"
+        },
+        "mode": {
+          "const": "SHADOW_NOT_APPLIED"
+        },
+        "provenance": {
+          "const": "SHADOW_ARITHMETIC_ONLY"
+        },
+        "labels": {
+          "const": [
+            "SIMULATED",
+            "SYNTHETIC_FIXTURE_PROFILE",
+            "PROVISIONAL_PRODUCT_DECISION"
+          ]
+        },
+        "provisional": {
+          "type": "boolean",
+          "const": true
+        },
+        "shadow_rules_version": {
+          "const": "CAPITAL-SHADOW-V1"
+        },
+        "production": {
+          "const": "NOT_AUTHORIZED"
+        },
+        "upstream_binding": {
+          "const": "NOT_BOUND"
+        },
+        "reconciliation": {
+          "const": "NOT_COMPARABLE"
+        },
+        "applied_to_fsm": {
+          "type": "boolean",
+          "const": false
+        },
+        "funds_executed": {
+          "type": "boolean",
+          "const": false
+        },
+        "policy_adopted": {
+          "type": "boolean",
+          "const": false
+        },
+        "bank_debit_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "right_cancelled": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_return_closed": {
+          "type": "boolean",
+          "const": false
+        },
+        "legal_debtor_bound": {
+          "type": "boolean",
+          "const": false
+        },
+        "admission_granted": {
+          "type": "boolean",
+          "const": false
+        },
+        "workspace_mutated": {
+          "type": "boolean",
+          "const": false
+        },
+        "effects_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fsm_expressible": {
+          "type": "boolean",
+          "const": false
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "multipayee_result": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/multipayee_computed"
+        },
+        {
+          "$ref": "#/definitions/multipayee_unbound"
+        },
+        {
+          "$ref": "#/definitions/multipayee_rejected"
+        }
+      ]
+    },
+    "multipayee_catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fx-shortfall",
+        "fx-tie",
+        "fx-surplus"
+      ],
+      "properties": {
+        "fx-shortfall": {
+          "$ref": "#/definitions/multipayee_result"
+        },
+        "fx-tie": {
+          "$ref": "#/definitions/multipayee_result"
+        },
+        "fx-surplus": {
+          "$ref": "#/definitions/multipayee_result"
+        }
+      }
+    },
     "policy_shadow": {
       "type": "object",
       "additionalProperties": false,
@@ -4269,7 +5023,8 @@
         "workspace_mutated",
         "write_authorized",
         "instance_id",
-        "observed_state_digest"
+        "observed_state_digest",
+        "multipayee_allocation"
       ],
       "properties": {
         "label": {
@@ -4352,6 +5107,9 @@
         },
         "observed_state_digest": {
           "type": "string"
+        },
+        "multipayee_allocation": {
+          "$ref": "#/definitions/multipayee_catalog"
         }
       }
     },

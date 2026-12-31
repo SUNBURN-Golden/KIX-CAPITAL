@@ -68,6 +68,29 @@ OPS = {
 }
 
 
+def _allocation_fixture(name, cash, rows):
+    """Packaged synthetic examples. Class membership is input, priority comes from policy."""
+    return canonical_bytes({
+        'schema': 'CAPITAL-MULTIPAYEE-SHADOW-INPUT-V1', 'fixture_id': name, 'snapshot_id': 'fx-cut',
+        'shadow_cash_krw': cash, 'payees': [
+            dict(payee_label=label, class_id=group, shadow_remaining_obligation_krw=due)
+            for label, group, due in rows],
+    })
+
+
+_ALLOCATION_FIXTURES = {
+    'fx-shortfall': _allocation_fixture('fx-shortfall', 5, [
+        ('fx-p2', 'PROTECTED_THIRD_PARTY', 3), ('fx-l1', 'COUNTERPARTY_PROCEEDS', 9),
+        ('fx-p1', 'PROTECTED_THIRD_PARTY', 5)]),
+    'fx-tie': _allocation_fixture('fx-tie', 2, [
+        ('fx-p3', 'PROTECTED_THIRD_PARTY', 1), ('fx-p2', 'PROTECTED_THIRD_PARTY', 1),
+        ('fx-p1', 'PROTECTED_THIRD_PARTY', 1)]),
+    'fx-surplus': _allocation_fixture('fx-surplus', 10, [
+        ('fx-l1', 'COUNTERPARTY_PROCEEDS', 4), ('fx-p1', 'PROTECTED_THIRD_PARTY', 2),
+        ('fx-p2', 'PROTECTED_THIRD_PARTY', 1)]),
+}
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
 
@@ -174,7 +197,8 @@ class CapitalService:
         self.policy = policy if policy is not None else DecisionNoteSettlementPolicy()
         self.underwriting = underwriting if underwriting is not None else DecisionNoteUnderwriting(self.terms)
         self.setoff = setoff if setoff is not None else DecisionNoteSetoff(self.terms, self.policy)
-        self.shadow = shadow if shadow is not None else DecisionNoteShadow()
+        self.shadow = shadow if shadow is not None else DecisionNoteShadow(
+            allocation_note=policy.note if isinstance(policy, DecisionNoteSettlementPolicy) else None)
         self.decision_index = decisions if decisions is not None else DecisionIndex()
         self.agent_lane = AgentLane(self.terms)
         self.agent_brief_policy = agent_brief.DisclosurePolicy()
@@ -990,6 +1014,8 @@ class CapitalService:
             'note_digest': self.shadow.note_digest,
             'outcome': 'SHADOW_COMPUTED' if bound else 'SHADOW_NOT_BOUND',
             'reason': None if bound else self.shadow.reason,
+            'multipayee_allocation': {name: self.shadow.multipayee_allocation(raw)
+                                      for name, raw in _ALLOCATION_FIXTURES.items()},
             'items': items,
             'applied_to_fsm': False,
             'policy_adopted': False,

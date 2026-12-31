@@ -1,5 +1,42 @@
 # Validation scope
 
+## Multi-payee shadow allocation
+
+The seven hand-derived `SIMULATED` cases in `tests/vectors/multipayee_shadow.json`
+cover the five examples in [the decision](decisions/CAPITAL_MULTIPAYEE_SHADOW.md),
+an empty snapshot and exhaustion inside the third class. The first case awards
+3 and 2 synthetic KRW to the protected payees, leaving the lower class at 0.
+The tie case awards the two units to `fx-p1` and `fx-p2` in ASCII order.
+
+The allocation tests shuffle 80 seeded snapshots four times each, compare
+digests and check line caps, class budgets and conservation. They also exercise
+each rejection reason, changed policy order, capacity overrides, comparison
+provenance and a populated file workspace. Repeated authorized reads and
+denied requests preserved receipts, operation count, scenario results, workspace
+bytes, canonical state and both F04 and overlay digests. Effects remain
+`SHADOW_NOT_APPLIED`. No upstream conformance or production authorization follows.
+
+| Local check | Measured result |
+| --- | --- |
+| `python3 scripts/decision_ledger.py` and `python3 scripts/decision_bindings.py --check` | Passed with all six entries adopted and consumed |
+| `python3 scripts/multipayee_shadow_vectors.py --check` | 7 cases passed |
+| `python3 scripts/docs_surface.py --check`, `python3 scripts/pack_vectors.py --check` and `python3 scripts/auth_matrix.py --check` | Passed |
+| `python3 scripts/finance_vectors.py --write` followed by `python3 scripts/finance_vectors.py --check` | Matched. Changes confined to facade schema digests and the shadow route definition closure |
+| `python3 -m unittest discover -s tests -p 'test_multipayee_shadow.py' -v` | 13 passed |
+| `python3 -m unittest discover -s tests -p 'test_shadow*.py' -v` | 89 passed, including the 123-case replacement gate across nine methods and ten profiles |
+| Same targeted discovery for `test_policy.py`, `test_facade_contract.py`, `test_auth*.py`, `test_coverage.py` and `test_release.py` | 11, 8, 55, 9 and 15 passed respectively |
+| `python3 -m unittest discover -s tests -v` | 2,338 passed in 582.065 s in one serial run with a temporary Python audit hook forcing disk scratch |
+| `python3 -m unittest discover -s capital/vendor/credit_advance_f04 -p test_mock_credit.py -v` | 8 passed |
+| `python3 -m compileall -q capital` and `node --check capital/static/app.js` | Passed |
+| `npm run test:browser -- tests/browser/policy-simulator.spec.cjs --workers=1 --config=/tmp/kix-multi-verification/policy.config.cjs` | 2 passed. Only the policy spec ran |
+| `python3 scripts/build_release.py --out` with two temporary output directories, `cmp` and `python3 scripts/smoke_release.py` on the first archive | Byte-identical builds and all 11 smoke checks passed |
+
+The temporary browser config selected cached Chromium with shared-memory
+scratch disabled and used the spec’s own loopback servers. Offline `npm ci`
+missed the cached Playwright tarball. A local installation of Playwright
+1.58.2 with a byte-identical lockfile supplied the test dependencies.
+The full browser and aggregate acceptance runs remain with CI.
+
 ## Exposure basis bridge PR fix round 5
 
 All balances below are SIMULATED. Before the fix, full principal repayment
