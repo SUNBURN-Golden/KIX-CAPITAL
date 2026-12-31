@@ -399,6 +399,15 @@ class V1UnchangedTests(unittest.TestCase):
                 if note in changed:
                     self.assertEqual(hashlib.sha256((ROOT / note).read_bytes()).hexdigest(), pinned_sha)
                     changed.remove(note)
+            # Pin both sides of the adopted extend_maturity admission amendment.
+            headroom = 'docs/decisions/CAPITAL_SERVICING_HEADROOM.md'
+            if headroom in changed:
+                original = subprocess.check_output(['git', 'show', f'{base}:{headroom}'], cwd=ROOT)
+                self.assertEqual(hashlib.sha256(original).hexdigest(),
+                                 'c8ea0cefeddd1594ecb61b535cb26dc29d1f3013282b94f874d83f3128129c0d')
+                self.assertEqual(hashlib.sha256((ROOT / headroom).read_bytes()).hexdigest(),
+                                 '21244a835cedb91600fff49b1a5f599716a86f6144fda190d205f8036633bb9e')
+                changed.remove(headroom)
             self.assertEqual(changed, [])
             # Also preserve the closeout binding note against the incoming reviewed
             # commit during a merge, when HEAD still points at the old branch tip.

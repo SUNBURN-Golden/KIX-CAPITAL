@@ -677,7 +677,7 @@ growth in that dimension. Other constraints can still prevent a write.
 | `overlay_entries` | 1,800 | 2,000 | `OVERLAY_ADMISSION_MAX` | `OVERLAY_MAX_ENTRIES` |
 
 - Admission includes `offer`, `approve`, `bind_settlement`, `draw`, `register_slice`,
-  `open_slice` and `record_external_fact`. Both projected counts must fit,
+  `open_slice`, `record_external_fact` and `extend_maturity`. Both projected counts must fit,
   including a dimension with zero growth. At exactly 400 receipts an admission
   that adds only an overlay entry can still fit. At 401 it cannot.
 - Existing-case servicing and explicit `advance_day` share the remaining space.

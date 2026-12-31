@@ -11,6 +11,7 @@ from capital.service import ApiError, CapitalService, MAX_OPERATIONS, OPS, diges
 from capital.store import FileWorkspace, InMemoryStorage, canonical_bytes
 from capital.terms import read_decision_block
 from tests.test_claim_slices import recourse, seed
+from tests.test_extension import request as extension_request
 from tests.test_margin import drawn_then_refunded
 from tests.test_overlay import draw_book, run, tick
 from tests.test_provider_capture_recon import command as fact, payload
@@ -49,6 +50,10 @@ def record(service, key, day, **changes):
 
 class PolicyTests(unittest.TestCase):
     def test_adopted_classes_are_exhaustive_and_only_existing_cases_get_servicing(self):
+        block = read_decision_block(note_path(capacity.NOTE))
+        commands = block['entries']['command_budget_classes']
+        self.assertEqual(commands['status'], 'ADOPTED')
+        self.assertIn(overlay.COMMAND_EXTEND, commands['value']['overlay_admission'])
         policy = capacity.load_policy()
         self.assertEqual({op for surface, op in policy.classes if surface == 'facade'}, set(OPS))
         self.assertEqual({op for surface, op in policy.classes if surface == 'overlay'},
@@ -173,6 +178,20 @@ class WorkspaceBudgetTests(unittest.TestCase):
         self.assertEqual([row['idempotency_key'] for row in saved['journal']], ['offer'])
         self.assertEqual(saved['receipts'], s.receipts)
 
+    def test_unmapped_extension_refuses_fresh_request_but_preserves_replay(self):
+        s = self.history(9, 0, draws=2)
+        s.overlay_command(extension_request(s))
+        block = read_decision_block(note_path(capacity.NOTE))
+        block['entries']['command_budget_classes']['value']['overlay_admission'].remove(overlay.COMMAND_EXTEND)
+        with patch.object(capacity, 'read_decision_block', return_value=block):
+            restored = CapitalService(s.storage)
+        self.assertIsNone(restored.capacity_policy.classify('overlay', overlay.COMMAND_EXTEND, existing_target=True))
+        self.assertTrue(restored.overlay_command(extension_request(restored))['transport_duplicate'])
+        self.unchanged(restored, lambda: restored.overlay_command(extension_request(restored, days=21)),
+                       code='IDEMPOTENCY_CONFLICT')
+        fresh = extension_request(restored, key='extend-b', ref='sim-b')
+        self.unchanged(restored, lambda: restored.overlay_command(fresh), code='UNSUPPORTED_OPERATION', status=400)
+
     def test_receipt_boundary_stored_rejections_and_authorized_replay(self):
         s = self.history(399, 0)
         request = dict(approval('last'), instance_id=s.instance_id)
@@ -188,6 +207,7 @@ class WorkspaceBudgetTests(unittest.TestCase):
         self.assertEqual(run(s, 'close', 'sim-a', 'next')['outcome'], 'REJECTED')
         self.assertEqual(len(s.receipts), 401)
         self.unchanged(s, lambda: record(s, 'fact2', 0), 'RECEIPT_ADMISSION_MAX')
+        self.unchanged(s, lambda: s.overlay_command(extension_request(s)), 'RECEIPT_ADMISSION_MAX')
         self.assertTrue(s.execute(request)['transport_duplicate'])
         self.unchanged(s, lambda: s.execute(request, role='observer'), code='ROLE_FORBIDDEN', status=403)
         self.unchanged(s, lambda: s.execute(dict(request, advance_id='sim-b')), code='IDEMPOTENCY_CONFLICT')

@@ -83,8 +83,6 @@ def load_policy(note=None, *, overlay_bounds=None):
             if type(name) is not str or not name or (surface, name) in classes:
                 return None
             classes[surface, name] = kind.upper()
-    # Optional new duration must leave the existing servicing reserve intact.
-    classes['overlay', overlay.COMMAND_EXTEND] = 'ADMISSION'
     ceilings = {k: hard[k] for k in ('MAX_OPERATIONS', *overlay.BOUND_NAMES)}
     return Policy(classes, receipts['admission_max'], entries['admission_max'], ceilings)
 
