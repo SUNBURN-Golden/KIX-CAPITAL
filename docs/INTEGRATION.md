@@ -2125,6 +2125,67 @@ upstream source identity, or professional legal/tax review. Historical results
 are never substituted for candidate-bound evidence. Failed validation never
 causes an automatic pin switch; current pins remain unchanged by this node.
 
+## vintage-servicing-report
+
+`python3 -m capital.vintage --workspace DIR` implements the provisional
+[draw-cohort decision](decisions/CAPITAL_VINTAGE_METRICS.md).
+`capital.vintage.report_workspace(directory)` captures `workspace.json` once,
+passes the bytes to `audit.audit_workspace_bytes`, restores those same bytes in
+memory and folds the overlay. The CLI prints one canonical
+`CAPITAL-VINTAGE-METRICS-V1` JSON object. It takes no lock, issues no commands
+and writes no source files. There is no live route.
+
+The workspace SHA-256 identifies the single `snapshot_ref`. The optional
+`--cohort-start-sim-day` defaults to 0 and accepts nonnegative multiples of
+30. The optional `--cohort-count` defaults to the decision maximum of 12
+and accepts 1 through 12. All requested half-open intervals appear, including
+empty ones. An interval is `OPEN_COHORT` until its exclusive end.
+The report checks the entire cut before range selection. More than 10,000
+accepted draws or 100,000 records across both journals triggers
+`REPORT_LIMIT_EXCEEDED` without truncation. Existing workspace limits still
+apply during audit.
+
+`source` carries the audit checks, workspace, payload, F04 state, overlay
+section and fold hashes, simulation day and both end positions as prefix
+lengths. Evidence indexes are zero-based. `current_local_policy_sha256`
+identifies the installed decision inputs used for this read. These local
+hashes do not authenticate past policies or external observations.
+
+* `inventory` counts each accepted draw operation once. F04 permits one draw
+  per advance. A commitment alone contributes nothing. A linked interest
+  posting's `draw_day` or extension's `draw_sim_day` supplies timing. The
+  journal prefix and clock check the stamp but cannot supply an absent day.
+  `unassigned` discloses `UNASSIGNED_DRAW_DAY` counts, principal and servicing
+  outside all dated denominators. `outside_range` lists dated draws omitted by
+  the query. A future draw invalidates the cut.
+* Each cohort retains original principal and draw count through closure,
+  default and write-off. F04 repayments reduce principal once. Overlay payment
+  rows preserve their split and F04 links. The unapplied amount is the final
+  held balance. Pre-write-off recovery uses the recorded split. Only its
+  principal component adds to serviced principal. Later receipts reduce the
+  residual claim, with allocation null and `UNALLOCATED_BY_POLICY`.
+* Subtract accepted F04 repayments, allocated recovery principal and principal
+  written off per draw. Classify the remaining principal by days past recorded
+  effective maturity, including extensions and accelerations. The disjoint
+  bands are current, 1–29, 30–59, 60–89 and 90+. An accepted default command
+  alone establishes default incidence. Full repayment alone cannot prove close.
+* Each metric has eligible, complete and incomplete draw counts, known
+  subtotals and reason codes. The seven monetary shares use original principal.
+  Default incidence uses all originating draws. Ratios keep exact integer
+  components and a half-up two-decimal percent string. With
+  `INCOMPLETE_EVIDENCE` or `ZERO_DENOMINATOR`, the value is null and any known
+  side remains visible. An unavailable terms binding leaves dependent amounts
+  `NOT_BOUND`. A complete empty stream contributes zero.
+
+Exit 0 means `COMPLETE`. Exit 1 covers incomplete evidence, unavailable
+policy, invalid ranges and failed audit or reconciliation. A failed audit
+emits no cohorts. CLI syntax errors exit 2. The report is `SIMULATED`,
+`DESCRIPTIVE_ONLY`, `PROVISIONAL_PRODUCT_DECISION` and production
+`NOT_AUTHORIZED`. It establishes no returns, collection, forecast or accounting
+recognition. Legal and tax assumptions remain subject to professional review.
+Run `python3 scripts/vintage_vectors.py --check` to reproduce the compact pins
+in `tests/vectors/vintage.json`. Only an explicit `--write` refreshes them.
+
 ## residual-obligations-report
 
 Offline stdlib API: `capital.residuals.report_workspace(directory) -> dict`;

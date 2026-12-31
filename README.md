@@ -936,6 +936,26 @@ for dependency, regeneration, content-digest and validation requirements.
 The separate `upstream-repin-inventory-contract-invariants` follow-up and its
 `PENDING_NOTE_REGISTRATION` remain unchanged.
 
+### Servicing by recorded draw cohort (SIMULATED)
+
+Run `python3 -m capital.vintage --workspace DIR` to audit one capture of
+`DIR/workspace.json` and print deterministic JSON. The default covers twelve
+30-day cohorts starting on simulation day 0. For days 30 through 89 use
+`python3 -m capital.vintage --workspace DIR --cohort-start-sim-day 30 --cohort-count 2`.
+The reader takes no workspace lock and writes nothing to the source.
+
+Closed, defaulted and written-off draws retain their original denominators.
+Check `unassigned` for draws without reliable dates, `outside_range` for
+omitted dated draws and each metric's coverage before using its exact ratio.
+The report describes recorded servicing only. Historical policy authentication
+and actual investment performance remain `NOT_BOUND`.
+
+See the [report contract](docs/INTEGRATION.md#vintage-servicing-report) and
+[operator guide](docs/OPERATOR_HANDBOOK_KO.md#vintage-servicing-report).
+`python3 scripts/vintage_vectors.py --check` compares the mixed and legacy
+books with `tests/vectors/vintage.json` in memory. Run the focused tests with
+`python3 -m unittest discover -s tests -p test_vintage.py -v`.
+
 ### Residual obligations after terminal status
 
 `python3 -m capital.residuals --workspace DIR` emits canonical JSON from one

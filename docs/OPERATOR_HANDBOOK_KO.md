@@ -1378,6 +1378,38 @@ exit 1은 findings/입력 오류, exit 2는 인자 오류다. 상세 입력 계�
 `upstream-repin-inventory-contract-invariants`의 `PENDING_NOTE_REGISTRATION`은
 별도 후속이며 이 checker가 범위를 확장하지 않는다.
 
+<!-- handbook-section:vintage-servicing-report -->
+
+### vintage-servicing-report
+
+`python3 -m capital.vintage --workspace DIR`는 `workspace.json`을 한 번만
+읽고 같은 바이트를 감사한 후 메모리에서 복원한다. 원본을 잠그거나 저장하지
+않는다. 기본값은 0일부터 30일 단위 12개 구간이다. 30일부터 89일까지는
+`python3 -m capital.vintage --workspace DIR --cohort-start-sim-day 30 --cohort-count 2`로
+조회한다. 시작일은 0 이상의 30의 배수이고 구간 수는 1~12다.
+
+`source`에서 기준일과 두 저널의 끝 위치, 원본 해시를 확인한다. 인출일이
+29일이면 첫 구간, 30일이면 둘째 구간에 들어간다. 종료일 전인 구간은
+`OPEN_COHORT`다. `inventory`의 전체 인출 건수와 원금을 조회 구간,
+`outside_range`, `unassigned`로 나누어 대조한다. 인출일 기록이 없거나
+서로 맞지 않으면 `UNASSIGNED_DRAW_DAY`로 남기고 만기나 첫 납입일로 추정하지 않는다.
+
+종결·부도·상각 뒤에도 원래 인출 건수와 원금이 분모에 남는다. 상환의 원금은
+F04에서 한 번만 센다. 상각 전 회수는 기록된 배분에서 원금만 반영하고,
+상각 뒤 회수는 `UNALLOCATED_BY_POLICY`로 잔존 청구권에서만 차감한다.
+연체 일수와 부도 명령은 별도로 확인한다. `value`가 null이면
+`ZERO_DENOMINATOR`와 `INCOMPLETE_EVIDENCE`를 구분하고 지표별 완전·누락
+건수와 확인된 소계를 함께 본다.
+
+`COMPLETE`는 종료 코드 0이다. 증거 부족, 감사·대사 실패, 범위 초과는 1,
+명령행 형식 오류는 2다. `SIMULATED` / `DESCRIPTIVE_ONLY`인 잠정 결과이며
+현재 로컬 정책 해시는 과거 정책을 인증하지 않는다. 실제 투자 성과·회계 인식은
+`NOT_BOUND`다. 법률·세무 가정은 전문가 검토 전 잠정값이다.
+`python3 scripts/vintage_vectors.py --check`로 `tests/vectors/vintage.json`을
+변경 없이 검사한다.
+
+<!-- /handbook-section -->
+
 <!-- handbook-section:residual-obligations-report -->
 
 ### residual-obligations-report

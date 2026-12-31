@@ -123,6 +123,7 @@ ROUTE_NEEDLES = {
 # needles must stay in README.md, including the artifact path and its
 # verification command where one is defined.
 VECTOR_NEEDLES = {
+    'vintage.json': ('tests/vectors/vintage.json', 'python3 scripts/vintage_vectors.py --check'),
     'origination.json': (
         'tests/vectors/origination.json',
         'python3 -m unittest discover -s tests -p test_origination.py -v'),
