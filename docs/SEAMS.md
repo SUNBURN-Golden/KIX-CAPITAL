@@ -72,11 +72,31 @@ sits outside the settlement and credit seam. [Open contract shapes](KIX_CHANGE_R
 
 어댑터 정체성의 로컬 CLAIM_CONFORMANCE: `tests/adapter_identity_claims.json`과 `python3 scripts/adapter_identity_claims_check.py --execute` (SIMULATED, facade analogue, method divergence 명시). 운영 절차는 [adapter-identity-claims](OPERATOR_HANDBOOK_KO.md#adapter-identity-claims)를 참조한다. 체크아웃 없는 drift는 SKIPPED다.
 
+### ShadowPolicyPort multi-payee allocation
+
+`DecisionNoteShadow.multipayee_allocation(payload: bytes) -> dict` accepts one
+UTF-8 JSON snapshot. The raw bytes preserve duplicate keys and the size
+boundary. `capital/multipayee_shadow.py` loads the six
+[provisional input decisions](decisions/CAPITAL_MULTIPAYEE_SHADOW.md).
+The adapter supplies the frozen settlement and shadow notes, the shadow
+envelope, canonical JSON and `capped_pro_rata`. It reads class IDs in
+`allocation_order.value.class_table_ordered` order and uses each original
+remaining obligation as both weight and cap. The class budget is the smaller
+of cash left and total class obligations. Zero-obligation classes keep zero
+rows. Equal remainders go to ascending ASCII payee labels.
+
+Constructor overrides `path`, `shadow_path` and `multipayee_path` are exclusive.
+A service with a selected `DecisionNoteSettlementPolicy` supplies its already
+read note to the default allocation adapter. Explicit shadow port injection
+takes precedence. Missing terms alone have no effect on this calculation.
+The port neither imports the FSM nor carries state from one cut to another.
+Upstream binding remains `NOT_BOUND` and production remains `NOT_AUTHORIZED`.
+
 ### ShadowPolicyPort replacement gate
 
-`tests/shadow_conformance.py` provides `run_shadow_vectors(factory)` for `ShadowPolicyPort` replacements. `factory(profile)` returns a fresh port for each case. Use the adopted provisional notes for `bound`. For each of `settlement_missing`, `settlement_malformed`, `terms_missing`, `terms_malformed`, `shadow_missing`, and `shadow_malformed`, make the named note absent or invalid and leave the other two available. The runner calls the same port twice per case and checks exact values and types, digests, input preservation, and detached results. It checks that each mutable container in the first result stays at its original path after the second call. It returns the passing case IDs and reports the case, method, and field path on failure.
+`tests/shadow_conformance.py` provides `run_shadow_vectors(factory)` for `ShadowPolicyPort` replacements. `factory(profile)` returns a fresh port for each case. Use the adopted provisional notes for `bound`. Use `settlement_missing`, `terms_missing`, `shadow_missing` and `multipayee_missing` for an absent named note. The corresponding `settlement_malformed`, `terms_malformed`, `shadow_malformed` and `multipayee_malformed` profiles use the runner’s `MALFORMED` bytes. Keep all other notes available. For `multipayee_override`, use `reduced_capacity_note()` as an exclusive override. Its two-row limit defers the three-row fixture and changes the source hash. The runner calls the same port twice per case and checks exact values and types, digests, input preservation, and detached results. It checks that each mutable container in the first result stays at its original path after the second call. It returns the passing case IDs and reports the case, method, and field path on failure.
 
-Run `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v` to exercise `DecisionNoteShadow`, a port-only forwarding adapter, and faulty adapters against `tests/vectors/shadow_conformance.json`. The `SIMULATED` and `READ_ONLY_FIXTURE` corpus covers all eight methods, including status and largest-remainder division. For `participation_replay`, only empty-book rejection and unavailable settlement policy are exercised. Window calculations remain outside this gate. Passing establishes local port conformance only. Upstream `SEMANTIC_CONFORMANCE` remains unclaimed, with binding `NOT_BOUND` and receipt `NONE`.
+Run `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v` to exercise `DecisionNoteShadow`, a port-only forwarding adapter, and faulty adapters against `tests/vectors/shadow_conformance.json`. The `SIMULATED` and `READ_ONLY_FIXTURE` corpus covers all nine methods across all ten profiles, including status, largest-remainder division and single-cut allocation. For `participation_replay`, only empty-book rejection and unavailable settlement policy are exercised. Window calculations remain outside this gate. Passing establishes local port conformance only. Upstream `SEMANTIC_CONFORMANCE` remains unclaimed, with binding `NOT_BOUND` and receipt `NONE`.
 
 Computation cases reference a named input and a hand-calculated expected body. The runner adds the fixed envelope fields and checks the digests independently. [Shadow decision §§3.3–3.7](decisions/CAPITAL_SHADOW_POLICY.md), [Claim-slice registry decision](decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md)
 

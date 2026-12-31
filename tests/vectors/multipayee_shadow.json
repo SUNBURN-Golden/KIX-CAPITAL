@@ -1,0 +1,66 @@
+{
+  "label": "SIMULATED",
+  "input_source": "READ_ONLY_FIXTURE",
+  "mode": "SHADOW_NOT_APPLIED",
+  "derivation": "Hand calculations from CAPITAL_MULTIPAYEE_SHADOW sections 3.3 and 3.4. Each line gives label, class, original remaining obligation, allocation and remaining after in synthetic KRW.",
+  "cases": [
+    {
+      "fixture_id": "fx-shortfall", "shadow_cash_krw": 5,
+      "lines": [
+        ["fx-p2", "PROTECTED_THIRD_PARTY", 3, 2, 1],
+        ["fx-l1", "COUNTERPARTY_PROCEEDS", 9, 0, 9],
+        ["fx-p1", "PROTECTED_THIRD_PARTY", 5, 3, 2]
+      ],
+      "shadow_total_allocated_krw": 5, "shadow_unallocated_cash_krw": 0
+    },
+    {
+      "fixture_id": "fx-tie", "shadow_cash_krw": 2,
+      "lines": [
+        ["fx-p3", "PROTECTED_THIRD_PARTY", 1, 0, 1],
+        ["fx-p2", "PROTECTED_THIRD_PARTY", 1, 1, 0],
+        ["fx-p1", "PROTECTED_THIRD_PARTY", 1, 1, 0]
+      ],
+      "shadow_total_allocated_krw": 2, "shadow_unallocated_cash_krw": 0
+    },
+    {
+      "fixture_id": "fx-zero", "shadow_cash_krw": 0,
+      "lines": [
+        ["fx-p1", "PROTECTED_THIRD_PARTY", 5, 0, 5],
+        ["fx-p2", "PROTECTED_THIRD_PARTY", 3, 0, 3]
+      ],
+      "shadow_total_allocated_krw": 0, "shadow_unallocated_cash_krw": 0
+    },
+    {
+      "fixture_id": "fx-satisfied", "shadow_cash_krw": 7,
+      "lines": [
+        ["fx-p1", "PROTECTED_THIRD_PARTY", 0, 0, 0],
+        ["fx-p2", "PROTECTED_THIRD_PARTY", 0, 0, 0]
+      ],
+      "shadow_total_allocated_krw": 0, "shadow_unallocated_cash_krw": 7
+    },
+    {
+      "fixture_id": "fx-surplus", "shadow_cash_krw": 10,
+      "lines": [
+        ["fx-l1", "COUNTERPARTY_PROCEEDS", 4, 4, 0],
+        ["fx-p1", "PROTECTED_THIRD_PARTY", 2, 2, 0],
+        ["fx-p2", "PROTECTED_THIRD_PARTY", 1, 1, 0]
+      ],
+      "shadow_total_allocated_krw": 7, "shadow_unallocated_cash_krw": 3
+    },
+    {
+      "fixture_id": "fx-empty", "shadow_cash_krw": 8, "lines": [],
+      "shadow_total_allocated_krw": 0, "shadow_unallocated_cash_krw": 8
+    },
+    {
+      "fixture_id": "fx-cross", "shadow_cash_krw": 12,
+      "lines": [
+        ["fx-a", "PLATFORM_FEE", 4, 0, 4],
+        ["fx-b", "ECOSYSTEM_ROYALTY", 5, 2, 3],
+        ["fx-c", "ECOSYSTEM_ROYALTY", 3, 1, 2],
+        ["fx-d", "COUNTERPARTY_PROCEEDS", 7, 7, 0],
+        ["fx-e", "PROTECTED_THIRD_PARTY", 2, 2, 0]
+      ],
+      "shadow_total_allocated_krw": 12, "shadow_unallocated_cash_krw": 0
+    }
+  ]
+}

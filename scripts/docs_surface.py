@@ -128,6 +128,8 @@ VECTOR_NEEDLES = {
         'python3 -m unittest discover -s tests -p test_origination.py -v'),
     'projection_vectors.json': (
         'tests/vectors/projection_vectors.json', 'scripts/projection_vectors.py --check'),
+    'multipayee_shadow.json': (
+        'tests/vectors/multipayee_shadow.json', 'python3 scripts/multipayee_shadow_vectors.py --check'),
     'shadow_conformance.json': (
         'tests/vectors/shadow_conformance.json',
         "python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v"),

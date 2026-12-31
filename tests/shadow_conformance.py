@@ -1,4 +1,4 @@
-"""Offline replacement gate for the eight ShadowPolicyPort methods.
+"""Offline replacement gate for the nine ShadowPolicyPort methods.
 
 The vectors are SIMULATED and READ_ONLY_FIXTURE. A pass is local port
 conformance. Upstream binding stays NOT_BOUND with receipt NONE.
@@ -21,6 +21,7 @@ COMPUTATIONS = frozenset(('refund', 'resale', 'participation', 'claim_purchase',
 PROFILES = (
     'bound', 'settlement_missing', 'settlement_malformed', 'terms_missing',
     'terms_malformed', 'shadow_missing', 'shadow_malformed',
+    'multipayee_missing', 'multipayee_malformed', 'multipayee_override',
 )
 _LABELS = {
     'label': 'shadow arithmetic — not applied to the pinned FSM, not an executed distribution, not a bank movement',
@@ -132,11 +133,56 @@ def _assert_envelope(expected, actual):
     _assert_equal(_digest(body), actual['result_digest'], 'result.result_digest')
 
 
+MALFORMED = b'```capital-decision-v1\n{\n```\n'
+
+
+def reduced_capacity_note():
+    raw = (DECISIONS / 'CAPITAL_MULTIPAYEE_SHADOW.md').read_bytes()
+    return re.sub(rb'"max_payee_rows": \d+', b'"max_payee_rows": 2', raw)
+
+
+def _allocation_expected(profile, payload, body):
+    refs = {}
+    for name, filename, decision in (
+        ('multipayee', 'CAPITAL_MULTIPAYEE_SHADOW.md', 'multipayee-shadow-input-decision'),
+        ('settlement', 'CAPITAL_SETTLEMENT_POLICY.md', 'settlement-policy-decision'),
+        ('shadow', 'CAPITAL_SHADOW_POLICY.md', 'shadow-policy-decision'),
+    ):
+        raw = (DECISIONS / filename).read_bytes()
+        source = 'CHECKOUT'
+        if profile.startswith(name + '_'):
+            fault = profile.split('_')[1]
+            raw = {'missing': None, 'malformed': MALFORMED, 'override': reduced_capacity_note()}[fault]
+            source = 'NONE' if raw is None else 'OVERRIDE_FILE'
+        refs[name] = dict(decision_id=decision, notes_source=source,
+                          note_sha256=hashlib.sha256(raw).hexdigest() if raw else None)
+    bound = body['adapter_outcome'] != 'NOT_BOUND'
+    rule = dict(algorithm_id='CAPITAL-ALLOC-V1', currency='KRW', unit='1 KRW',
+                policy_version='CAPITAL-SETTLEMENT-POLICY-V1', shadow_rules_version='CAPITAL-SHADOW-V1')
+    policies = {ref['decision_id']: ref['note_sha256'] for ref in refs.values()}
+    rule_digest = _digest(dict(rule, policies=policies)) if bound else None
+    if not bound:
+        rule.update(algorithm_id=None, currency=None, unit=None, policy_version=None)
+    snapshot = None
+    input_digest = hashlib.sha256(payload).hexdigest()
+    if body['adapter_outcome'] == 'COMPUTED':
+        snapshot = json.loads(payload)
+        snapshot['payees'].sort(key=lambda row: row['payee_label'])
+        input_digest = _digest(snapshot)
+    return dict(_LABELS, **body, **rule, policy_refs=refs, rule_digest=rule_digest,
+                snapshot=snapshot, input_digest=input_digest, provisional=True,
+                labels=['SIMULATED', 'SYNTHETIC_FIXTURE_PROFILE', 'PROVISIONAL_PRODUCT_DECISION'],
+                effects_applied=False, production='NOT_AUTHORIZED', upstream_binding='NOT_BOUND',
+                fsm_expressible=False, reconciliation='NOT_COMPARABLE')
+
+
 def _run_case(port, case, vectors, settlement_digest, terms_digest):
     method = case['method']
     profile = case['profile']
     error = case.get('raises')
-    if method in COMPUTATIONS:
+    if method == 'multipayee_allocation':
+        args = (json.dumps(vectors['inputs'][case['args'][0]]).encode(),)
+    elif method in COMPUTATIONS:
         (input_name,) = case['args']
         args = (copy.deepcopy(vectors['inputs'][input_name]),)
     elif method == 'divide':
@@ -155,7 +201,9 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
         return
 
     expected = case['expected']
-    if method == 'participation_replay':
+    if method == 'multipayee_allocation':
+        expected = _allocation_expected(profile, args[0], vectors['bodies'][expected])
+    elif method == 'participation_replay':
         expected = {
             **{key: value for key, value in _LABELS.items() if value is False},
             **vectors['bodies']['replay-rejection'],
@@ -177,7 +225,7 @@ def _run_case(port, case, vectors, settlement_digest, terms_digest):
             expected['terms_note_digest'] = terms_digest
 
     first = _call(operation, args, None)
-    if method in COMPUTATIONS:
+    if method in COMPUTATIONS or method == 'multipayee_allocation':
         _assert_envelope(expected, first)
     elif method == 'participation_replay':
         # Provenance includes the adapter's own note sources and raw byte hashes.

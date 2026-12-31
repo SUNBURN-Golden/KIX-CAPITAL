@@ -391,7 +391,9 @@ python3 scripts/smoke_release.py dist/capital-0.2.0.pyz
 
 [`ProjectionPort` 교체 검증](docs/SEAMS.md#projectionport-replacement-gate)은 `python3 scripts/projection_vectors.py --check`로 실행합니다. `tests/vectors/projection_vectors.json`의 `SIMULATED` / `READ_ONLY_FIXTURE` 사례로 두 계정표의 원금 보존, 분개 균형, 입력·결과 분리와 오류 처리를 확인합니다. `LOCAL_PORT_CONFORMANCE`는 로컬 직접 호출에만 해당하며 CAP-13은 `NOT_BOUND`입니다.
 
-`ShadowPolicyPort` 교체 검증은 `tests/vectors/shadow_conformance.json`의 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터로 여덟 메서드의 결과, 입력 보존, 반복 호출, 정책 노트 누락·손상을 확인합니다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 실행합니다. 통과는 로컬 포트 적합성만 뜻하며 업스트림은 `NOT_BOUND`, receipt는 `NONE`입니다.
+`GET /api/policy/shadow`의 `multipayee_allocation`은 동결된 합성 스냅샷 세 개에 클래스 우선 배정과 클래스 내 최대 잉여법을 적용합니다. `SHADOW_NOT_APPLIED` 결과는 정산이나 지급에 반영되지 않습니다. 손으로 계산한 `tests/vectors/multipayee_shadow.json`의 일곱 사례는 `python3 scripts/multipayee_shadow_vectors.py --check`로 확인합니다.
+
+`ShadowPolicyPort` 교체 검증은 `tests/vectors/shadow_conformance.json`의 합성 `SIMULATED` / `READ_ONLY_FIXTURE` 벡터로 열 가지 노트 구성에서 아홉 메서드의 결과, 입력 보존, 반복 호출, 정책 노트 누락·손상을 확인합니다. `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v`로 실행합니다. 통과는 로컬 포트 적합성만 뜻하며 업스트림은 `NOT_BOUND`, receipt는 `NONE`입니다.
 
 ```sh
 python3 -m unittest discover -s tests -v

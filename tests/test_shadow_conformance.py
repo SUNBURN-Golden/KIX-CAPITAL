@@ -25,6 +25,9 @@ class ForwardingShadow:
     def status(self):
         return self._port.status()
 
+    def multipayee_allocation(self, payload):
+        return self._port.multipayee_allocation(payload)
+
     def refund(self, vector):
         return self._port.refund(vector)
 
@@ -52,13 +55,15 @@ class ShadowVectorTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.notes = Path(tmp.name)
-        (self.notes / 'malformed.md').write_text('```capital-decision-v1\n{\n```\n', encoding='utf-8')
+        (self.notes / 'malformed.md').write_bytes(conformance.MALFORMED)
+        (self.notes / 'override.md').write_bytes(conformance.reduced_capacity_note())
 
     def reference(self, profile):
         if profile == 'bound':
             return DecisionNoteShadow()
         note, fault = profile.split('_')
-        keyword = {'settlement': 'path', 'terms': 'terms_path', 'shadow': 'shadow_path'}[note]
+        keyword = {'settlement': 'path', 'terms': 'terms_path', 'shadow': 'shadow_path',
+                   'multipayee': 'multipayee_path'}[note]
         return DecisionNoteShadow(**{keyword: self.notes / f'{fault}.md'})
 
     def faulty(self, method, wrap):
@@ -111,6 +116,26 @@ class ShadowVectorTests(unittest.TestCase):
         cases = conformance.run_shadow_vectors(factory)
         self.assertEqual(len(profiles), len(cases))
         self.assertEqual(set(profiles), set(conformance.PROFILES))
+
+    def test_rejects_ignored_capacity_override(self):
+        def factory(profile):
+            return self.reference('bound' if profile == 'multipayee_override' else profile)
+
+        with self.assertRaisesRegex(AssertionError, r'^multipayee_override-allocation .*result.adapter_outcome'):
+            conformance.run_shadow_vectors(factory)
+
+    def test_rejects_wrong_allocation_and_override_hash_even_if_resigned(self):
+        def redistribute(result, _payload):
+            result['rows'][0]['shadow_allocation_krw'] = 1
+
+        def replace_hash(result, _payload):
+            if result['adapter_outcome'] == 'SIMULATION_CAPACITY':
+                result['policy_refs']['multipayee']['note_sha256'] = '0' * 64
+
+        for change, path in ((redistribute, r'rows\[0\].shadow_allocation_krw'),
+                             (replace_hash, 'policy_refs.multipayee.note_sha256')):
+            with self.assertRaisesRegex(AssertionError, 'allocation .*result.' + path):
+                conformance.run_shadow_vectors(self.corrupt_envelope('multipayee_allocation', change))
 
     def test_rejects_early_flooring(self):
         def early_floor(result, vector):
