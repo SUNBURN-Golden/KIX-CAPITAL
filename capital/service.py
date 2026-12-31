@@ -1455,7 +1455,8 @@ class CapitalService:
             try:
                 # Plan a stored rejection as well as an acceptance. Copy the live local
                 # book so a changed fixture cannot reprice an earlier journal prefix.
-                if type(self.producer) is PinnedFsmProducer:
+                pinned = type(self.producer) is PinnedFsmProducer
+                if pinned:
                     machine = copy.deepcopy(self.machine, {id(self.fixtures): self.fixtures})
                     scratch = PinnedFsmProducer(self.fixtures, machine)
                 else:
@@ -1474,7 +1475,14 @@ class CapitalService:
                     self._check_capacity(budget, entries, payload)
                 finally:
                     _release_producer(scratch)
-                receipt.update(self._f04_outcome(self.producer, op, case, apply_args, recovery_context))
+                # The pinned book is the complete local effect. Publish the exact
+                # candidate we measured. Injected adapters and instance overrides
+                # still own their live dispatch (including transport failures).
+                if pinned and 'apply' not in vars(self.producer):
+                    self.producer.machine = machine
+                    receipt = projected
+                else:
+                    receipt.update(self._f04_outcome(self.producer, op, case, apply_args, recovery_context))
                 if op == 'offer' and receipt['outcome'] == 'ACCEPTED':
                     self.case_fixtures[case] = args['fixture_id']
             except TransportLost:

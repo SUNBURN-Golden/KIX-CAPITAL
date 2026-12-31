@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from capital import capacity, observation_record, overlay, recovery, slices
+from capital.producer import PinnedFsmProducer
 from capital.resources import note_path
 from capital.service import ApiError, CapitalService, MAX_OPERATIONS, OPS, digest
 from capital.store import FileWorkspace, InMemoryStorage, canonical_bytes
@@ -144,6 +145,22 @@ class WorkspaceBudgetTests(unittest.TestCase):
             self.assertEqual(caught.exception.detail, {'bound': bound})
         self.assertEqual(capture(), before)
         return caught.exception.detail
+
+    def test_local_preflight_applies_once_per_fresh_receipt_and_never_on_replay(self):
+        s = CapitalService()
+        offer = dict(instance_id=s.instance_id, operation_id='offer', op='offer',
+                     advance_id='sim-a', args={'fixture_id': 'sim-committed', 'amount': 1000})
+        missing = dict(approval('missing'), instance_id=s.instance_id)
+        with patch.object(PinnedFsmProducer, 'apply', autospec=True, side_effect=PinnedFsmProducer.apply) as apply:
+            self.assertEqual(s.execute(offer)['outcome'], 'ACCEPTED')
+            self.assertEqual(s.execute(missing)['outcome'], 'REJECTED')
+            for request in (offer, missing):
+                self.assertTrue(s.execute(request)['transport_duplicate'])
+            self.assertEqual([call.kwargs['idempotency_key'] for call in apply.call_args_list], ['offer', 'missing'])
+        saved = s.storage.load()['payload']
+        self.assertEqual(saved['state_digest'], s.machine.state_digest())
+        self.assertEqual([row['idempotency_key'] for row in saved['journal']], ['offer'])
+        self.assertEqual(saved['receipts'], s.receipts)
 
     def test_receipt_boundary_stored_rejections_and_authorized_replay(self):
         s = self.history(399, 0)
