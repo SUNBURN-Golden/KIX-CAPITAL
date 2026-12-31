@@ -17,6 +17,31 @@ JSON. The reversal fixture recovers 100,000 KRW in either order, with 80,000 KRW
 going to the first advance and 20,000 KRW to the second. See the
 [integration contract](docs/INTEGRATION.md#recovery-order-rehearsal) for input and evidence fields.
 
+### Offline recovery order review (SIMULATED)
+
+Save the rehearsal JSON, then render it as a standalone Korean page. Use new
+paths outside the source workspace because shell redirection opens files
+before validation.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/exhaustion --spec tests/vectors/recovery_compare/exhaustion/orders.json > /tmp/recovery-comparison.json
+python3 -m capital.recovery_review --report /tmp/recovery-comparison.json > /tmp/recovery-review.html
+```
+
+Open the UTF-8 HTML locally. The renderer reads only the supplied JSON
+(`--report -` for stdin). It copies integer KRW values and signed differences
+in caller order. Compare each attempt's before and after balances, allocations,
+refusals and exhausted sources. Recorded workspace references and disposable
+`SIMULATED_SCENARIO_RECEIPT` entries appear separately. The page has no
+posting controls or network dependencies and assigns no priority.
+
+`COMPLETE` exits 0 even when individual attempts were refused. A report-level
+`REFUSED` or `UNSUPPORTED` produces a diagnostic page and exits 1. Invalid
+input exits 1 without HTML. Argument errors exit 2.
+See the [operator handbook](docs/OPERATOR_HANDBOOK_KO.md#recovery-order-review-page).
+Run `python3 -m unittest discover -s tests -p test_recovery_review.py -v`
+and `python3 scripts/docs_surface.py --check`.
+
 ## Offline draw order rehearsal
 
 ```sh

@@ -1544,6 +1544,50 @@ F04의 실행 원금은 부도 시점에 고정된다. 부도 시 원금 90,000�
 
 <!-- /handbook-section -->
 
+<!-- handbook-section:recovery-order-review-page -->
+
+### recovery-order-review-page
+
+같은 정산 재원을 여러 선지급 건이 사용할 때, 처리 순서에 따라 어느 건의
+청구액이 얼마나 남는지 확인한다. 아래 예시는 재원이 소진되는 모의 자료다.
+셸이 출력 파일을 먼저 여므로 **원본 작업공간 밖의 새 경로**를 사용한다.
+
+```sh
+python3 -m capital.recovery_compare --workspace tests/vectors/recovery_compare/exhaustion --spec tests/vectors/recovery_compare/exhaustion/orders.json > /tmp/recovery-comparison.json
+python3 -m capital.recovery_review --report /tmp/recovery-comparison.json > /tmp/recovery-review.html
+```
+
+기존 비교 JSON이 있으면 두 번째 명령만 실행한다. 표준 입력은 `--report -`로
+지정한다. 렌더러는 작업공간을 열거나 리허설을 다시 실행하지 않는다. UTF-8
+HTML을 로컬에서 열고 Tab과 Enter로 링크를 따라가거나 근거를 펼친다.
+
+1. **기준 작업공간**에서 `sim_day`, 원본·맥락·요청 해시와 감사 결과를 확인한다.
+   원본 영수증과 오버레이 기록은 캡처 당시의 근거다. 해시로 자료를 대조할 수
+   있지만 출처나 승인자의 신원을 인증할 수는 없다.
+2. **시나리오 비교**에서 입력 순서별 회수 합계, 소진 재원, 사유별 거절 건수를
+   확인한다. 시나리오 이름을 선택하면 해당 시도로 이동한다. 각 순서는 같은
+   시작 잔액을 사용한다. 순서 사이에 회수액을 합산하지 않는다.
+3. **시도 순서와 배분**에서 재원 가용액과 청구 잔액의 전후 값을 대조한다.
+   `NO_EFFECT / SOURCE_EXHAUSTED`는 가용액이 소진된 경우다.
+   `REFUSED / BENEFICIARY_MISMATCH`는 수취인이 달라 거절된 경우다.
+   미평가 항목과 기록된 0원을 구별한다. `POST_WRITEOFF`에서 회수하면
+   잔여 청구액이 줄고 배분은 `null`로 남는다.
+4. **공유 정산 재원**에서 청구와 수취인별 적격액 O, 기존 사용 C, 보유자 보호 H,
+   모의 사용 R과 잔액을 확인한다. 각 시나리오의 `SIMULATED_SCENARIO_RECEIPT`와
+   `APPLIED`는 해당 메모리 사본의 결과다. 원본에 저장되지 않는다.
+5. **시나리오 간 차이**는 먼저 입력한 순서에서 나중 순서를 뺀 보고서의 원 단위
+   값이다. 부호는 증감 방향만 나타낸다. 순위나 우선권을 정하지 않는다.
+
+비교 전체가 `COMPLETE`이면 개별 거절이 있어도 종료 코드는 0이다. 전체가
+`REFUSED` 또는 `UNSUPPORTED`이면 사유와 확인 가능한 근거만 표시하고 1로
+종료한다. 이때 합계와 차이를 0원으로 해석하지 않는다. 잘못된 입력은 HTML
+없이 종료 코드 1, 인자 오류는 2다. 모든 결과는 `SIMULATED_DISPOSABLE_COMPARISON`이며
+`persisted=false`, `executionAuthorized=false`, `funds_executed=false`다.
+페이지에는 기장 기능과 외부 요청이 없다. 상계와 보유자 우선순위는 전문가
+검토 전의 잠정 가정이다. [비교 입력과 증거 계약](INTEGRATION.md#recovery-order-rehearsal)을 참고한다.
+
+<!-- /handbook-section -->
+
 <!-- handbook-section:origination-review-page -->
 
 ### origination-review-page
