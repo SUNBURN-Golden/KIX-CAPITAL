@@ -2125,6 +2125,69 @@ upstream source identity, or professional legal/tax review. Historical results
 are never substituted for candidate-bound evidence. Failed validation never
 causes an automatic pin switch; current pins remain unchanged by this node.
 
+## servicing-deadline-agenda
+
+`python3 -m capital.servicing_calendar --workspace DIR` prints a canonical
+`KIX_CAPITAL_SERVICING_CALENDAR_V1` JSON object. Add `--html` for a standalone
+Korean page grouped by logical day. Both formats go to stdout. Save any files
+outside the input directory. There is no live route, scheduler, notification,
+monetary projection, ranking or command interface.
+
+The [provisional servicing calendar](decisions/CAPITAL_SERVICING_CALENDAR.md)
+defines the six boundaries and their order. `report_workspace(directory)`
+captures `workspace.json` once. `report_bytes(raw, horizon_days=...)` audits
+those bytes, restores the same capture in memory and folds the overlay in
+journal order. The two reads of policy use the same installed note bytes.
+`source` identifies the workspace, payload, F04 state, overlay fold, journal
+positions, clock, terms binding and current local policy hashes. Historical
+policy authentication remains `NOT_BOUND`. The source is never locked or
+written. `render_report(report)` reads only the resulting object.
+
+Each row in `events` carries `kind`, `advance_id`, `phase`, `sim_day`, `anchor`,
+`window`, `date_basis`, `meaning`, `condition`, `exclusive` and `reason`.
+Journal and overlay indexes are zero-based. An overlay's
+`after_journal_index` counts preceding F04 entries. A date can be `RECORDED`
+or `POLICY_FROM_RECORDS`. A `RECORDED_BOUNDARY` reports an assigned day,
+a `CONDITIONAL_BOUNDARY` names the remaining predicate and an
+`EFFECTIVE_BOUNDARY` reflects the replayed cut. The report and rows carry
+`SIMULATED`, `provisional=true` and `execution_authorized=false`.
+
+| Kind | Evidence and interpretation |
+| --- | --- |
+| `CURE_DEADLINE` | Last qualifying day of the open call, inclusive. Use the recorded deadline or the call day plus the adopted cure window. A recorded cure retires it. |
+| `MATURITY` | Use the recorded schedule, including any recorded extension. Otherwise use the accepted draw's clock position and standard tenor. In a complete history a draw before the first clock advance starts on day zero. Established acceleration takes the earlier of maturity and the missed cure deadline or operator-recorded event day. |
+| `DEFAULT_INTEREST_FROM` | First possible late-interest day, maturity plus one, while principal remains and accrual is open. |
+| `DEFAULT_ELIGIBLE` | First day after maturity and the full grace period. A paid-off or defaulted advance has no open default opportunity. |
+| `INTEREST_STOP` | First excluded day. Use the earliest applicable endpoint. F04 close and default are mutually exclusive. A payoff awaits a separately dated close. On the default path the cutoff is the writeoff eligibility day, even if posting is later. |
+| `WRITEOFF_ELIGIBLE` | The validated `default_anchor` links the accepted default to its day and writeoff wait. The recorded eligibility day must agree with those inputs. Positive effective principal, waterfall evidence and authority are separate requirements. Posting retires the opportunity. |
+
+For example, an unresolved call due on day 25 can rebase maturity to 25
+when acceleration is recorded on day 26. Eligibility on day 36 supplies
+no default date. A default recorded on day 42 with a 90-day wait establishes
+day 132 for both the exclusive cutoff and inclusive writeoff gate. A later
+recovery creates no new date. No rollup estimate enters this calculation.
+
+`--horizon-days H` (alias `--horizon`) takes one integer from 0 through 366,
+default 30. Include both `sim_day` and `end_sim_day`. An earlier outstanding
+maturity or still-open eligibility gate appears once as `OPEN_AT_START`.
+Past interest stops never carry forward. Sort by original day, catalog order,
+advance ID and source identity. The cutoff precedes the writeoff gate on a
+shared day. Unavailable rows sort last by the same remaining keys. The first
+128 qualifying rows across the entire book are returned. Always inspect
+`truncated` and the exact `omitted_count`, even on a zero-day query.
+
+Missing dates have `sim_day=null`, `UNAVAILABLE` on both axes and an explicit
+reason. Expected `DEFAULT_NOT_RECORDED` and `CLOSE_NOT_RECORDED` rows can occur
+in a `COMPLETE` report. `DEFAULT_DAY_UNKNOWN`, `CLOSE_DAY_UNKNOWN`,
+`DRAW_DAY_UNKNOWN`, `ANCHOR_CONFLICT` or `TERMS_UNAVAILABLE` give
+`INCOMPLETE` and preserve independent rows. A close needs a clock record in
+force at its own journal position. Neither payoff nor a later clock dates it.
+A legacy envelope without an overlay has no recorded horizon and returns
+`UNAVAILABLE` with `CLOCK_DAY_UNKNOWN`. That result, `AUDIT_FAILED`,
+`NOT_BOUND` for an unusable calendar decision and `INVALID_QUERY` all have
+`events=null`. An empty list means no qualifying rows. Exit 0 means
+`COMPLETE`, exit 1 reports other statuses and exit 2 signals argument misuse.
+
 ## vintage-servicing-report
 
 `python3 -m capital.vintage --workspace DIR` implements the provisional

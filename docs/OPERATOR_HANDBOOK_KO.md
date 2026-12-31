@@ -1378,6 +1378,48 @@ exit 1은 findings/입력 오류, exit 2는 인자 오류다. 상세 입력 계�
 `upstream-repin-inventory-contract-invariants`의 `PENDING_NOTE_REGISTRATION`은
 별도 후속이며 이 checker가 범위를 확장하지 않는다.
 
+<!-- handbook-section:servicing-deadline-agenda -->
+
+### servicing-deadline-agenda
+
+상환 관리 일정을 확인할 때 `DIR`을 로컬 모의 작업공간으로 지정한다.
+첫 명령은 JSON을 출력한다. 두 번째 명령처럼 HTML을 저장할 때는 셸이
+출력 파일을 먼저 열기 때문에 **작업공간 밖의 새 파일**을 선택한다.
+
+```sh
+python3 -m capital.servicing_calendar --workspace DIR
+python3 -m capital.servicing_calendar --workspace DIR --horizon-days 0 --html > /tmp/servicing-agenda.html
+```
+
+원본을 한 번 읽고 같은 바이트를 감사·복원한다. 잠금, 시계 변경, 자동 실행,
+알림은 없다. 날짜는 모의 일자 `sim_day`다. 기본 조회 범위는 기록된 기준일부터
+30일 뒤까지이며 양끝을 포함한다. `--horizon-days`는 0~366을 받는다.
+0이어도 미해결 만기와 열린 적격일은 원래 날짜로 한 번 표시한다
+(`OPEN_AT_START`). 지난 이자 발생 중단일은 이월하지 않는다.
+전체 상한은 128행이다. `truncated`가 참이면 `omitted_count`로 생략 건수를 확인한다.
+
+1. 날짜별 표에서 사례와 조건을 읽고 **기준 기록과 규칙**을 펼쳐 인출·호출·부도·종결
+   기록의 위치를 대조한다. `RECORDED`는 기록된 날짜이고 `POLICY_FROM_RECORDS`는
+   기록에 약정 규칙을 적용한 날짜다. `CONDITIONAL_BOUNDARY`에는 추가 조건이 있다.
+2. 호출 기한 당일까지 해소할 수 있다. 기한을 넘겨 미해소 가속이 기록되면
+   기존 만기와 호출 기한 중 이른 날을 적용한다. 원금이 남아 있고 이자 발생이
+   계속되면 만기 다음 날부터 연체이자 적용이 가능하다. 유예기간 마지막 날의
+   다음 날부터 부도 시간 요건을 충족한다.
+3. 부도 적격일과 실제 부도 기록일을 구별한다. 예를 들어 36일에 적격이 되고
+   42일에 부도를 기록했다면 90일 대기 후 132일부터 이자 발생을 제외한다.
+   같은 날 상각 적격 여부를 검토한다. 상각 전에는 잔여 원금과 회수 순서의
+   근거, 권한을 별도로 확인한다. 완납한 경우 종결 기록이 있어야 중단일이 정해진다.
+4. **날짜 미확정**에서 사유를 확인한다. 아직 부도나 종결이 기록되지 않은 경우와
+   이미 수락한 명령의 일자를 확인할 수 없는 경우를 구별한다. 기준일 자체가
+   없으면 `CLOCK_DAY_UNKNOWN`이다. `events=null`을 0건으로 해석하지 않는다.
+
+모든 결과는 `SIMULATED`이며 `execution_authorized=false`다. 적격일이 지나도
+승인이나 실행을 의미하지 않는다. `COMPLETE`는 종료 코드 0, 그 밖의 결과는 1,
+인자 오류는 2다. [출력 계약](INTEGRATION.md#servicing-deadline-agenda)에서
+상태와 증거 항목을 확인한다.
+
+<!-- /handbook-section -->
+
 <!-- handbook-section:vintage-servicing-report -->
 
 ### vintage-servicing-report

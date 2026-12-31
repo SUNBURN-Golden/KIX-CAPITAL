@@ -936,6 +936,30 @@ for dependency, regeneration, content-digest and validation requirements.
 The separate `upstream-repin-inventory-contract-invariants` follow-up and its
 `PENDING_NOTE_REGISTRATION` remain unchanged.
 
+### Offline servicing agenda (SIMULATED)
+
+Read one audited `DIR/workspace.json` and print a logical-day agenda. To save
+the standalone Korean HTML page, redirect stdout to a **new file outside the
+workspace**.
+
+```sh
+python3 -m capital.servicing_calendar --workspace DIR
+python3 -m capital.servicing_calendar --workspace DIR --horizon-days 0
+python3 -m capital.servicing_calendar --workspace DIR --horizon-days 90 --html > /tmp/servicing-agenda.html
+```
+
+The JSON default covers the recorded day through 30 days ahead, inclusive.
+Choose 0–366 days. Earlier open items retain their dates as `OPEN_AT_START`.
+Undated rows explain the missing evidence. Check `truncated` and
+`omitted_count` for the combined 128-row limit. Each date cites its sources
+and conditions. Eligibility grants no execution authority. The reader takes
+no lock, sends no notifications and never advances the clock.
+
+See the [agenda contract](docs/INTEGRATION.md#servicing-deadline-agenda)
+and [operator guide](docs/OPERATOR_HANDBOOK_KO.md#servicing-deadline-agenda).
+Run `python3 -m unittest discover -s tests -p test_servicing_calendar.py -v`
+and `python3 scripts/docs_surface.py --check`.
+
 ### Servicing by recorded draw cohort (SIMULATED)
 
 Run `python3 -m capital.vintage --workspace DIR` to audit one capture of
