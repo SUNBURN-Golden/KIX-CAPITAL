@@ -79,3 +79,50 @@ sits outside the settlement and credit seam. [Open contract shapes](KIX_CHANGE_R
 Run `python3 -m unittest discover -s tests -p 'test_shadow_conformance.py' -v` to exercise `DecisionNoteShadow`, a port-only forwarding adapter, and faulty adapters against `tests/vectors/shadow_conformance.json`. The `SIMULATED` and `READ_ONLY_FIXTURE` corpus covers all eight methods, including status and largest-remainder division. For `participation_replay`, only empty-book rejection and unavailable settlement policy are exercised. Window calculations remain outside this gate. Passing establishes local port conformance only. Upstream `SEMANTIC_CONFORMANCE` remains unclaimed, with binding `NOT_BOUND` and receipt `NONE`.
 
 Computation cases reference a named input and a hand-calculated expected body. The runner adds the fixed envelope fields and checks the digests independently. [Shadow decision §§3.3–3.7](decisions/CAPITAL_SHADOW_POLICY.md), [Claim-slice registry decision](decisions/CAPITAL_CLAIM_SLICE_REGISTRY.md)
+
+### ProjectionPort replacement gate
+
+From a test with the repository root and `tests/` on the Python import path,
+call `run_projection_vectors(factory, *, profile, corpus_path=DEFAULT_CORPUS)`
+from `tests/projection_conformance.py`. Each `factory()` must return a fresh
+object. The runner calls only `port.project(journal, evidence)` with two
+positional arguments. Structural adapters need no base class. Select a profile
+explicitly to match the result shape.
+
+- `SIMULATION_FIXED_V1` exercises `SimulationProjection`. Every journal row
+  has an entry, including lifecycle steps with no lines. The runner checks
+  the full claim and advance read model and the synthetic accounts by ID.
+- `SIMULATION_FIXED_V2` exercises `CoaCandidateProjection` with default KRW,
+  day zero and an empty overlay. Only entries with lines appear. The runner
+  checks all chart statuses, dimensions, subledger, asset/day groups and memo
+  balances. Account 1000 can be negative. Account 1100 tracks outstanding
+  principal. Allowance and reserve pool remain `NOT_BOUND`.
+
+Return a detached JSON-shaped result on every call, preserving the original
+inputs even on errors. The runner reuses instances across different books and
+changes caller-owned inputs and results after return. Both profiles must match
+their own literal outputs, including types and order of rows. The runner
+recalculates debit and credit totals and checks each advance and the book
+against independent drawn, repaid and outstanding amounts. A partial refund
+preserves claim and payee faces and adds no payment entry.
+
+The rejection cases require exactly `capital.projection.ProjectionError` with
+`code == 'PROJECTION_INVARIANT'` and successful reuse afterwards. They cover
+non-list arguments, malformed journal rows or operations, missing or duplicate
+offers, duplicate transaction IDs or draws, invalid amounts, premature or excess
+repayment, duplicate claims or payees, inconsistent gross, faces or refunds,
+and real-effect flags on evidence. The port consumes an accepted journal.
+These examples do not define additional FSM transitions.
+
+The runner returns deterministic profile counts and labels. Adapter failures
+raise `AssertionError` with the case and check. Invalid corpora raise
+`ValueError`. Alternate fixtures can be passed directly. The test bounds are
+256 KiB, 40 cases, 32 journal rows and four evidence views per successful case.
+The read-only command `python3 scripts/projection_vectors.py --check [--file PATH]`
+also requires the raw SHA256 of `tests/vectors/projection_vectors.json`, even
+for a copy. It runs both profiles without a Protocol checkout.
+
+`LOCAL_PORT_CONFORMANCE` applies only to this `SIMULATED` / `READ_ONLY_FIXTURE`
+corpus. The candidate calls V1 internally. Agreement cannot qualify a service
+adapter, overlay postings, accounting policy or upstream semantics. Both charts
+remain `SYNTHETIC_UNADOPTED`. CAP-13 stays `NOT_BOUND` with receipt `NONE`.

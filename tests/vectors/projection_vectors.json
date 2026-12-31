@@ -1,0 +1,2232 @@
+{
+  "format": "KIX_CAPITAL_PROJECTION_VECTORS_V1",
+  "label": "SIMULATED",
+  "mode": "READ_ONLY_FIXTURE",
+  "semantic_conformance": false,
+  "adoption": "NOT_BOUND",
+  "cases": [
+    {
+      "id": "empty",
+      "journal": [],
+      "evidence": [],
+      "principal": {},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [],
+          "accounts": [],
+          "read_model": {"claims": [], "advances": []},
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [],
+          "accounts": [],
+          "subledger": [],
+          "balance_groups": [],
+          "memo_balances": {"9150": 0, "9160": 0},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence-only",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "D",
+          "phase": "COMMITTED",
+          "gross": 40000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "D",
+            "gross": 40000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [{"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}]
+          }
+        },
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "principal": {},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [
+            {
+              "step": 1,
+              "source": "EVIDENCE",
+              "txn_id": "evidence:C",
+              "lines": [
+                {"account": "SIM_CLAIM_FACE:C", "side": "debit", "amount": 100000},
+                {"account": "SIM_PAYEE_OBLIGATION:C:artist", "side": "credit", "amount": 40000},
+                {"account": "SIM_PAYEE_OBLIGATION:C:maker", "side": "credit", "amount": 60000}
+              ]
+            },
+            {
+              "step": 2,
+              "source": "EVIDENCE",
+              "txn_id": "evidence:D",
+              "lines": [{"account": "SIM_CLAIM_FACE:D", "side": "debit", "amount": 40000}, {"account": "SIM_PAYEE_OBLIGATION:D:artist", "side": "credit", "amount": 40000}]
+            }
+          ],
+          "accounts": [
+            {"code": "SIM_CLAIM_FACE:C", "label": "합성 청구 액면 (비채택) · C", "kind": "SYNTHETIC_CLAIM_FACE", "debit_total": 100000, "credit_total": 0, "balance": 100000},
+            {"code": "SIM_CLAIM_FACE:D", "label": "합성 청구 액면 (비채택) · D", "kind": "SYNTHETIC_CLAIM_FACE", "debit_total": 40000, "credit_total": 0, "balance": 40000},
+            {
+              "code": "SIM_PAYEE_OBLIGATION:C:artist",
+              "label": "합성 수취인 의무 액면 (비채택) · C:artist",
+              "kind": "SYNTHETIC_PAYEE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            },
+            {
+              "code": "SIM_PAYEE_OBLIGATION:C:maker",
+              "label": "합성 수취인 의무 액면 (비채택) · C:maker",
+              "kind": "SYNTHETIC_PAYEE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 60000,
+              "balance": 60000
+            },
+            {
+              "code": "SIM_PAYEE_OBLIGATION:D:artist",
+              "label": "합성 수취인 의무 액면 (비채택) · D:artist",
+              "kind": "SYNTHETIC_PAYEE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            }
+          ],
+          "read_model": {
+            "claims": [
+              {
+                "claim_id": "C",
+                "phase": "COMMITTED",
+                "gross": 100000,
+                "confirmed_cash": 0,
+                "refund_face": 0,
+                "refund_outstanding": 0,
+                "obligations": [
+                  {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0},
+                  {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0}
+                ]
+              },
+              {
+                "claim_id": "D",
+                "phase": "COMMITTED",
+                "gross": 40000,
+                "confirmed_cash": 0,
+                "refund_face": 0,
+                "refund_outstanding": 0,
+                "obligations": [{"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}]
+              }
+            ],
+            "advances": []
+          },
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [
+            {
+              "step": 1,
+              "source": "EVIDENCE",
+              "txn_id": "evidence:C",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": null, "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [
+                {"account": "9100", "side": "debit", "amount": 100000},
+                {"account": "9110", "side": "credit", "amount": 40000},
+                {"account": "9110", "side": "credit", "amount": 60000}
+              ]
+            },
+            {
+              "step": 2,
+              "source": "EVIDENCE",
+              "txn_id": "evidence:D",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": null, "claim_id": "D", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "9100", "side": "debit", "amount": 40000}, {"account": "9110", "side": "credit", "amount": 40000}]
+            }
+          ],
+          "accounts": [
+            {
+              "code": "9100",
+              "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 140000,
+              "credit_total": 0,
+              "balance": 140000
+            },
+            {
+              "code": "9110",
+              "name": "MEMO_PAYEE_OBLIGATION_FACE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "credit",
+              "adopted_in_note": true,
+              "debit_total": 0,
+              "credit_total": 140000,
+              "balance": 140000
+            }
+          ],
+          "subledger": [
+            {"code": "9100", "asset": "fiat:KRW", "advance_id": null, "claim_id": "C", "debit_total": 100000, "credit_total": 0},
+            {"code": "9100", "asset": "fiat:KRW", "advance_id": null, "claim_id": "D", "debit_total": 40000, "credit_total": 0},
+            {"code": "9110", "asset": "fiat:KRW", "advance_id": null, "claim_id": "C", "debit_total": 0, "credit_total": 100000},
+            {"code": "9110", "asset": "fiat:KRW", "advance_id": null, "claim_id": "D", "debit_total": 0, "credit_total": 40000}
+          ],
+          "balance_groups": [{"asset": "fiat:KRW", "sim_day": 0, "debit": 140000, "credit": 140000, "matched": true}],
+          "memo_balances": {"9150": 0, "9160": 0},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "offered-undrawn",
+      "journal": [{"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}}],
+      "evidence": [],
+      "principal": {"A": {"drawn": 0, "repaid": 0, "outstanding": 0}},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [{"step": 1, "source": "JOURNAL", "txn_id": "offer-A", "lines": [], "advance_id": "A"}],
+          "accounts": [],
+          "read_model": {"claims": [], "advances": [{"advance_id": "A", "beneficiary_role": "maker", "amount": 60000, "drawn": 0, "repaid": 0, "outstanding": 0}]},
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [],
+          "accounts": [],
+          "subledger": [],
+          "balance_groups": [],
+          "memo_balances": {"9150": 0, "9160": 0},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "multiple-advances",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-B", "advance_id": "B", "body": {"beneficiary_role": "artist", "amount": 40000}},
+        {"op": "approve", "idempotency_key": "approve-B", "advance_id": "B", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-B", "advance_id": "B", "body": {}},
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "approve", "idempotency_key": "approve-A", "advance_id": "A", "body": {}},
+        {"op": "bind_settlement", "idempotency_key": "bind-A", "advance_id": "A", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}}
+      ],
+      "evidence": [],
+      "principal": {"A": {"drawn": 60000, "repaid": 0, "outstanding": 60000}, "B": {"drawn": 40000, "repaid": 0, "outstanding": 40000}},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [
+            {"step": 1, "source": "JOURNAL", "txn_id": "offer-B", "lines": [], "advance_id": "B"},
+            {"step": 2, "source": "JOURNAL", "txn_id": "approve-B", "lines": [], "advance_id": "B"},
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:B", "side": "debit", "amount": 40000}, {"account": "SIM_ADVANCE_OBLIGATION:B", "side": "credit", "amount": 40000}],
+              "advance_id": "B"
+            },
+            {"step": 4, "source": "JOURNAL", "txn_id": "offer-A", "lines": [], "advance_id": "A"},
+            {"step": 5, "source": "JOURNAL", "txn_id": "approve-A", "lines": [], "advance_id": "A"},
+            {"step": 6, "source": "JOURNAL", "txn_id": "bind-A", "lines": [], "advance_id": "A"},
+            {
+              "step": 7,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:A", "side": "debit", "amount": 60000}, {"account": "SIM_ADVANCE_OBLIGATION:A", "side": "credit", "amount": 60000}],
+              "advance_id": "A"
+            }
+          ],
+          "accounts": [
+            {"code": "SIM_ADVANCE_EXPOSURE:A", "label": "합성 모의 노출 (비채택) · A", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 60000, "credit_total": 0, "balance": 60000},
+            {"code": "SIM_ADVANCE_EXPOSURE:B", "label": "합성 모의 노출 (비채택) · B", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 40000, "credit_total": 0, "balance": 40000},
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:A",
+              "label": "합성 노출 대응 (비채택) · A",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 60000,
+              "balance": 60000
+            },
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:B",
+              "label": "합성 노출 대응 (비채택) · B",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            }
+          ],
+          "read_model": {
+            "claims": [],
+            "advances": [
+              {"advance_id": "A", "beneficiary_role": "maker", "amount": 60000, "drawn": 60000, "repaid": 0, "outstanding": 60000},
+              {"advance_id": "B", "beneficiary_role": "artist", "amount": 40000, "drawn": 40000, "repaid": 0, "outstanding": 40000}
+            ]
+          },
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [
+            {
+              "step": 1,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 40000}, {"account": "1000", "side": "credit", "amount": 40000}]
+            },
+            {
+              "step": 2,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 60000}, {"account": "1000", "side": "credit", "amount": 60000}]
+            }
+          ],
+          "accounts": [
+            {
+              "code": "1000",
+              "name": "CASH_AND_FUNDING_PLATFORM_TREASURY",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 0,
+              "credit_total": 100000,
+              "balance": -100000
+            },
+            {
+              "code": "1100",
+              "name": "ADVANCES_RECEIVABLE_PRINCIPAL",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 100000,
+              "credit_total": 0,
+              "balance": 100000
+            }
+          ],
+          "subledger": [
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 0, "credit_total": 60000},
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 0, "credit_total": 40000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 0},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 40000, "credit_total": 0}
+          ],
+          "balance_groups": [{"asset": "fiat:KRW", "sim_day": 0, "debit": 100000, "credit": 100000, "matched": true}],
+          "memo_balances": {"9150": 100000, "9160": 0},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "partial-repayment",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-B", "advance_id": "B", "body": {"beneficiary_role": "artist", "amount": 40000}},
+        {"op": "approve", "idempotency_key": "approve-B", "advance_id": "B", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-B", "advance_id": "B", "body": {}},
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "approve", "idempotency_key": "approve-A", "advance_id": "A", "body": {}},
+        {"op": "bind_settlement", "idempotency_key": "bind-A", "advance_id": "A", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "part-A", "advance_id": "A", "body": {"amount": 15000}}
+      ],
+      "evidence": [],
+      "principal": {"A": {"drawn": 60000, "repaid": 15000, "outstanding": 45000}, "B": {"drawn": 40000, "repaid": 0, "outstanding": 40000}},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [
+            {"step": 1, "source": "JOURNAL", "txn_id": "offer-B", "lines": [], "advance_id": "B"},
+            {"step": 2, "source": "JOURNAL", "txn_id": "approve-B", "lines": [], "advance_id": "B"},
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:B", "side": "debit", "amount": 40000}, {"account": "SIM_ADVANCE_OBLIGATION:B", "side": "credit", "amount": 40000}],
+              "advance_id": "B"
+            },
+            {"step": 4, "source": "JOURNAL", "txn_id": "offer-A", "lines": [], "advance_id": "A"},
+            {"step": 5, "source": "JOURNAL", "txn_id": "approve-A", "lines": [], "advance_id": "A"},
+            {"step": 6, "source": "JOURNAL", "txn_id": "bind-A", "lines": [], "advance_id": "A"},
+            {
+              "step": 7,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:A", "side": "debit", "amount": 60000}, {"account": "SIM_ADVANCE_OBLIGATION:A", "side": "credit", "amount": 60000}],
+              "advance_id": "A"
+            },
+            {
+              "step": 8,
+              "source": "JOURNAL",
+              "txn_id": "part-A",
+              "lines": [{"account": "SIM_ADVANCE_OBLIGATION:A", "side": "debit", "amount": 15000}, {"account": "SIM_REPAY_MEMO:A", "side": "credit", "amount": 15000}],
+              "advance_id": "A"
+            }
+          ],
+          "accounts": [
+            {"code": "SIM_ADVANCE_EXPOSURE:A", "label": "합성 모의 노출 (비채택) · A", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 60000, "credit_total": 0, "balance": 60000},
+            {"code": "SIM_ADVANCE_EXPOSURE:B", "label": "합성 모의 노출 (비채택) · B", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 40000, "credit_total": 0, "balance": 40000},
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:A",
+              "label": "합성 노출 대응 (비채택) · A",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 15000,
+              "credit_total": 60000,
+              "balance": 45000
+            },
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:B",
+              "label": "합성 노출 대응 (비채택) · B",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            },
+            {"code": "SIM_REPAY_MEMO:A", "label": "합성 상환 메모 (비채택) · A", "kind": "SYNTHETIC_REPAY_MEMO", "debit_total": 0, "credit_total": 15000, "balance": 15000}
+          ],
+          "read_model": {
+            "claims": [],
+            "advances": [
+              {"advance_id": "A", "beneficiary_role": "maker", "amount": 60000, "drawn": 60000, "repaid": 15000, "outstanding": 45000},
+              {"advance_id": "B", "beneficiary_role": "artist", "amount": 40000, "drawn": 40000, "repaid": 0, "outstanding": 40000}
+            ]
+          },
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [
+            {
+              "step": 1,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 40000}, {"account": "1000", "side": "credit", "amount": 40000}]
+            },
+            {
+              "step": 2,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 60000}, {"account": "1000", "side": "credit", "amount": 60000}]
+            },
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "part-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1000", "side": "debit", "amount": 15000}, {"account": "1100", "side": "credit", "amount": 15000}]
+            }
+          ],
+          "accounts": [
+            {
+              "code": "1000",
+              "name": "CASH_AND_FUNDING_PLATFORM_TREASURY",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 15000,
+              "credit_total": 100000,
+              "balance": -85000
+            },
+            {
+              "code": "1100",
+              "name": "ADVANCES_RECEIVABLE_PRINCIPAL",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 100000,
+              "credit_total": 15000,
+              "balance": 85000
+            }
+          ],
+          "subledger": [
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 15000, "credit_total": 60000},
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 0, "credit_total": 40000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 15000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 40000, "credit_total": 0}
+          ],
+          "balance_groups": [{"asset": "fiat:KRW", "sim_day": 0, "debit": 115000, "credit": 115000, "matched": true}],
+          "memo_balances": {"9150": 85000, "9160": 15000},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "close",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-B", "advance_id": "B", "body": {"beneficiary_role": "artist", "amount": 40000}},
+        {"op": "approve", "idempotency_key": "approve-B", "advance_id": "B", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-B", "advance_id": "B", "body": {}},
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "approve", "idempotency_key": "approve-A", "advance_id": "A", "body": {}},
+        {"op": "bind_settlement", "idempotency_key": "bind-A", "advance_id": "A", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "part-A", "advance_id": "A", "body": {"amount": 15000}},
+        {"op": "repay", "idempotency_key": "rest-A", "advance_id": "A", "body": {"amount": 45000}},
+        {"op": "close", "idempotency_key": "close-A", "advance_id": "A", "body": {}}
+      ],
+      "evidence": [],
+      "principal": {"A": {"drawn": 60000, "repaid": 60000, "outstanding": 0}, "B": {"drawn": 40000, "repaid": 0, "outstanding": 40000}},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [
+            {"step": 1, "source": "JOURNAL", "txn_id": "offer-B", "lines": [], "advance_id": "B"},
+            {"step": 2, "source": "JOURNAL", "txn_id": "approve-B", "lines": [], "advance_id": "B"},
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:B", "side": "debit", "amount": 40000}, {"account": "SIM_ADVANCE_OBLIGATION:B", "side": "credit", "amount": 40000}],
+              "advance_id": "B"
+            },
+            {"step": 4, "source": "JOURNAL", "txn_id": "offer-A", "lines": [], "advance_id": "A"},
+            {"step": 5, "source": "JOURNAL", "txn_id": "approve-A", "lines": [], "advance_id": "A"},
+            {"step": 6, "source": "JOURNAL", "txn_id": "bind-A", "lines": [], "advance_id": "A"},
+            {
+              "step": 7,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:A", "side": "debit", "amount": 60000}, {"account": "SIM_ADVANCE_OBLIGATION:A", "side": "credit", "amount": 60000}],
+              "advance_id": "A"
+            },
+            {
+              "step": 8,
+              "source": "JOURNAL",
+              "txn_id": "part-A",
+              "lines": [{"account": "SIM_ADVANCE_OBLIGATION:A", "side": "debit", "amount": 15000}, {"account": "SIM_REPAY_MEMO:A", "side": "credit", "amount": 15000}],
+              "advance_id": "A"
+            },
+            {
+              "step": 9,
+              "source": "JOURNAL",
+              "txn_id": "rest-A",
+              "lines": [{"account": "SIM_ADVANCE_OBLIGATION:A", "side": "debit", "amount": 45000}, {"account": "SIM_REPAY_MEMO:A", "side": "credit", "amount": 45000}],
+              "advance_id": "A"
+            },
+            {"step": 10, "source": "JOURNAL", "txn_id": "close-A", "lines": [], "advance_id": "A"}
+          ],
+          "accounts": [
+            {"code": "SIM_ADVANCE_EXPOSURE:A", "label": "합성 모의 노출 (비채택) · A", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 60000, "credit_total": 0, "balance": 60000},
+            {"code": "SIM_ADVANCE_EXPOSURE:B", "label": "합성 모의 노출 (비채택) · B", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 40000, "credit_total": 0, "balance": 40000},
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:A",
+              "label": "합성 노출 대응 (비채택) · A",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 60000,
+              "credit_total": 60000,
+              "balance": 0
+            },
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:B",
+              "label": "합성 노출 대응 (비채택) · B",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            },
+            {"code": "SIM_REPAY_MEMO:A", "label": "합성 상환 메모 (비채택) · A", "kind": "SYNTHETIC_REPAY_MEMO", "debit_total": 0, "credit_total": 60000, "balance": 60000}
+          ],
+          "read_model": {
+            "claims": [],
+            "advances": [
+              {"advance_id": "A", "beneficiary_role": "maker", "amount": 60000, "drawn": 60000, "repaid": 60000, "outstanding": 0},
+              {"advance_id": "B", "beneficiary_role": "artist", "amount": 40000, "drawn": 40000, "repaid": 0, "outstanding": 40000}
+            ]
+          },
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [
+            {
+              "step": 1,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 40000}, {"account": "1000", "side": "credit", "amount": 40000}]
+            },
+            {
+              "step": 2,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 60000}, {"account": "1000", "side": "credit", "amount": 60000}]
+            },
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "part-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1000", "side": "debit", "amount": 15000}, {"account": "1100", "side": "credit", "amount": 15000}]
+            },
+            {
+              "step": 4,
+              "source": "JOURNAL",
+              "txn_id": "rest-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1000", "side": "debit", "amount": 45000}, {"account": "1100", "side": "credit", "amount": 45000}]
+            }
+          ],
+          "accounts": [
+            {
+              "code": "1000",
+              "name": "CASH_AND_FUNDING_PLATFORM_TREASURY",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 60000,
+              "credit_total": 100000,
+              "balance": -40000
+            },
+            {
+              "code": "1100",
+              "name": "ADVANCES_RECEIVABLE_PRINCIPAL",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 100000,
+              "credit_total": 60000,
+              "balance": 40000
+            }
+          ],
+          "subledger": [
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 60000},
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 0, "credit_total": 40000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 60000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 40000, "credit_total": 0}
+          ],
+          "balance_groups": [{"asset": "fiat:KRW", "sim_day": 0, "debit": 160000, "credit": 160000, "matched": true}],
+          "memo_balances": {"9150": 40000, "9160": 60000},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "default",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-B", "advance_id": "B", "body": {"beneficiary_role": "artist", "amount": 40000}},
+        {"op": "approve", "idempotency_key": "approve-B", "advance_id": "B", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-B", "advance_id": "B", "body": {}},
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "approve", "idempotency_key": "approve-A", "advance_id": "A", "body": {}},
+        {"op": "bind_settlement", "idempotency_key": "bind-A", "advance_id": "A", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "part-A", "advance_id": "A", "body": {"amount": 15000}},
+        {"op": "repay", "idempotency_key": "rest-A", "advance_id": "A", "body": {"amount": 45000}},
+        {"op": "close", "idempotency_key": "close-A", "advance_id": "A", "body": {}},
+        {"op": "default", "idempotency_key": "default-B", "advance_id": "B", "body": {}}
+      ],
+      "evidence": [],
+      "principal": {"A": {"drawn": 60000, "repaid": 60000, "outstanding": 0}, "B": {"drawn": 40000, "repaid": 0, "outstanding": 40000}},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [
+            {"step": 1, "source": "JOURNAL", "txn_id": "offer-B", "lines": [], "advance_id": "B"},
+            {"step": 2, "source": "JOURNAL", "txn_id": "approve-B", "lines": [], "advance_id": "B"},
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:B", "side": "debit", "amount": 40000}, {"account": "SIM_ADVANCE_OBLIGATION:B", "side": "credit", "amount": 40000}],
+              "advance_id": "B"
+            },
+            {"step": 4, "source": "JOURNAL", "txn_id": "offer-A", "lines": [], "advance_id": "A"},
+            {"step": 5, "source": "JOURNAL", "txn_id": "approve-A", "lines": [], "advance_id": "A"},
+            {"step": 6, "source": "JOURNAL", "txn_id": "bind-A", "lines": [], "advance_id": "A"},
+            {
+              "step": 7,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:A", "side": "debit", "amount": 60000}, {"account": "SIM_ADVANCE_OBLIGATION:A", "side": "credit", "amount": 60000}],
+              "advance_id": "A"
+            },
+            {
+              "step": 8,
+              "source": "JOURNAL",
+              "txn_id": "part-A",
+              "lines": [{"account": "SIM_ADVANCE_OBLIGATION:A", "side": "debit", "amount": 15000}, {"account": "SIM_REPAY_MEMO:A", "side": "credit", "amount": 15000}],
+              "advance_id": "A"
+            },
+            {
+              "step": 9,
+              "source": "JOURNAL",
+              "txn_id": "rest-A",
+              "lines": [{"account": "SIM_ADVANCE_OBLIGATION:A", "side": "debit", "amount": 45000}, {"account": "SIM_REPAY_MEMO:A", "side": "credit", "amount": 45000}],
+              "advance_id": "A"
+            },
+            {"step": 10, "source": "JOURNAL", "txn_id": "close-A", "lines": [], "advance_id": "A"},
+            {"step": 11, "source": "JOURNAL", "txn_id": "default-B", "lines": [], "advance_id": "B"}
+          ],
+          "accounts": [
+            {"code": "SIM_ADVANCE_EXPOSURE:A", "label": "합성 모의 노출 (비채택) · A", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 60000, "credit_total": 0, "balance": 60000},
+            {"code": "SIM_ADVANCE_EXPOSURE:B", "label": "합성 모의 노출 (비채택) · B", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 40000, "credit_total": 0, "balance": 40000},
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:A",
+              "label": "합성 노출 대응 (비채택) · A",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 60000,
+              "credit_total": 60000,
+              "balance": 0
+            },
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:B",
+              "label": "합성 노출 대응 (비채택) · B",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            },
+            {"code": "SIM_REPAY_MEMO:A", "label": "합성 상환 메모 (비채택) · A", "kind": "SYNTHETIC_REPAY_MEMO", "debit_total": 0, "credit_total": 60000, "balance": 60000}
+          ],
+          "read_model": {
+            "claims": [],
+            "advances": [
+              {"advance_id": "A", "beneficiary_role": "maker", "amount": 60000, "drawn": 60000, "repaid": 60000, "outstanding": 0},
+              {"advance_id": "B", "beneficiary_role": "artist", "amount": 40000, "drawn": 40000, "repaid": 0, "outstanding": 40000}
+            ]
+          },
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [
+            {
+              "step": 1,
+              "source": "JOURNAL",
+              "txn_id": "draw-B",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 40000}, {"account": "1000", "side": "credit", "amount": 40000}]
+            },
+            {
+              "step": 2,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 60000}, {"account": "1000", "side": "credit", "amount": 60000}]
+            },
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "part-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1000", "side": "debit", "amount": 15000}, {"account": "1100", "side": "credit", "amount": 15000}]
+            },
+            {
+              "step": 4,
+              "source": "JOURNAL",
+              "txn_id": "rest-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1000", "side": "debit", "amount": 45000}, {"account": "1100", "side": "credit", "amount": 45000}]
+            }
+          ],
+          "accounts": [
+            {
+              "code": "1000",
+              "name": "CASH_AND_FUNDING_PLATFORM_TREASURY",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 60000,
+              "credit_total": 100000,
+              "balance": -40000
+            },
+            {
+              "code": "1100",
+              "name": "ADVANCES_RECEIVABLE_PRINCIPAL",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 100000,
+              "credit_total": 60000,
+              "balance": 40000
+            }
+          ],
+          "subledger": [
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 60000},
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 0, "credit_total": 40000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 60000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "B", "claim_id": null, "debit_total": 40000, "credit_total": 0}
+          ],
+          "balance_groups": [{"asset": "fiat:KRW", "sim_day": 0, "debit": 160000, "credit": 160000, "matched": true}],
+          "memo_balances": {"9150": 40000, "9160": 60000},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "refund-evidence",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}}
+      ],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 20000,
+            "refund_accepted": 7500,
+            "refund_outstanding": 12500,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "principal": {"A": {"drawn": 60000, "repaid": 0, "outstanding": 60000}},
+      "expected": {
+        "SIMULATION_FIXED_V1": {
+          "entries": [
+            {
+              "step": 1,
+              "source": "EVIDENCE",
+              "txn_id": "evidence:C",
+              "lines": [
+                {"account": "SIM_CLAIM_FACE:C", "side": "debit", "amount": 100000},
+                {"account": "SIM_PAYEE_OBLIGATION:C:artist", "side": "credit", "amount": 40000},
+                {"account": "SIM_PAYEE_OBLIGATION:C:maker", "side": "credit", "amount": 60000}
+              ]
+            },
+            {"step": 2, "source": "JOURNAL", "txn_id": "offer-A", "lines": [], "advance_id": "A"},
+            {
+              "step": 3,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "lines": [{"account": "SIM_ADVANCE_EXPOSURE:A", "side": "debit", "amount": 60000}, {"account": "SIM_ADVANCE_OBLIGATION:A", "side": "credit", "amount": 60000}],
+              "advance_id": "A"
+            }
+          ],
+          "accounts": [
+            {"code": "SIM_ADVANCE_EXPOSURE:A", "label": "합성 모의 노출 (비채택) · A", "kind": "SYNTHETIC_ADVANCE_EXPOSURE", "debit_total": 60000, "credit_total": 0, "balance": 60000},
+            {
+              "code": "SIM_ADVANCE_OBLIGATION:A",
+              "label": "합성 노출 대응 (비채택) · A",
+              "kind": "SYNTHETIC_ADVANCE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 60000,
+              "balance": 60000
+            },
+            {"code": "SIM_CLAIM_FACE:C", "label": "합성 청구 액면 (비채택) · C", "kind": "SYNTHETIC_CLAIM_FACE", "debit_total": 100000, "credit_total": 0, "balance": 100000},
+            {
+              "code": "SIM_PAYEE_OBLIGATION:C:artist",
+              "label": "합성 수취인 의무 액면 (비채택) · C:artist",
+              "kind": "SYNTHETIC_PAYEE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 40000,
+              "balance": 40000
+            },
+            {
+              "code": "SIM_PAYEE_OBLIGATION:C:maker",
+              "label": "합성 수취인 의무 액면 (비채택) · C:maker",
+              "kind": "SYNTHETIC_PAYEE_OBLIGATION",
+              "debit_total": 0,
+              "credit_total": 60000,
+              "balance": 60000
+            }
+          ],
+          "read_model": {
+            "claims": [
+              {
+                "claim_id": "C",
+                "phase": "COMMITTED",
+                "gross": 100000,
+                "confirmed_cash": 0,
+                "refund_face": 20000,
+                "refund_outstanding": 12500,
+                "obligations": [
+                  {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0},
+                  {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0}
+                ]
+              }
+            ],
+            "advances": [{"advance_id": "A", "beneficiary_role": "maker", "amount": 60000, "drawn": 60000, "repaid": 0, "outstanding": 60000}]
+          },
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_EVERY_STEP", "matched": true},
+            {"predicate": "CLAIM_FACE_EQUALS_PAYEE_FACES", "matched": true},
+            {"predicate": "ADVANCE_EXPOSURE_CONSERVATION", "matched": true},
+            {"predicate": "REFUND_ACCEPTANCE_CONSERVATION", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ]
+        },
+        "SIMULATION_FIXED_V2": {
+          "assets": [{"namespace": "fiat", "reference": "KRW", "decimals": 0, "max_atoms": 1000000000000}],
+          "sim_day": 0,
+          "overlay_state_digest": "9310a6e71dea2d19e08623de2844b15e07e225810a2b4241cba17c0684fd5d0b",
+          "entries": [
+            {
+              "step": 1,
+              "source": "EVIDENCE",
+              "txn_id": "evidence:C",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": null, "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [
+                {"account": "9100", "side": "debit", "amount": 100000},
+                {"account": "9110", "side": "credit", "amount": 40000},
+                {"account": "9110", "side": "credit", "amount": 60000}
+              ]
+            },
+            {
+              "step": 2,
+              "source": "JOURNAL",
+              "txn_id": "draw-A",
+              "dimensions": {"asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "sim_day": 0, "chart_version": "SIMULATION_FIXED_V2", "terms_version": "NOT_BOUND"},
+              "lines": [{"account": "1100", "side": "debit", "amount": 60000}, {"account": "1000", "side": "credit", "amount": 60000}]
+            }
+          ],
+          "accounts": [
+            {
+              "code": "1000",
+              "name": "CASH_AND_FUNDING_PLATFORM_TREASURY",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 0,
+              "credit_total": 60000,
+              "balance": -60000
+            },
+            {
+              "code": "1100",
+              "name": "ADVANCES_RECEIVABLE_PRINCIPAL",
+              "class": "ASSET",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 60000,
+              "credit_total": 0,
+              "balance": 60000
+            },
+            {
+              "code": "9100",
+              "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "adopted_in_note": true,
+              "debit_total": 100000,
+              "credit_total": 0,
+              "balance": 100000
+            },
+            {
+              "code": "9110",
+              "name": "MEMO_PAYEE_OBLIGATION_FACE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "credit",
+              "adopted_in_note": true,
+              "debit_total": 0,
+              "credit_total": 100000,
+              "balance": 100000
+            }
+          ],
+          "subledger": [
+            {"code": "1000", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 0, "credit_total": 60000},
+            {"code": "1100", "asset": "fiat:KRW", "advance_id": "A", "claim_id": "C", "debit_total": 60000, "credit_total": 0},
+            {"code": "9100", "asset": "fiat:KRW", "advance_id": null, "claim_id": "C", "debit_total": 100000, "credit_total": 0},
+            {"code": "9110", "asset": "fiat:KRW", "advance_id": null, "claim_id": "C", "debit_total": 0, "credit_total": 100000}
+          ],
+          "balance_groups": [{"asset": "fiat:KRW", "sim_day": 0, "debit": 160000, "credit": 160000, "matched": true}],
+          "memo_balances": {"9150": 60000, "9160": 0},
+          "chart_status": [
+            {"code": "1000", "name": "CASH_AND_FUNDING_PLATFORM_TREASURY", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1100", "name": "ADVANCES_RECEIVABLE_PRINCIPAL", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1110", "name": "ACCRUED_INTEREST_RECEIVABLE", "class": "ASSET", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "1190", "name": "ALLOWANCE_FOR_EXPECTED_CREDIT_LOSSES", "class": "CONTRA_ASSET", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "1300",
+              "name": "WITHHOLDING_TAX_RECEIVABLE_ON_INTEREST",
+              "class": "ASSET",
+              "normal": "debit",
+              "status": "NOT_MODELED_V1_FIELD_RESERVED",
+              "adopted_in_note": true
+            },
+            {"code": "2300", "name": "VAT_PAYABLE_ON_TAXABLE_FEES", "class": "LIABILITY", "normal": "credit", "status": "NOT_MODELED_V1_FIELD_RESERVED", "adopted_in_note": true},
+            {"code": "3100", "name": "PROTOCOL_REVENUE_POOL_RETAINED", "class": "EQUITY", "normal": "credit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {
+              "code": "3200",
+              "name": "APPROPRIATED_RESERVE_FOR_CREDIT_LOSSES",
+              "class": "EQUITY_APPROPRIATION",
+              "normal": "credit",
+              "status": "NOT_RECORDED",
+              "adopted_in_note": true
+            },
+            {"code": "4100", "name": "INTEREST_INCOME_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4110", "name": "DEFAULT_INTEREST_INCOME", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "4200", "name": "FEE_INCOME_CAPITAL", "class": "REVENUE", "normal": "credit", "status": "ZERO_FEE_PLACEHOLDER", "adopted_in_note": true},
+            {"code": "4300", "name": "RECOVERIES_OF_WRITTEN_OFF_ADVANCES", "class": "REVENUE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "5100", "name": "CREDIT_LOSS_EXPENSE", "class": "EXPENSE", "normal": "debit", "status": "NOT_RECORDED", "adopted_in_note": true},
+            {"code": "5200", "name": "WRITE_OFF_LOSS_BEYOND_ALLOWANCE", "class": "EXPENSE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9100", "name": "MEMO_SETTLEMENT_CLAIM_FACE_OBSERVED", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9110", "name": "MEMO_PAYEE_OBLIGATION_FACE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9150", "name": "MEMO_BENEFICIARY_REPAYMENT_OBLIGATION", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9160", "name": "MEMO_REPAYMENTS_RECEIVED_CUMULATIVE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "DERIVED_MEMO", "adopted_in_note": true},
+            {"code": "9200", "name": "MEMO_OPEN_FACE_RESERVED", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9300", "name": "MEMO_REFUND_OBLIGATION_EXPOSURE", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {"code": "9400", "name": "MEMO_RECOVERY_DUE_ON_FACE", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "NOT_POSTED", "adopted_in_note": true},
+            {
+              "code": "9500",
+              "name": "MEMO_SUPPLEMENTARY_TOKEN_COLLATERAL_ZERO_CREDIT_VALUE",
+              "class": "MEMO_OFF_BALANCE",
+              "normal": "debit",
+              "status": "NOT_POSTED",
+              "adopted_in_note": true
+            },
+            {"code": "9700", "name": "MEMO_SUSPENDED_INTEREST_AFTER_DEFAULT", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": true},
+            {"code": "9790", "name": "MEMO_SUSPENDED_INTEREST_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9810", "name": "MEMO_UNAPPLIED_CASH_HELD", "class": "MEMO_OFF_BALANCE", "normal": "debit", "status": "POSTED", "adopted_in_note": false},
+            {"code": "9890", "name": "MEMO_UNAPPLIED_CASH_CONTRA", "class": "MEMO_OFF_BALANCE", "normal": "credit", "status": "POSTED", "adopted_in_note": false}
+          ],
+          "conservation": [
+            {"predicate": "DEBITS_EQUAL_CREDITS_PER_ASSET_SIM_DAY", "matched": true},
+            {"predicate": "CLAIM_FACE_ONLY_IN_MEMO_9100_9110", "matched": true},
+            {"predicate": "MEMO_9100_EQUALS_9110", "matched": true},
+            {"predicate": "PRINCIPAL_1100_EQUALS_V1_OUTSTANDING", "matched": true},
+            {"predicate": "ACCRUED_1110_EQUALS_INCOME_4100_4110", "matched": true},
+            {"predicate": "MEMO_9810_EQUALS_9890", "matched": true},
+            {"predicate": "WRITTEN_OFF_ADVANCE_HAS_NO_OPEN_1110_9700", "matched": true},
+            {"predicate": "NO_REAL_EFFECT", "matched": true}
+          ],
+          "allowance": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "rows": [],
+            "allowance_component_krw": null,
+            "effective_principal_krw": null
+          },
+          "reserve_pool": {
+            "label": "SIMULATED",
+            "accounting_policy": "SYNTHETIC_UNADOPTED",
+            "policy_adopted": false,
+            "export": "NOT_IN_EXPORT_V1",
+            "status": "NOT_BOUND",
+            "reason": "allowance context or adopted policy absent",
+            "source_cut": null,
+            "population": null,
+            "policy_context": null,
+            "memo_version": "RESERVE_POOL_MEMO_V1",
+            "loss_reserve": {"status": "NOT_BOUND", "absorbed_krw": 0},
+            "allowance_component_krw": null,
+            "portfolio_floor_krw": null,
+            "pool_target_krw": null,
+            "binding_component": null,
+            "funded_krw": null,
+            "shortfall_krw": null,
+            "floor_bps": null,
+            "floor_formula": null
+          }
+        }
+      }
+    },
+    {
+      "id": "null-journal",
+      "journal": null,
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "object-journal",
+      "journal": {},
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "string-evidence",
+      "journal": [],
+      "evidence": "invalid",
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "null-evidence",
+      "journal": [],
+      "evidence": null,
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "non-object-row",
+      "journal": [null],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "missing-key",
+      "journal": [{"op": "offer", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "extra-key",
+      "journal": [{"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}, "extra": true}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "invalid-body",
+      "journal": [{"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": []}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "invalid-operation",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "post", "idempotency_key": "draw-A", "advance_id": "A", "body": {}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "missing-offer",
+      "journal": [{"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "duplicate-transaction",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "draw", "idempotency_key": "offer-A", "advance_id": "A", "body": {}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "evidence-transaction-collision",
+      "journal": [{"op": "offer", "idempotency_key": "evidence:C", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}}],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "duplicate-offer",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "offer", "idempotency_key": "other", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "duplicate-draw",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "draw", "idempotency_key": "other", "advance_id": "A", "body": {}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "repay-before-draw",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "repay", "idempotency_key": "early", "advance_id": "A", "body": {"amount": 1}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "over-repayment",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-B", "advance_id": "B", "body": {"beneficiary_role": "artist", "amount": 40000}},
+        {"op": "approve", "idempotency_key": "approve-B", "advance_id": "B", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-B", "advance_id": "B", "body": {}},
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "approve", "idempotency_key": "approve-A", "advance_id": "A", "body": {}},
+        {"op": "bind_settlement", "idempotency_key": "bind-A", "advance_id": "A", "body": {}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "part-A", "advance_id": "A", "body": {"amount": 15000}},
+        {"op": "repay", "idempotency_key": "over", "advance_id": "A", "body": {"amount": 45001}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "boolean-offer",
+      "journal": [{"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": true, "face": {"claim_id": "C"}}}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "boolean-repay",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "repay", "advance_id": "A", "body": {"amount": true}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "negative-offer",
+      "journal": [{"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": -1, "face": {"claim_id": "C"}}}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "negative-repay",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "repay", "advance_id": "A", "body": {"amount": -1}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "zero-offer",
+      "journal": [{"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 0, "face": {"claim_id": "C"}}}],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "zero-repay",
+      "journal": [
+        {"op": "offer", "idempotency_key": "offer-A", "advance_id": "A", "body": {"beneficiary_role": "maker", "amount": 60000, "face": {"claim_id": "C"}}},
+        {"op": "draw", "idempotency_key": "draw-A", "advance_id": "A", "body": {}},
+        {"op": "repay", "idempotency_key": "repay", "advance_id": "A", "body": {"amount": 0}}
+      ],
+      "evidence": [],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "duplicate-claim",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        },
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "duplicate-payee",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 80000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 80000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "gross-mismatch",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 99999,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "obligation-mismatch",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 99999,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 99999,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "refund-imbalance",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 20000,
+            "refund_accepted": 7500,
+            "refund_outstanding": 12501,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "refund-exceeds-gross",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 100001,
+            "refund_accepted": 0,
+            "refund_outstanding": 100001,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "funds-executed-view",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": true,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "funds-executed-claim",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": true,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "bank-debit-view",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ]
+          },
+          "bank_debit_observed": true
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    },
+    {
+      "id": "finality-claim",
+      "journal": [],
+      "evidence": [
+        {
+          "settlement_id": "C",
+          "phase": "COMMITTED",
+          "gross": 100000,
+          "funds_executed": false,
+          "claim": {
+            "claim_id": "C",
+            "gross": 100000,
+            "confirmed_cash": 0,
+            "refund_face": 0,
+            "refund_accepted": 0,
+            "refund_outstanding": 0,
+            "funds_executed": false,
+            "obligations": [
+              {"payee": "maker", "face": 60000, "distributed": 0, "outstanding": 60000, "recovery_due": 0},
+              {"payee": "artist", "face": 40000, "distributed": 0, "outstanding": 40000, "recovery_due": 0}
+            ],
+            "economic_finality_claimed": true
+          }
+        }
+      ],
+      "expected_error": {"SIMULATION_FIXED_V1": "PROJECTION_INVARIANT", "SIMULATION_FIXED_V2": "PROJECTION_INVARIANT"}
+    }
+  ]
+}
