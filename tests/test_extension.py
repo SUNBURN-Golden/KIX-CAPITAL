@@ -316,6 +316,15 @@ class ExtensionTests(unittest.TestCase):
         service = book(1, overlay_bounds=limits)
         self.assertEqual(self.refused(service, request(service), 'SIMULATION_CAPACITY')['bound'], 'DECISION_RECORDS_MAX')
 
+    def test_dossier_extension_fields_match_evaluated_terms(self):
+        definitions = facade_schema.load_contract()['definitions']
+        line = definitions['dossier_terms_line']
+        self.assertIs(line['additionalProperties'], False)
+        for field in ('maturity_extended', 'maturity_day', 'original_maturity_sim_day', 'extension_days'):
+            with self.subTest(field=field):
+                self.assertNotIn(field, line['required'])
+                self.assertEqual(line['properties'][field], definitions['terms_case_evaluated']['properties'][field])
+
     def test_loopback_command_and_readers_match_closed_facade(self):
         contract = facade_schema.load_contract()
         server = make_server(0)
@@ -349,6 +358,9 @@ class ExtensionTests(unittest.TestCase):
 
         token = ''
         token = call('/api/state')['local_token']
+        dossier_path = f'/api/cases/sim-a/dossier?instance_id={i}'
+        original_line = call(dossier_path)['terms_line']
+        self.assertNotIn('maturity_extended', original_line)
         body = request(service)
         receipt = call('/api/overlay/commands', body)
         self.assertEqual(receipt['maturity_day'], 80)
@@ -360,11 +372,12 @@ class ExtensionTests(unittest.TestCase):
         unknown = call('/api/overlay?operation_id=lost')['operation']
         self.assertEqual(unknown, {'outcome': 'UNKNOWN', 'operation_id': 'lost', 'retry_authorized': False})
         case = call(f'/api/terms/sim-a?instance_id={i}&draw_day=0&as_of_day=80')
+        extended_line = call(dossier_path)['terms_line']
         allocation = call(f'/api/terms/sim-a/allocation?instance_id={i}&as_of_day=80&cash=90000')
         portfolio = call(f'/api/terms/portfolio?instance_id={i}&as_of_day=80')
         forecast = call(f'/api/terms/portfolio/forecast?instance_id={i}')
-        for item in (case, case['schedule'], allocation, allocation['interest'],
-                     portfolio['rows'][0], forecast['advances'][0]):
+        for item in (case, case['schedule'], extended_line, extended_line['schedule'],
+                     allocation, allocation['interest'], portfolio['rows'][0], forecast['advances'][0]):
             self.assertTrue(item['maturity_extended'])
             self.assertEqual((item['original_maturity_sim_day'], item['maturity_day'], item['extension_days']),
                              (60, 80, 20))

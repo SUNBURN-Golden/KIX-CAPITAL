@@ -18725,6 +18725,21 @@
               "$ref": "#/definitions/terms_unbound_section"
             }
           ]
+        },
+        "maturity_extended": {
+          "const": true
+        },
+        "maturity_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "original_maturity_sim_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extension_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
